@@ -242,6 +242,7 @@ fun HomeScreen(
         // 长按不再直接启动：打开统一操作弹窗（快捷启动 / 桌面快捷方式 / 改名 / 改封面 / 删除）
         onGameLongClick = { quickActions.open(it.uri) },
         onRecentRemoved = onRecentRemoved,
+        onQuickLaunchToggle = onQuickLaunchToggle,
         onCoachAnchorChanged = onCoachAnchorChanged,
         isActive = isActive,
     )
@@ -295,11 +296,14 @@ private fun NativeHomeContent(
     onGameClick: (ScanGame) -> Unit,
     onGameLongClick: (ScanGame) -> Unit,
     onRecentRemoved: (ScanGame) -> Unit,
+    onQuickLaunchToggle: (ScanGame) -> Boolean,
     onCoachAnchorChanged: (Rect) -> Unit,
     isActive: Boolean,
 ) {
     val tablet = isTabletScreen()
     val layoutState = rememberSaveableStateHolder()
+    // 快捷启动空位的选择弹窗：打开态放在布局分支之外，平板 / 紧凑布局互换时弹窗不跟着重建
+    var quickLaunchPickerOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize()) {
         AppTopBar(title = stringResource(R.string.nav_home))
         layoutState.SaveableStateProvider(tablet) {
@@ -309,6 +313,7 @@ private fun NativeHomeContent(
                     onGameClick = onGameClick,
                     onGameLongClick = onGameLongClick,
                     onRecentRemoved = onRecentRemoved,
+                    onEmptySlotClick = { quickLaunchPickerOpen = true },
                     onCoachAnchorChanged = onCoachAnchorChanged,
                     isActive = isActive,
                 )
@@ -318,11 +323,21 @@ private fun NativeHomeContent(
                     onGameClick = onGameClick,
                     onGameLongClick = onGameLongClick,
                     onRecentRemoved = onRecentRemoved,
+                    onEmptySlotClick = { quickLaunchPickerOpen = true },
                     onCoachAnchorChanged = onCoachAnchorChanged,
                     isActive = isActive,
                 )
             }
         }
+    }
+    if (quickLaunchPickerOpen) {
+        QuickLaunchPickerDialog(
+            games = libraryState.games,
+            quickLaunch = libraryState.quickLaunch,
+            loaded = libraryState.loaded,
+            onQuickLaunchToggle = onQuickLaunchToggle,
+            onDismiss = { quickLaunchPickerOpen = false },
+        )
     }
 }
 
@@ -332,6 +347,7 @@ private fun CompactHomeContent(
     onGameClick: (ScanGame) -> Unit,
     onGameLongClick: (ScanGame) -> Unit,
     onRecentRemoved: (ScanGame) -> Unit,
+    onEmptySlotClick: () -> Unit,
     onCoachAnchorChanged: (Rect) -> Unit,
     isActive: Boolean,
 ) {
@@ -382,6 +398,7 @@ private fun CompactHomeContent(
                 quickLaunch = quickLaunch,
                 onGameClick = onGameClick,
                 onGameLongClick = onGameLongClick,
+                onEmptySlotClick = onEmptySlotClick,
                 onCoachAnchorChanged = onCoachAnchorChanged,
                 isActive = isActive,
                 jelly = scrollJelly,
@@ -447,6 +464,7 @@ private fun TabletHomeContent(
     onGameClick: (ScanGame) -> Unit,
     onGameLongClick: (ScanGame) -> Unit,
     onRecentRemoved: (ScanGame) -> Unit,
+    onEmptySlotClick: () -> Unit,
     onCoachAnchorChanged: (Rect) -> Unit,
     isActive: Boolean,
 ) {
@@ -495,6 +513,7 @@ private fun TabletHomeContent(
                 quickLaunch = libraryState.quickLaunch,
                 onGameClick = onGameClick,
                 onGameLongClick = onGameLongClick,
+                onEmptySlotClick = onEmptySlotClick,
                 modifier = listItemMotion(),
                 onCoachAnchorChanged = onCoachAnchorChanged,
                 isActive = isActive,
@@ -587,7 +606,7 @@ private fun RecentHomeStatus(loaded: Boolean) {
 }
 
 /**
- * 平板布局或可用宽度至少 600dp 时并排显示全部卡位，空槽显示占位。
+ * 平板布局或可用宽度至少 600dp 时并排显示全部卡位，空槽显示占位（点按可从游戏库选择一款加入）。
  * 其余情况使用限宽居中的单卡轮播。
  */
 @Composable
@@ -595,6 +614,7 @@ private fun QuickLaunchSection(
     quickLaunch: List<ScanGame>,
     onGameClick: (ScanGame) -> Unit,
     onGameLongClick: (ScanGame) -> Unit,
+    onEmptySlotClick: () -> Unit,
     modifier: Modifier = Modifier,
     onCoachAnchorChanged: (Rect) -> Unit = {},
     isActive: Boolean = true,
@@ -635,7 +655,7 @@ private fun QuickLaunchSection(
                                 tabletSlot = tabletLayout,
                             )
                         } else {
-                            QuickLaunchEmptyCard(modifier = Modifier.fillMaxWidth())
+                            QuickLaunchEmptyCard(modifier = Modifier.fillMaxWidth(), onClick = onEmptySlotClick)
                         }
                     }
                 }
@@ -650,7 +670,10 @@ private fun QuickLaunchSection(
                 label = "quickLaunchCompact",
             ) { shownQuickLaunch ->
         if (shownQuickLaunch.isEmpty()) {
-            QuickLaunchEmptyCard(modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth())
+            QuickLaunchEmptyCard(
+                modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                onClick = onEmptySlotClick,
+            )
         } else {
             val pagerState = rememberPagerState { shownQuickLaunch.size }
             Column(
@@ -861,15 +884,21 @@ private fun QuickLaunchCard(
     }
 }
 
-/** 快捷启动空状态：尚未设置任何快捷启动时显示整张白色卡片 + 加号。 */
+/**
+ * 快捷启动的空槽位：整张白色卡片 + 加号（尚未设置任何快捷启动时整卡显示，平板布局的空余卡位同样使用）。
+ * 点按后从游戏库选择一款加入首页；按压反馈与快捷启动卡同一档缩放。
+ */
 @Composable
-private fun QuickLaunchEmptyCard(modifier: Modifier = Modifier) {
+private fun QuickLaunchEmptyCard(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val clickLabel = stringResource(R.string.home_quick_launch)
     Column(
         modifier = modifier
+            .pressSquish(scale = PressSquishDefaults.CardScale)
             .height(172.dp)
             .clip(AppComponentShape)
             .background(NavWhite)
-            .glassBorder(),
+            .glassBorder()
+            .clickable(onClickLabel = clickLabel, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -880,7 +909,7 @@ private fun QuickLaunchEmptyCard(modifier: Modifier = Modifier) {
             modifier = Modifier.size(28.dp),
         )
         Text(
-            stringResource(R.string.home_quick_launch),
+            clickLabel,
             style = MaterialTheme.typography.bodyMedium,
             color = TextColor,
             modifier = Modifier.padding(top = 4.dp),
