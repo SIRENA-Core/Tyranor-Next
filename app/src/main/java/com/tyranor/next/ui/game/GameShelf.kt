@@ -3337,7 +3337,7 @@ private fun ShelfLine(
     scrolling: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val totalMillis = stats?.totalMillis?.takeIf { GamePlaytimeRepository.supports(game.engine) && it > 0L }
+    val totalMillis = stats?.totalMillis?.takeIf { GamePlaytimeRepository.tracks(game.engine) && it > 0L }
     val line = when {
         totalMillis != null -> stringResource(R.string.game_shelf_playtime, formatShelfDuration(totalMillis))
         game.openTime > 0L -> stringResource(R.string.game_shelf_continue)

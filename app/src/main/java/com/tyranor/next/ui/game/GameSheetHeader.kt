@@ -53,9 +53,10 @@ import com.tyranor.next.ui.common.motion.rememberCoverReveal
 
 /**
  * 档案卡数据：虚线分隔下三格——累计时长 / 上次游玩（今天、昨天、N 天前）/ 最近一次玩了多久。
- * 统计时长的引擎还没数据时显示「—」，不显示误导人的 0；外置运行的游戏（外置 APK 引擎模块、Winlator、
- * 外置模拟器、安卓游戏、第三方 APK 运行时模块）拿不到时长，换成两格：上次游玩 + 一格「外置运行，不计时」的说明，
- * 不摆两道永远空着的「—」。
+ * 统计时长的引擎还没数据时显示「—」，不显示误导人的 0。内建宿主按检查点计时，外置运行
+ * （外置 APK 引擎模块、Winlator、外置模拟器、安卓游戏、第三方 APK 运行时模块）按交接时段计时，
+ * 两者都记进同一份游玩记录（见 `GamePlaytimeRepository.tracks`）；只有既不内建、也不外置计时的引擎
+ * （如未识别）才换成两格：上次游玩 + 一格「未识别引擎，不计时」的说明，不摆两道永远空着的「—」。
  * 换成另一个游戏时各格数值模糊替换；在计时与不计时的游戏之间切换时整排一起模糊替换。
  */
 @Composable
@@ -74,7 +75,7 @@ internal fun ShelfStatsStrip(
 ) {
     val displayGame = remember(game) { RuntimeModuleBindings.builtInSystemNnn(game) }
     val none = stringResource(R.string.game_shelf_stat_none)
-    val tracked = GamePlaytimeRepository.supports(displayGame.engine)
+    val tracked = GamePlaytimeRepository.tracks(displayGame.engine)
     val totalMillis = stats?.totalMillis?.takeIf { tracked && it > 0L }
     val sessionMillis = stats?.lastSessionMillis?.takeIf { tracked && it > 0L }
     val total = if (totalMillis != null) formatShelfDuration(totalMillis) else none
@@ -172,7 +173,7 @@ private fun gameSheetEngineName(game: ScanGame): String = when (game.engine) {
 @Composable
 internal fun GameSheetHeader(game: ScanGame, coverShape: Shape, modifier: Modifier = Modifier) {
     val displayGame = remember(game) { RuntimeModuleBindings.builtInSystemNnn(game) }
-    val tracked = GamePlaytimeRepository.supports(displayGame.engine)
+    val tracked = GamePlaytimeRepository.tracks(displayGame.engine)
     val cover by rememberCoverBitmap(displayGame.coverUri)
     val bitmap = cover
     val reveal = rememberCoverReveal(bitmap != null, CoverSurface.Grid)

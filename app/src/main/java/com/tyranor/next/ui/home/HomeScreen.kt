@@ -535,7 +535,7 @@ private fun TabletRecentGames(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (selectedGame.supportsRecentPlaytime()) {
+            if (selectedGame.tracksRecentPlaytime()) {
                 key(selectedGame.uri) {
                     RecentGamePlaytime(
                         gameUri = selectedGame.uri,
@@ -968,7 +968,7 @@ private fun RecentGameCard(
 
 @Composable
 private fun RecentGameDetails(game: ScanGame, modifier: Modifier = Modifier) {
-    val showPlaytime = game.supportsRecentPlaytime()
+    val showPlaytime = game.tracksRecentPlaytime()
     val titleStyle = MaterialTheme.typography.bodyMedium
     // 标题单行高度加上下各 12.5dp，随系统字体缩放。
     val panelHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() } + 25.dp
@@ -1000,5 +1000,5 @@ private fun RecentGameDetails(game: ScanGame, modifier: Modifier = Modifier) {
     }
 }
 
-private fun ScanGame.supportsRecentPlaytime(): Boolean =
-    GamePlaytimeRepository.supports(RuntimeModuleBindings.builtInSystemNnn(this).engine)
+private fun ScanGame.tracksRecentPlaytime(): Boolean =
+    GamePlaytimeRepository.tracks(RuntimeModuleBindings.builtInSystemNnn(this).engine)

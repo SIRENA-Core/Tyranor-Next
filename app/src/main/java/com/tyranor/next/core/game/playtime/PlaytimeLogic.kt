@@ -30,6 +30,88 @@ internal fun splitPlaytimeByDay(
     return totals.map { (day, millis) -> PlaytimeDay(day, millis) }
 }
 
+/** 单次外置交接的时长上限：再长也不会是连续坐着玩了一整天，超过按此截断，防时钟跳变。 */
+internal const val HANDOFF_PLAYTIME_CAP_MILLIS = 12L * 60L * 60L * 1000L
+
+/** 短于这个时长的外置交接不记（多半是没打开就退回）。 */
+internal const val HANDOFF_MIN_SESSION_MILLIS = 20_000L
+
+/**
+ * 一次外置交接的时长：交接出去到回到 Tyranor / 熄屏的时段。
+ *
+ * 用 `SystemClock.uptimeMillis()` 差值（熄屏深度睡眠不计）；设备重启后该基线失效（差值为负）时返回 0，
+ * 由调用方丢弃这次待结算——游戏不可能跨重启继续运行，退回墙钟差值只会把重启到再次打开 App 的时间
+ * 算成游玩时长。墙钟往前跳时取两者较小值；结果夹在 `[0, HANDOFF_PLAYTIME_CAP_MILLIS]`。
+ */
+internal fun measureHandoffPlaytime(
+    handoffWallMillis: Long,
+    handoffUptimeMillis: Long,
+    nowWallMillis: Long,
+    nowUptimeMillis: Long,
+): Long {
+    val elapsed = nowUptimeMillis - handoffUptimeMillis
+    if (elapsed <= 0L) return 0L
+    val wall = nowWallMillis - handoffWallMillis
+    val measured = if (wall > 0L) minOf(elapsed, wall) else elapsed
+    return measured.coerceIn(0L, HANDOFF_PLAYTIME_CAP_MILLIS)
+}
+
+/** 外置交接的待结算快照（[ExternalSessionClock] 持久化的字段）。 */
+internal data class HandoffPending(
+    val uri: String,
+    val armWallMillis: Long,
+    val armElapsedMillis: Long,
+    val leaveWallMillis: Long,
+    val leaveUptimeMillis: Long,
+    val accumulatedMillis: Long,
+    val boot: Int,
+    val instance: String,
+)
+
+/** 一次外置交接的结算结论。 */
+internal sealed interface HandoffSettlement {
+    /** 丢弃这次待结算（没交棒成功、进程被杀、重启或时长为空）。 */
+    data object Drop : HandoffSettlement
+
+    /** 记入 [durationMillis]：已结算但没落库成功的历史累计 + 本次测得。 */
+    data class Credit(val durationMillis: Long) : HandoffSettlement
+}
+
+/**
+ * 判定一次外置交接能不能结算、结算多少。
+ *
+ * 丢弃规则：没有待结算 / 不是本进程实例登记的（进程被杀过，无法知道交接何时结束）/ 从没真正退到后台 /
+ * 重启过（开机计数变化或 elapsedRealtime 基线失效）/ 墙钟异常；结算时长由 [measureHandoffPlaytime] 给出，
+ * 再与 [HandoffPending.accumulatedMillis]（之前写入失败的累计）相加并封顶。
+ */
+internal fun decideHandoffSettlement(
+    pending: HandoffPending?,
+    processInstance: String,
+    nowWallMillis: Long,
+    nowUptimeMillis: Long,
+    nowElapsedMillis: Long,
+    currentBoot: Int,
+): HandoffSettlement {
+    if (pending == null) return HandoffSettlement.Drop
+    // 进程被杀过：交接期间没有本进程记录，宁可丢这一次也不能把之后所有时间算成游玩
+    if (pending.instance != processInstance) return HandoffSettlement.Drop
+    if (pending.leaveWallMillis <= 0L || pending.leaveUptimeMillis <= 0L) return HandoffSettlement.Drop
+    if (pending.leaveWallMillis > nowWallMillis) return HandoffSettlement.Drop
+    // 设备重启后 elapsedRealtime 会归零：基线失效
+    if (nowElapsedMillis < pending.armElapsedMillis) return HandoffSettlement.Drop
+    if (pending.boot >= 0 && currentBoot >= 0 && pending.boot != currentBoot) return HandoffSettlement.Drop
+    val measured = measureHandoffPlaytime(
+        handoffWallMillis = pending.leaveWallMillis,
+        handoffUptimeMillis = pending.leaveUptimeMillis,
+        nowWallMillis = nowWallMillis,
+        nowUptimeMillis = nowUptimeMillis,
+    )
+    if (measured <= 0L) return HandoffSettlement.Drop
+    val total = (pending.accumulatedMillis + measured).coerceAtMost(HANDOFF_PLAYTIME_CAP_MILLIS)
+    if (total < HANDOFF_MIN_SESSION_MILLIS) return HandoffSettlement.Drop
+    return HandoffSettlement.Credit(total)
+}
+
 internal fun nextSessionOrder(currentTimeMillis: Long, previousOrderMillis: Long): Long {
     val current = currentTimeMillis.coerceAtLeast(0)
     val previous = previousOrderMillis.coerceAtLeast(0)

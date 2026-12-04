@@ -17,6 +17,7 @@ import com.tyranor.next.core.game.save.GameSaveManager
 import com.tyranor.next.core.game.storage.GameLibraryRepository
 import com.tyranor.next.core.process.AppProcess
 import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
+import com.tyranor.next.core.game.playtime.ExternalSessionClock
 import com.tyranor.next.core.game.playtime.GamePlaytimeRepository
 import com.tyranor.next.core.game.playtime.GamePlaytimeRuntime
 import com.tyranor.next.core.privacy.AppLockController
@@ -146,6 +147,8 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
                 }
             }
             ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+            // 熄屏即结算外置运行：玩完直接锁屏时，别把到下次打开 Tyranor 之间的其它亮屏时间算成游玩
+            ExternalSessionClock.install(this)
         }
     }
 
@@ -166,8 +169,10 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
         // 应用锁：回前台按解锁延迟档位判定是否上锁（未安装的子进程为空操作）
         AppLockController.onLauncherEntering()
         SaveSyncRuntime.onForeground(this)
-        if (AppProcess.isMain(this)) background.launch {
-            GamePlaytimeRepository.refresh(this@TyranorNextApplication)
+        if (AppProcess.isMain(this)) {
+            // 外置运行交棒期间本进程收不到宿主生命周期：回到前台这一刻把交接时段结算进游玩时长
+            ExternalSessionClock.settle(this)
+            background.launch { GamePlaytimeRepository.refresh(this@TyranorNextApplication) }
         }
     }
 
@@ -177,6 +182,7 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
         // 应用锁：退后台开始离开计时（熄屏由 AppLockController 自注册的广播驱动）
         AppLockController.onLauncherLeft()
         SaveSyncRuntime.onBackground(this)
+        if (AppProcess.isMain(this)) ExternalSessionClock.onLeaveForeground(this)
         if (!AppSettingsStore.ONBOARDING_FEATURE_ENABLED ||
             AppSettingsStore.isOnboardingCompleted(this)
         ) {

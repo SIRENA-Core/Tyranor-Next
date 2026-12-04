@@ -1198,7 +1198,7 @@
     <string name="game_shelf_stat_last">上次游玩</string>
     <string name="game_shelf_stat_session">最近一次</string>
     <string name="game_shelf_stat_none">—</string>
-    <string name="game_shelf_stat_untracked">外置运行，不计时</string>
+    <string name="game_shelf_stat_untracked">未识别引擎，不计时</string>
     <string name="game_shelf_not_started">未开始</string>
     <string name="game_shelf_today">今天</string>
     <string name="game_shelf_yesterday">昨天</string>

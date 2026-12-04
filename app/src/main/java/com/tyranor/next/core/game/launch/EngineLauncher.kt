@@ -57,6 +57,7 @@ import com.tyranor.next.core.game.manual.AndroidAppGames
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.EthornellPaths
 import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.game.playtime.ExternalSessionClock
 import com.tyranor.next.core.game.playtime.GamePlaytimeRepository
 import com.tyranor.next.core.game.storage.SystemNnnCopyStore
 import com.tyranor.next.core.game.storage.SystemNnnGameDirectory
@@ -288,10 +289,25 @@ object EngineLauncher {
         }
     }
 
-    private fun completeLaunch(context: Context, game: ScanGame, onDispatched: () -> Unit): LaunchResult =
-        completeDispatchedGameLaunch(onDispatched, { GameLibraryFacade.recordRecentGame(context, game) }) {
-            Log.w(TAG, "Could not record a dispatched game launch", it)
-        }
+    /**
+     * [handoff] = 这次启动把游戏交给了别的应用（外置 APK 引擎、运行时模块、外置模拟器、Winlator、安卓游戏）：
+     * 本进程收不到它的宿主生命周期，从交接到回到 Tyranor / 熄屏的前台时段按外置运行计时（[ExternalSessionClock]）。
+     * 内建宿主的时长由引擎进程里的检查点负责，这里不重复登记。
+     */
+    private fun completeLaunch(
+        context: Context,
+        game: ScanGame,
+        onDispatched: () -> Unit,
+        handoff: Boolean = false,
+    ): LaunchResult =
+        completeDispatchedGameLaunch(
+            onDispatched = {
+                onDispatched()
+                if (handoff) ExternalSessionClock.onHandoff(context, game.uri) else ExternalSessionClock.onInternalLaunch(context)
+            },
+            recordRecent = { GameLibraryFacade.recordRecentGame(context, game) },
+            onRecordFailure = { Log.w(TAG, "Could not record a dispatched game launch", it) },
+        )
 
     /**
      * 直接打开内置原生 Kirikiroid2 界面（`originMode`，不携带游戏路径）。
@@ -435,7 +451,7 @@ object EngineLauncher {
                 }
                 val result = ExternalEmulatorLauncher.launch(context, resolvedTarget, game.uri)
                 if (result.success) {
-                    return completeLaunch(context, game, onDispatched)
+                    return completeLaunch(context, game, onDispatched, handoff = true)
                 }
                 return LaunchResult.Failure.ExternalEmulatorFailed(result)
             }
@@ -493,7 +509,7 @@ object EngineLauncher {
                 cancellationCheck = { launchContext.ensureActive() },
             )
             if (result.success) {
-                return completeLaunch(context, game, onDispatched)
+                return completeLaunch(context, game, onDispatched, handoff = true)
             }
             return LaunchResult.Failure.ExternalModuleFailed(result)
         }
@@ -760,7 +776,7 @@ object EngineLauncher {
         }
         currentCoroutineContext().ensureActive()
         return when (val result = RuntimeModuleLauncher.launch(context, module, game, path, settingsPayload)) {
-            RuntimeModuleLaunchResult.Dispatched -> completeLaunch(context, game, onDispatched)
+            RuntimeModuleLaunchResult.Dispatched -> completeLaunch(context, game, onDispatched, handoff = true)
 
             RuntimeModuleLaunchResult.ModuleMissing,
             RuntimeModuleLaunchResult.ModuleDisabled,
@@ -1168,7 +1184,7 @@ object EngineLauncher {
             } ?: return null
             currentCoroutineContext().ensureActive()
             task.moveToFront()
-            completeLaunch(context, game) {}
+            completeLaunch(context, game, onDispatched = {})
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -1474,6 +1490,8 @@ object EngineLauncher {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             intent.putDisabledGraphicsRequest()
             context.startActivity(intent)
+            // 交给别的应用运行：从这一刻到回到 Tyranor / 熄屏的前台时段按外置运行计时
+            ExternalSessionClock.onHandoff(context, game.uri)
             // 应用已拉起即成功；最近记录写失败不改变启动结果（独立兜底）
             runCatching { GameLibraryFacade.recordRecentGame(context, game) }
                 .onFailure { Log.w(TAG, "record recent android app failed uri=${game.uri}", it) }
@@ -1531,7 +1549,7 @@ object EngineLauncher {
             ),
         )
         if (result.success) {
-            return completeLaunch(context, game, onDispatched)
+            return completeLaunch(context, game, onDispatched, handoff = true)
         }
         return LaunchResult.Failure.ExternalEmulatorFailed(result)
     }

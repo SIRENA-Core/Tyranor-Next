@@ -48,7 +48,35 @@ object GamePlaytimeRepository {
     private val sessionOrderLock = Any()
     private var lastSessionOrderInProcess = 0L
 
+    /**
+     * 外置运行（把游戏交给别的应用）的引擎：本进程收不到宿主生命周期，时长由 [ExternalSessionClock]
+     * 按「交接出去到回到 Tyranor / 熄屏」的前台时段结算。
+     */
+    private val handoffEngines = setOf(
+        EngineType.RENPY,
+        EngineType.RUFFLE,
+        EngineType.RUNTIME_MODULE,
+        EngineType.GODOT3,
+        EngineType.GODOT4,
+        EngineType.EASYRPG,
+        EngineType.IMPACTO,
+        EngineType.YURIS,
+        EngineType.SHIINARIO,
+        EngineType.RPGMAKER,
+        EngineType.CATSYSTEM2,
+        EngineType.ANDROID_APP,
+        EngineType.PC,
+        EngineType.PSP,
+        EngineType.NINTENDO_SWITCH,
+    )
+
     fun supports(engine: EngineType): Boolean = engine in supportedEngines
+
+    /**
+     * 这款引擎会不会有游玩时长：内建宿主看 [supports]（检查点），外置运行看交接计时。
+     * 界面上判断「要不要显示时长」用这个，别再用 [supports]。
+     */
+    fun tracks(engine: EngineType): Boolean = supports(engine) || engine in handoffEngines
 
     /** Returns a persisted ordering key; wall-clock rollback cannot move a new session backwards. */
     internal fun nextSessionOrder(context: Context, wallStartedAtMillis: Long): Long = synchronized(sessionOrderLock) {
@@ -158,6 +186,62 @@ object GamePlaytimeRepository {
         } catch (failure: Exception) {
             // Playtime is auxiliary: retain journal checkpoints and never fail app startup/foregrounding.
             Log.w(TAG, "Could not refresh playtime checkpoints", failure)
+        }
+    }
+
+    /**
+     * 写入一次外置交接的时长（[ExternalSessionClock] 在回到前台 / 熄屏时调用），返回是否落库成功。
+     *
+     * 与检查点共用同一张表：按本地日拆开的明细、累计时长与「最近一次」都走既有统计口径。
+     * [recordId] 由离开时刻与游戏推导，重复结算同一次交接只会把同一条记录推到更大的累计值，不会翻倍。
+     */
+    internal suspend fun recordHandoff(
+        context: Context,
+        recordId: String,
+        gameUri: String,
+        startedWallMillis: Long,
+        durationMillis: Long,
+    ): Boolean {
+        if (gameUri.isBlank() || durationMillis <= 0L) return false
+        val app = context.applicationContext
+        if (!AppProcess.isMain(app)) return false
+        return withContext(Dispatchers.IO) {
+            try {
+                val endedWallMillis = startedWallMillis + durationMillis
+                val days = splitPlaytimeByDay(endedWallMillis, durationMillis, ZoneId.systemDefault())
+                // 排序键会写偏好文件，先在事务外算好，别在持着数据库写锁时做磁盘 IO
+                val sessionOrder = nextSessionOrder(app, startedWallMillis)
+                val database = GamePlaytimeDatabase.get(app)
+                database.withTransaction {
+                    database.records().merge(
+                        PlaytimeRecordEntity(
+                            recordId = recordId,
+                            sessionId = recordId,
+                            gameUri = gameUri,
+                            durationMillis = durationMillis,
+                            sessionOrderMillis = sessionOrder,
+                            wallStartedAtMillis = startedWallMillis,
+                            endedAtMillis = endedWallMillis,
+                        ),
+                    )
+                    for (day in days) {
+                        database.days().merge(
+                            PlaytimeDayEntity(
+                                recordId = recordId,
+                                gameUri = gameUri,
+                                epochDay = day.epochDay,
+                                durationMillis = day.millis,
+                            ),
+                        )
+                    }
+                }
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "Could not record external playtime", failure)
+                false
+            }
         }
     }
 
