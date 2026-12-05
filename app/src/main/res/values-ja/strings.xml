@@ -272,6 +272,7 @@
 
     <string name="home_recent_empty">最近開いたゲームはありません</string>
     <string name="home_quick_launch">ホームに追加</string>
+    <string name="home_quick_launch_empty">追加できるゲームがありません</string>
     <string name="home_empty_slot_content_description">空きスロット</string>
 
     <string name="engine_settings_save_content_description">設定を保存</string>
