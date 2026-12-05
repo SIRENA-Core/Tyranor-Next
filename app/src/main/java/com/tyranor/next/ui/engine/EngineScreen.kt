@@ -1289,15 +1289,19 @@ private fun artemisDialogEntries(): List<EngineDialogEntry> =
 private fun artemisDialogTitle(label: String): String =
     Regex("""^[vV]\d+（(.+)）$""").find(label)?.groupValues?.get(1) ?: label
 
-/** 列表和版本弹窗共用这一次刷新的安装结果，Ren'Py 列表行只看当前配置的版本。 */
+/** 列表和版本弹窗共用这一次刷新的安装结果；Ren'Py 行在 auto 下取已安装的代际（见 [ExternalEngineModuleRegistry.enginePageRenpyVersion]）。 */
 private data class ExternalModuleStatus(val renpyVersion: String, val installed: Map<String, Boolean>)
 
-private fun readExternalModuleStatus(context: Context) = ExternalModuleStatus(
-    EngineSettingsStore.getRenpyVersion(context),
-    ExternalEngineModuleRegistry.modules.associate { module ->
+private fun readExternalModuleStatus(context: Context): ExternalModuleStatus {
+    val installed = ExternalEngineModuleRegistry.modules.associate { module ->
         module.id to ExternalEngineLauncher.isPackageInstalled(context, module)
-    },
-)
+    }
+    val effective = ExternalEngineModuleRegistry.enginePageRenpyVersion(
+        EngineSettingsStore.getRenpyVersion(context),
+        installed.filterValues { it }.keys,
+    )
+    return ExternalModuleStatus(effective, installed)
+}
 
 /** 外置主机模拟器安装状态（按包名）。 */
 private fun refreshEmulatorInstallStates(context: android.content.Context): Map<String, Boolean> =
