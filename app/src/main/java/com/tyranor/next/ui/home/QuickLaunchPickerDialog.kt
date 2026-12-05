@@ -33,6 +33,7 @@ import com.tyranor.next.ui.common.dialogListHeight
 import com.tyranor.next.ui.common.notice.AppNotice
 import com.tyranor.next.ui.common.motion.BlurCrossfade
 import com.tyranor.next.ui.common.motion.DelayedProgress
+import com.tyranor.next.ui.common.motion.listItemMotion
 import com.tyranor.next.ui.game.gameCardEngineName
 import com.tyranor.next.ui.game.rememberGameDialogExitHandle
 
@@ -100,6 +101,7 @@ internal fun QuickLaunchPickerDialog(
                     ) {
                         lazyItems(shown.games, key = { it.uri }, contentType = { "quick_launch_candidate" }) { game ->
                             AppNavItem(
+                                modifier = listItemMotion(),
                                 title = game.title,
                                 summary = gameCardEngineName(game),
                                 showLeadingIcon = false,
