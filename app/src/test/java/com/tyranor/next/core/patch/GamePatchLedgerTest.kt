@@ -1,0 +1,201 @@
+package com.tyranor.next.core.patch
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class GamePatchLedgerTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
+    @Test
+    fun roundTripsARecordAndKeepsTheAliceHubShape() {
+        val file = ledger()
+        val record = GamePatchRecord(
+            name = "汉化补丁",
+            version = "汉化补丁",
+            id = 0,
+            base = 0,
+            installedAt = 1234L,
+            state = GamePatchState.INSTALLED,
+            files = listOf(GamePatchFile("Data/CG.afa", true, 10), GamePatchFile("CHS.TBL", false, -1)),
+            createdDirs = listOf("Data"),
+            totalBytes = 10,
+        )
+        GamePatchLedgerCodec.write(file, record)
+
+        assertEquals(record, GamePatchLedgerCodec.read(file))
+        val json = JSONObject(file.readText())
+        assertEquals("汉化补丁", json.getString("version"))
+        assertEquals(0, json.getInt("id"))
+        assertEquals(0, json.getInt("base"))
+        val files = json.getJSONArray("files")
+        assertEquals("Data/CG.afa", files.getJSONObject(0).getString("path"))
+        assertTrue(files.getJSONObject(0).getBoolean("original"))
+        // 标准部分严格保持 AliceHub 的形状：files[] 里只有 path 与 original
+        assertEquals(setOf("path", "original"), files.getJSONObject(0).keys().asSequence().toSet())
+        // 文件大小放在本应用私有的扩展键里，与 files 同序
+        val sizes = json.getJSONObject("tyranor").getJSONArray("sizes")
+        assertEquals(10L, sizes.getLong(0))
+        assertEquals(-1L, sizes.getLong(1))
+        assertEquals(1, record.replacedCount)
+        assertEquals(1, record.addedCount)
+    }
+
+    @Test
+    fun aRecordWithoutSizesReadsAsUnknownSize() {
+        val file = ledger()
+        file.writeText(
+            "{\"version\":\"Local archive\",\"id\":7,\"base\":3," +
+                "\"files\":[{\"path\":\"a.ain\",\"original\":true}]," +
+                "\"tyranor\":{\"name\":\"本地补丁\"}}",
+        )
+
+        val record = GamePatchLedgerCodec.read(file)!!
+        assertEquals(-1L, record.files.single().size)
+        assertEquals("本地补丁", record.name)
+    }
+
+    @Test
+    fun backslashesInRecordedPathsAreNormalized() {
+        val file = ledger()
+        file.writeText(
+            "{\"version\":\"v\",\"id\":0,\"base\":0," +
+                "\"files\":[{\"path\":\"Data\\\\CG.afa\",\"original\":true}]}",
+        )
+
+        assertEquals("Data/CG.afa", GamePatchLedgerCodec.read(file)!!.files.single().path)
+    }
+
+    @Test
+    fun readsALedgerWrittenByAliceHub() {
+        val file = ledger()
+        file.writeText(
+            """{"files":[{"path":"Data/CG.afa","original":true},{"path":"CHS.afa","original":false}],""" +
+                """"version":"Local archive","id":7,"base":3}""",
+        )
+
+        val record = GamePatchLedgerCodec.read(file)!!
+        assertEquals("Local archive", record.name)
+        assertEquals(GamePatchState.INSTALLED, record.state)
+        assertEquals(0L, record.installedAt)
+        assertNull(record.createdDirs)
+        assertEquals(7, record.id)
+        assertEquals(3, record.base)
+        assertEquals(2, record.files.size)
+    }
+
+    @Test
+    fun missingLedgerMeansNoPatch() {
+        assertNull(GamePatchLedgerCodec.read(ledger()))
+    }
+
+    @Test
+    fun refusesAnUnreadableLedger() {
+        val file = ledger()
+        val broken = listOf(
+            "not json",
+            """{"files":{}}""",
+            """{"files":[],"id":0}""",
+            """{"files":[{"path":"../x","original":true}],"version":"v"}""",
+            """{"files":[{"path":"a","original":"yes"}],"version":"v"}""",
+        )
+        broken.forEach { text ->
+            file.writeText(text)
+            try {
+                GamePatchLedgerCodec.read(file)
+                fail("expected LEDGER_CORRUPT for $text")
+            } catch (expected: GamePatchException) {
+                assertEquals(GamePatchErrorCode.LEDGER_CORRUPT, expected.code)
+            }
+        }
+    }
+
+    @Test
+    fun versionIsCutToWhatAliceHubCanReadWhileTheFullNameStaysInOurOwnKey() {
+        val file = ledger()
+        val longName = "补".repeat(100)
+        GamePatchLedgerCodec.write(file, record(name = longName, version = longName))
+
+        assertEquals(longName, GamePatchLedgerCodec.read(file)!!.name)
+        // 它用 96 字节的缓冲保存版本串，超出部分在它那边会被截断
+        val text = file.readText()
+        assertTrue(JSONObject(text).getString("version").toByteArray(Charsets.UTF_8).size <= 95)
+        // 标准字段在前、扩展键在后：它引擎侧那个手写解析器要先读到 files
+        assertTrue(text.indexOf("\"files\"") < text.indexOf("\"tyranor\""))
+    }
+
+    @Test
+    fun anUnreadablePrivateKeyFallsBackToTheAliceHubReading() {
+        val file = ledger()
+        file.writeText(
+            """{"version":"v","id":1,"base":2,"files":[{"path":"a.ain","original":false}],"tyranor":"garbage"}""",
+        )
+
+        val record = GamePatchLedgerCodec.read(file)!!
+        assertEquals("v", record.name)
+        assertEquals(GamePatchState.INSTALLED, record.state)
+        assertEquals(1, record.id)
+        assertNull(record.createdDirs)
+    }
+
+    @Test
+    fun aRecordLargerThanAliceHubCanReadIsRefused() {
+        val file = ledger()
+        // AliceHub 的账本上限是 1 MiB（mods.h 的 MODS_MAX_MANIFEST）：写更大的记录，它就读不回来
+        val manyFiles = (0 until 3000).map {
+            GamePatchFile("a".repeat(200) + "/" + "b".repeat(200) + "/$it.ald", false, 0)
+        }
+        val long = GamePatchRecord(
+            name = "big",
+            version = "big",
+            id = 0,
+            base = 0,
+            installedAt = 1L,
+            state = GamePatchState.INSTALLED,
+            files = manyFiles,
+            createdDirs = emptyList(),
+            totalBytes = 0,
+        )
+
+        val failure = try {
+            GamePatchLedgerCodec.write(file, long)
+            null
+        } catch (expected: GamePatchException) {
+            expected
+        }
+        assertEquals(GamePatchErrorCode.PATCH_TOO_MANY_FILES, failure?.code)
+        // 拒绝时要一个字节都不留下，否则下次进入会被当成损坏的记录
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun writingNullRemovesTheLedger() {
+        val file = ledger()
+        GamePatchLedgerCodec.write(file, record(name = "a", version = "a"))
+        GamePatchLedgerCodec.write(file, null)
+        assertFalse(file.exists())
+        assertNull(GamePatchLedgerCodec.read(file))
+    }
+
+    private fun ledger(): File = File(temporary.newFolder("game"), GamePatchPaths.LEDGER_FILE)
+
+    private fun record(name: String, version: String) = GamePatchRecord(
+        name = name,
+        version = version,
+        id = 0,
+        base = 0,
+        installedAt = 1L,
+        state = GamePatchState.INSTALLED,
+        files = emptyList(),
+        createdDirs = emptyList(),
+        totalBytes = 0,
+    )
+}

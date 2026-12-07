@@ -1,0 +1,252 @@
+package com.tyranor.next.core.patch
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.game.model.GamePathUtils
+import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
+import com.tyranor.next.core.patch.GamePatchErrorCode.GAME_DIR_UNAVAILABLE
+import com.tyranor.next.core.patch.GamePatchErrorCode.GAME_RUNNING
+import com.tyranor.next.core.patch.GamePatchErrorCode.IO
+import com.tyranor.next.core.patch.GamePatchErrorCode.OPERATION_BUSY
+import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_IS_GAME_DIR
+import com.tyranor.next.core.patch.GamePatchErrorCode.UNSUPPORTED_ENGINE
+import com.tyranor.next.core.unpack.ArchiveCancelledException
+import com.tyranor.next.core.unpack.ArchiveOpGate
+import com.tyranor.next.core.unpack.ArchiveStaging
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 游戏目录补丁的宿主侧编排：解析游戏目录、判定游戏是否在运行、暂存用户选中的补丁包，
+ * 再交给 [GamePatchOverlay] 做文件操作。安装与卸载在进程内串行（分屏会出现两个页面实例，
+ * 页面自己的忙碌标记管不住对方）。
+ */
+internal object GamePatchService {
+    private const val WORK_DIR = "game_patch"
+    private val mutex = Mutex()
+
+    fun supports(engine: EngineType): Boolean = GamePatchProfiles.forEngine(engine) != null
+
+    /** 进入管理页时的状态。[error] 非空（目录不可用、记录损坏、上次的中断操作收不了尾）时不能安装或卸载。 */
+    class Snapshot(
+        val record: GamePatchRecord?,
+        val gameRunning: Boolean,
+        /** 这次进入收尾了上次中断的安装或卸载。 */
+        val recovered: Boolean,
+        val error: GamePatchException?,
+    )
+
+    /** 已读完并预演过的补丁包，等用户确认后 [install]；不安装时必须 [close] 释放。 */
+    class Prepared internal constructor(
+        internal val plan: GamePatchOverlay.Plan,
+        private val source: GamePatchSource,
+        private val workDir: File,
+    ) : Closeable {
+        private val inputReleased = AtomicBoolean(false)
+        private val released = AtomicBoolean(false)
+
+        /** 只关掉补丁包的输入（页面销毁时调用）；暂存目录留给下一次 [prepare] 清理。 */
+        fun releaseInput() {
+            if (inputReleased.compareAndSet(false, true)) source.close()
+        }
+
+        /** 释放输入并删除暂存；安装完成或用户放弃确认后调用（IO 线程）。 */
+        override fun close() {
+            if (!released.compareAndSet(false, true)) return
+            releaseInput()
+            workDir.deleteRecursively()
+        }
+    }
+
+    suspend fun load(context: Context, game: ScanGame): Snapshot = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val running = isGameRunning(context, game)
+            try {
+                val overview = GamePatchOverlay(rootOf(context, game)).open()
+                Snapshot(overview.record, running, overview.recovered, overview.recoveryError)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: GamePatchException) {
+                Snapshot(null, running, recovered = false, error = failure)
+            } catch (failure: Exception) {
+                // 目录解析可能抛 SecurityException 之类的非受检异常，不能让它把 IO 协程带崩
+                Snapshot(null, running, recovered = false, error = GamePatchException(IO, cause = failure))
+            }
+        }
+    }
+
+    /** 暂存并读完用户选中的补丁包，完成安装前的预演；不改游戏目录。 */
+    suspend fun prepare(context: Context, game: ScanGame, uri: Uri, directory: Boolean): Prepared =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val profile = GamePatchProfiles.forEngine(game.engine)
+                    ?: throw GamePatchException(UNSUPPORTED_ENGINE)
+                val gameRoot = rootOf(context, game)
+                val overlay = GamePatchOverlay(gameRoot)
+                requireIdle(context, game)
+                // 选中的文件夹就是游戏目录（或它的上级）时，整份游戏会被当成补丁重新写一遍、磁盘翻倍
+                if (directory) {
+                    val picked = GamePathUtils.safUriToPath(uri.toString())?.let(::File)
+                    if (picked != null && containsGameDir(picked, gameRoot)) throw GamePatchException(PATCH_IS_GAME_DIR)
+                }
+                // 上次异常退出遗留的暂存一并清掉：同一时刻只保留一个待确认的补丁包
+                val workDir = File(context.cacheDir, WORK_DIR)
+                workDir.deleteRecursively()
+                var handedOver = false
+                try {
+                    // 暂存区是解包 / 封包共用的进程级资源：别人在用（含清理暂存区）时不进来拷贝
+                    val coroutine = currentCoroutineContext()
+                    val staged = ArchiveOpGate.runIfIdle {
+                        try {
+                            if (directory) {
+                                ArchiveStaging.stageInputDir(context, uri) { !coroutine.isActive }
+                            } else {
+                                ArchiveStaging.stageInputFile(context, uri, isCancelled = { !coroutine.isActive })
+                            }
+                        } catch (_: ArchiveCancelledException) {
+                            throw CancellationException("Game patch staging cancelled")
+                        }
+                    } ?: throw GamePatchException(OPERATION_BUSY)
+                    val input = if (ArchiveStaging.isStagingFile(context, staged)) {
+                        moveIntoWorkspace(staged, workDir)
+                    } else {
+                        staged
+                    }
+                    // 暂存把目录映射成真实路径时同样要拦
+                    if (directory && containsGameDir(input, gameRoot)) throw GamePatchException(PATCH_IS_GAME_DIR)
+                    val source = GamePatchSourceReader.read(
+                        input,
+                        profile,
+                        // 暂存目录统一叫 input_dir，补丁名要从用户选的那棵树里取
+                        displayName = if (directory) pickedName(uri) else null,
+                    )
+                    val plan = try {
+                        overlay.plan(source)
+                    } catch (failure: Throwable) {
+                        source.close()
+                        throw failure
+                    }
+                    Prepared(plan, source, workDir).also { handedOver = true }
+                } finally {
+                    if (!handedOver) workDir.deleteRecursively()
+                }
+            }
+        }
+
+    /** 安装已确认的补丁包；协程被取消时同样先把已写的文件回滚完再返回。 */
+    suspend fun install(
+        context: Context,
+        game: ScanGame,
+        prepared: Prepared,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): GamePatchRecord = withContext(Dispatchers.IO) {
+        // 释放要放在锁外面：等锁阶段被取消时锁内的 finally 不会执行，暂存目录与压缩包句柄会泄漏
+        try {
+            mutex.withLock {
+                requireIdle(context, game)
+                val coroutine = currentCoroutineContext()
+                GamePatchOverlay(rootOf(context, game))
+                    .install(prepared.plan, isCancelled = { !coroutine.isActive }, onProgress = onProgress)
+            }
+        } finally {
+            prepared.close()
+        }
+    }
+
+    suspend fun uninstall(
+        context: Context,
+        game: ScanGame,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): GamePatchRecord = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            requireIdle(context, game)
+            GamePatchOverlay(rootOf(context, game)).uninstall(onProgress = onProgress)
+        }
+    }
+
+    /** 原文件的备份已丢失时放弃还原，只移除安装记录。 */
+    suspend fun forget(context: Context, game: ScanGame) = withContext(Dispatchers.IO) {
+        mutex.withLock { GamePatchOverlay(rootOf(context, game)).forget() }
+    }
+
+    /** 用户放弃确认时释放暂存。 */
+    suspend fun discard(prepared: Prepared) = withContext(Dispatchers.IO) { prepared.close() }
+
+    private fun rootOf(context: Context, game: ScanGame): File {
+        GamePatchProfiles.forEngine(game.engine) ?: throw GamePatchException(UNSUPPORTED_ENGINE)
+        // 与启动一致：System35 / 4 的游戏目录必须是真实目录
+        val path = GamePathUtils.resolveLocalDirectory(context, game.uri, allowSafOnly = false)
+            ?: throw GamePatchException(GAME_DIR_UNAVAILABLE)
+        return File(path)
+    }
+
+    private fun requireIdle(context: Context, game: ScanGame) {
+        if (isGameRunning(context, game)) throw GamePatchException(GAME_RUNNING)
+    }
+
+    private fun isGameRunning(context: Context, game: ScanGame): Boolean = try {
+        SaveSyncRuntime.isGameRunning(context, game)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // 判定不了就按「在运行」处理：宁可暂时不能装，也不能在游戏读写文件时动游戏目录
+        true
+    }
+
+    /** 用户选中的目录树的显示名（树 ID 里的最后一段）；取不到就退回暂存目录名。 */
+    private fun pickedName(uri: Uri): String? = try {
+        DocumentsContract.getTreeDocumentId(uri)
+            ?.substringAfter(':', "")
+            ?.substringAfterLast('/')
+            ?.takeIf { it.isNotBlank() }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    /** [input] 就是游戏目录本身、或它的上级目录（游戏目录在它里面）。 */
+    private fun containsGameDir(input: File, gameRoot: File): Boolean {
+        val inputPath = try {
+            input.canonicalPath
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            return false
+        }
+        val rootPath = try {
+            gameRoot.canonicalPath
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            return false
+        }
+        return rootPath == inputPath || rootPath.startsWith(inputPath + File.separator)
+    }
+
+    /** 把暂存区里的输入挪进本功能的工作目录：解包页清理暂存区时不会删掉待确认的补丁包。 */
+    private fun moveIntoWorkspace(staged: File, workDir: File): File {
+        workDir.mkdirs()
+        val target = File(workDir, staged.name)
+        try {
+            Files.move(staged.toPath(), target.toPath())
+        } catch (_: IOException) {
+            staged.copyRecursively(target, overwrite = true)
+            staged.deleteRecursively()
+        }
+        return target
+    }
+}
