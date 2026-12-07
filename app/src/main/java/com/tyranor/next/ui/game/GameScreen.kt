@@ -151,6 +151,7 @@ import com.tyranor.next.core.engine.external.ExternalEngineUpdateChecker
 import com.tyranor.next.core.game.save.RpgSaveFormat
 import com.tyranor.next.core.game.save.sync.SaveSyncService
 import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
+import com.tyranor.next.core.patch.GamePatchService
 import com.tyranor.next.core.game.model.GameTitleTags
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.model.filterGames
@@ -1361,6 +1362,7 @@ internal fun GameActions(
     val runtimeCapabilityRetryTitle = stringResource(R.string.runtime_capability_retry)
     val runtimeCapabilityUnavailableSummary = stringResource(R.string.runtime_capability_unavailable)
     val drawerOnlinePatchTitle = stringResource(R.string.game_online_patch)
+    val drawerGamePatchTitle = stringResource(R.string.game_dir_patch)
     val drawerEngineSettingsTitle = stringResource(R.string.settings_engine_settings)
     val drawerPrimaryColor = MaterialTheme.colorScheme.primary
     val saveFormatConvertedFormat = stringResource(R.string.save_format_converted_count)
@@ -1600,6 +1602,18 @@ internal fun GameActions(
                     kind = GameActionKind.Detail,
                     iconTint = drawerPrimaryColor,
                     onClick = { navigation.openDetail(GameDetailDestination.OnlinePatch) },
+                ),
+            )
+        }
+        if (GamePatchService.supports(game.engine)) {
+            add(
+                GameActionItem(
+                    key = "game_patch",
+                    title = drawerGamePatchTitle,
+                    icon = R.drawable.ic_sheet_patch,
+                    kind = GameActionKind.Detail,
+                    iconTint = drawerPrimaryColor,
+                    onClick = { navigation.openDetail(GameDetailDestination.GamePatch) },
                 ),
             )
         }

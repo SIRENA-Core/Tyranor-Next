@@ -110,6 +110,10 @@
             android:exported="false"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden" />
         <activity
+            android:name=".ui.patch.GamePatchActivity"
+            android:exported="false"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden" />
+        <activity
             android:name=".ui.settings.EngineSettingsActivity"
             android:exported="false"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden" />

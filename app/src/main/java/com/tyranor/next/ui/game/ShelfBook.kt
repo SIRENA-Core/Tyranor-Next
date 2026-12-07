@@ -205,6 +205,7 @@ import com.tyranor.next.ui.common.motion.rememberEntranceState
 import com.tyranor.next.ui.common.motion.shelfBookMarker
 import com.tyranor.next.ui.common.notice.NoticeHost
 import com.tyranor.next.ui.common.privacy.DismissOnAppLockEffect
+import com.tyranor.next.ui.patch.GamePatchDialog
 import com.tyranor.next.ui.patch.KrkrOnlinePatchDialog
 import com.tyranor.next.ui.save.SaveManagementDialog
 import com.tyranor.next.ui.settings.PerGameSettingsDialog
@@ -323,6 +324,8 @@ internal fun ShelfOpenBook(
                         SaveManagementDialog(game = game, onDismiss = { activeDetail = null })
                     GameDetailDestination.OnlinePatch ->
                         KrkrOnlinePatchDialog(game = game, onDismiss = { activeDetail = null })
+                    GameDetailDestination.GamePatch ->
+                        GamePatchDialog(game = game, onDismiss = { activeDetail = null })
                     GameDetailDestination.EngineSettings ->
                         PerGameSettingsDialog(game = game, onDismiss = { activeDetail = null })
                     null -> Unit
@@ -337,7 +340,7 @@ internal fun ShelfOpenBook(
 
 /**
  * 书作为游戏操作的宿主：合上 / 跳转途中拒绝点击；启动成功后等游戏盖上来再收起。
- * 结构上不提供全局 Activity 跳转入口，所有详情页（存档管理 / 在线补丁 / 引擎设置）都在书内开成书页。
+ * 结构上不提供全局 Activity 跳转入口，所有详情页（存档管理 / 在线补丁 / 游戏目录补丁 / 引擎设置）都在书内开成书页。
  */
 private class ShelfBookHost(
     private val motion: ShelfBookMotion,
