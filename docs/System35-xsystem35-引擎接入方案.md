@@ -309,7 +309,11 @@ EngineType.XSYS35 -> 独立存档开（默认）：SaveLocation(File(File(getExt
 - engine 侧 `engine/src/main/res/values{,-en,-ja}/strings.xml`：`engine_xsys35_missing_game_dir`、`engine_xsys35_init_failed`、`engine_xsys35_back_again_to_exit`、`engine_xsys35_exit_game` 等；
 - 完成后必须通过 `python3 tools/check-hardcoded-ui-strings.py`。
 
-### 4.8 其它
+### 4.8 游戏目录补丁（已接入）
+
+游戏页抽屉与「游戏盒」书页共用的「补丁管理」入口按 `GamePatchService.supports(engine)` 显示，XSYS35 接入的是通用覆盖层（`core/patch/`，与 System4 同一份）：从 zip 或文件夹安装、覆盖前就地备份、按安装记录卸载还原。不动引擎与宿主，也不解包重打 `.afa` / `.ald`；协议与 AliceHub 兼容，详见 SPEC §8。
+
+### 4.9 其它
 
 - `core/game/storage/EngineDetectionRepository.kt`：XSYS35 走 `else -> null`（无版本检测缓存）；
 - `ScanGame` / `GameEntity`：无需新字段；

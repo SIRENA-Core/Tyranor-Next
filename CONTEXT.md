@@ -499,6 +499,14 @@ _Avoid_: 游戏扫描（EngineScanner 语义）
 SAF `content://` 无法映射真实路径时，把输入拷入 `cacheDir/archive_staging` 中转、解包产物再写回目录树的桥接机制；页首清一次陈旧暂存。
 _Avoid_: 缓存（泛化）
 
+**游戏目录补丁（Game Directory Patch）**:
+把补丁包里的文件写进 System35 / System4 游戏目录而不改引擎的一层覆盖，一个游戏同一时刻只有一份。
+_Avoid_: 补丁 overlay（那是 KiriKiri 的虚拟 patch.tjs overlay）、MOD、汉化包（只描述用途，不是机制）
+
+**补丁预演（Patch Plan）**:
+安装补丁前对补丁包做的一次只读核算：每个文件是覆盖还是新增、落在哪里，以及路径与落点是否可用。
+_Avoid_: 预演（泛化）、预览（界面语义）、试安装
+
 **KSD mode-2 隐性解码**:
 XP3 小条目解包时顺带解开 Kirikiri KSD mode-2 内层包裹（`FE FE 02 FF FE` 头），使导出脚本文本可直接编辑；krkrsdl3 引擎 TextStream 原生支持该包裹，解开与否不影响游戏运行，无独立入口。
 _Avoid_: KSD 解包功能（不存在独立功能）

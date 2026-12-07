@@ -334,7 +334,11 @@ object Xs4Paths {
 - 接入点：`CoverScraperService.scrapeLibraryCovers`，**在全部在线来源失败之后**才对 `engine==XSYS4 && coverUri 为空` 兜底（图标不抢占在线刮削）；`coverSource=COVER_SOURCE_LOCAL`；**不写游戏目录**。图标产物被识别为「非封面」（`Xs4IconCover.isIconCoverUri`），只补缺失时仍会先尝试在线来源并可被替换。
 - 测试：PE 解析用合成最小 PE 样本（单元测试），含越界 / 无 `.rsrc` / 非 PE 负例。
 
-### 4.9 文档与规范性产出
+### 4.9 游戏目录补丁（已接入）
+
+游戏页抽屉与「游戏盒」书页共用的「补丁管理」入口按 `GamePatchService.supports(engine)` 显示，XSYS4 接入的是通用覆盖层（`core/patch/`，与 System35 同一份）：从 zip 或文件夹安装、覆盖前就地备份、按安装记录卸载还原。不动引擎与宿主，也不解包重打 `.afa` / `.ald`；协议与 AliceHub 兼容，详见 SPEC §8。
+
+### 4.10 文档与规范性产出
 
 - `README.md`：引擎支持表新增 System4 行；许可证 / 致谢补 xsystem4、libsys4、libsndfile fork 及第三方例外（§5.5）；
 - `CONTEXT.md`（遵守「只收项目特有术语、定义一至两句」）：

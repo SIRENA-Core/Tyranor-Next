@@ -1,0 +1,16 @@
+# 游戏目录补丁的安装记录与备份采用 AliceHub 兼容格式
+
+System35 / System4 的游戏目录补丁把安装记录写成 `.hub-mod-v1.json`、被覆盖文件备份为 `<原名>.vanilla.bak`，与 AliceHub 的落盘协议保持一致，而不是使用本应用自己的后缀或私有记录格式。原因：AliceSoft 的汉化与 MOD 资源在社区里高度统一，用户很可能同时安装 AliceHub 与 Tyranor Next；两边写下的记录可以互相卸载与还原，等于给「对游戏目录的非破坏但侵入式改动」多一层可恢复保证——任一工具都能把另一个工具留下的改动还原，不会因为换工具而把游戏目录锁在未完成的安装状态。代价是两个工具装在同一游戏目录时会共享备份名、可能互相看见或覆盖；我们接受这个代价，并以「同一游戏同时只允许一份补丁、落点冲突即拒绝」来约束，不承诺两个工具并发操作同一目录。
+
+## Considered Options
+
+- **应用名后缀（如 `.tyranor.bak`）+ 私有账本**：不会与 AliceHub 撞名，但 AliceHub 不认识这份记录，用户换工具后无法还原——正是要避免的场景。
+- **只写私有 sidecar、不写 AliceHub 标准键**：同样失去互操作，且用户手动用 AliceHub 卸载时会因找不到记录而无法恢复。
+- **不做备份（现状 `KrkrOnlinePatchService` 的 `copyTo(overwrite=true)`）**：原文件不可找回，不可接受。
+
+## Consequences
+
+- 标准键（`version` / `id` / `base` / `files[].path` / `files[].original`）必须保持稳定；本应用的运行状态只能放在 AliceHub 会忽略的 `tyranor` 扩展键里。
+- 读取账本时必须校验标准字段签名；AliceHub 重写账本时会保留未知键，若不校验，陈旧的 `tyranor.state` 会被误信并触发错误回滚。
+- 账本大小必须不超过 AliceHub 的 1 MiB 上限，超出时在安装前拒绝，而不是写出对方读不了的记录。
+- 与 AliceHub 并发操作同一游戏目录不在支持范围：单补丁、冲突拒绝、安装前预演是这条协议的配套约束。
