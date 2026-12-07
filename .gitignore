@@ -13,6 +13,12 @@ build/
 # 本地代码审核产物（报告、diff、临时基线）
 .review/
 
+# ===== 本地工具残留（随目录生成，不入库） =====
+.mimosa/
+.v2c/
+.video_agent/
+/out/
+
 # ===== IDE =====
 .idea/
 .vscode/
