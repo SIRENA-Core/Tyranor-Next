@@ -695,6 +695,7 @@
     <string name="game_dir_patch_file_summary">%1$d replaced · %2$d added</string>
     <string name="game_dir_patch_size">%1$s total</string>
     <string name="game_dir_patch_recovered">Finished the interrupted install or removal from last time</string>
+    <string name="game_dir_patch_pending_recovery">The last install or removal did not finish. Quit the game and open this page again to finish it</string>
     <string name="game_dir_patch_status_reading">Reading the patch…</string>
     <string name="game_dir_patch_status_writing">Installing %1$d/%2$d</string>
     <string name="game_dir_patch_status_restoring">Restoring %1$d/%2$d</string>

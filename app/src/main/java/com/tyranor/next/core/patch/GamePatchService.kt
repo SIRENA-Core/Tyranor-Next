@@ -27,6 +27,8 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -67,7 +69,9 @@ internal object GamePatchService {
         override fun close() {
             if (!released.compareAndSet(false, true)) return
             releaseInput()
+            // 只删自己这一份：别的页面可能正拿着另一份待确认的包
             workDir.deleteRecursively()
+            workDir.parentFile?.takeIf { it.list()?.isEmpty() == true }?.delete()
         }
     }
 
@@ -104,10 +108,9 @@ internal object GamePatchService {
                     val picked = GamePathUtils.safUriToPath(uri.toString())?.let(::File)
                     if (picked != null && containsGameDir(picked, gameRoot)) throw GamePatchException(PATCH_IS_GAME_DIR)
                 }
-                // 上次异常退出遗留的暂存一并清掉：同一时刻只保留一个待确认的补丁包。
-                // 目录名带上游戏：分屏里两个页面各管一个游戏，不能互相把对方的待确认包删掉
+                // 目录名带上游戏与这次操作的 token：分屏里两个页面各管一份，不能互相把对方正在读的包删掉
                 val workDir = File(File(context.cacheDir, WORK_DIR), workDirName(game))
-                workDir.deleteRecursively()
+                if (workDir.exists() && !workDir.deleteRecursively()) throw GamePatchException(OPERATION_BUSY)
                 var handedOver = false
                 try {
                     // 暂存区是解包 / 封包共用的进程级资源：别人在用（含清理暂存区）时不进来拷贝
@@ -147,7 +150,10 @@ internal object GamePatchService {
                     requireIdle(context, game)
                     Prepared(plan, source, workDir).also { handedOver = true }
                 } finally {
-                    if (!handedOver) workDir.deleteRecursively()
+                    if (!handedOver) {
+                        workDir.deleteRecursively()
+                        workDir.parentFile?.takeIf { it.list()?.isEmpty() == true }?.delete()
+                    }
                 }
             }
         }
@@ -199,9 +205,17 @@ internal object GamePatchService {
         return File(path)
     }
 
-    /** 每个游戏一份暂存目录名：同一个游戏重复进入时复用并清空，不同游戏之间互不影响。 */
-    private fun workDirName(game: ScanGame): String =
-        game.uri.hashCode().toUInt().toString(16).padStart(8, '0')
+    /**
+     * 每次 [prepare](一次待确认操作)一份暂存目录名：同一个游戏开两个入口（抽屉与游戏盒书页）时，
+     * 两个页面各自持有自己的暂存包，不会互删。名字取游戏 URI 的 SHA-256 前缀 + 随机 token，
+     * 不用 `hashCode()`（32 位、可碰撞）。
+     */
+    private fun workDirName(game: ScanGame): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(game.uri.toByteArray(Charsets.UTF_8))
+        val scope = digest.take(6).joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
+        val token = UUID.randomUUID().toString().take(8)
+        return "$scope-$token"
+    }
 
     private fun requireIdle(context: Context, game: ScanGame) {
         if (isGameRunning(context, game)) throw GamePatchException(GAME_RUNNING)

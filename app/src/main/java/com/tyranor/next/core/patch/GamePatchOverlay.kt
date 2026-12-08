@@ -21,6 +21,7 @@ import com.tyranor.next.core.patch.GamePatchPaths.TEMP_PREFIX
 import com.tyranor.next.core.patch.GamePatchPaths.TEMP_SUFFIX
 import kotlinx.coroutines.CancellationException
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -89,6 +90,9 @@ internal class GamePatchOverlay(gameRoot: File) {
     fun open(recover: Boolean = true): Overview {
         val record = read()
         if (record == null || record.state == GamePatchState.INSTALLED) {
+            // 上一次安装 / 卸载成功后删日志可能失败（共享存储、只读瞬时状态）：残留的日志文件会让用户
+            // 以为补丁没装完，而且下一轮 readJournal 会捡到无关条目。这里顺手清掉
+            runCatching { journalFile.delete() }
             return Overview(record, recovered = false, recoveryError = null)
         }
         if (!recover) return Overview(record, recovered = false, recoveryError = null)
@@ -113,8 +117,13 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 已有补丁、路径不安全、落点歧义、残留备份等情况在这里以类型化异常报出，不会写进任何文件。
      */
     fun plan(source: GamePatchSource): Plan {
-        requireSettled()
-        read()?.let { current -> throw GamePatchException(PATCH_CONFLICT, current.name) }
+        // 预演要保证「不改游戏目录」：中途状态留给进入页面时的收尾，这里只拒绝，不自己动手
+        read()?.let { current ->
+            if (current.state != GamePatchState.INSTALLED) {
+                throw GamePatchException(RECOVERY_FAILED, related = current.state.name)
+            }
+            throw GamePatchException(PATCH_CONFLICT, current.name)
+        }
         val resolver = Resolver()
         val planned = ArrayList<PlannedFile>()
         val seen = HashSet<String>()
@@ -158,8 +167,13 @@ internal class GamePatchOverlay(gameRoot: File) {
         isCancelled: () -> Boolean = { false },
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): GamePatchRecord {
-        requireSettled()
-        read()?.let { current -> throw GamePatchException(PATCH_CONFLICT, current.name) }
+        // 中途状态一律拒绝：收尾只发生在进入页面（open），不在写盘路径里顺手做
+        read()?.let { current ->
+            if (current.state != GamePatchState.INSTALLED) {
+                throw GamePatchException(RECOVERY_FAILED, related = current.state.name)
+            }
+            throw GamePatchException(PATCH_CONFLICT, current.name)
+        }
         // 预演与安装之间隔着确认弹窗，期间可能有别的程序写进游戏目录。落点现状一旦与预演不一致，
         // 「新增」的文件会被无备份地覆盖掉，所以这里逐项复核，任何一项不符都要求重新预演
         plan.files.forEach { planned ->
@@ -210,8 +224,11 @@ internal class GamePatchOverlay(gameRoot: File) {
         isCancelled: () -> Boolean = { false },
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): GamePatchRecord {
-        requireSettled()
         val record = read() ?: throw GamePatchException(PATCH_NOT_FOUND)
+        // 中途状态一律拒绝：续做只在进入页面时发生，卸载自己不顺手收别人的尾
+        if (record.state != GamePatchState.INSTALLED) {
+            throw GamePatchException(RECOVERY_FAILED, related = record.state.name)
+        }
         // 预检：任何一个原文件的备份缺失、或落点被同名目录占住，都不动游戏目录，补丁保持原样可继续使用
         record.files.firstOrNull { it.original && !backupOf(safeFileAt(it.path)).isFile }?.let {
             throw GamePatchException(BACKUP_MISSING, it.path)
@@ -236,33 +253,6 @@ internal class GamePatchOverlay(gameRoot: File) {
         runCatching { journalFile.delete() }
     }
 
-    /** 续做中断的操作；返回无法收尾的原因，null 表示已收尾。调用前确认记录处于中途状态。 */
-    private fun settle(): GamePatchException? {
-        val record = read() ?: return null
-        return try {
-            if (record.state == GamePatchState.INSTALLING) {
-                rollbackInstall(record)
-            } else {
-                removeFiles(record, readJournal(), { false }, { _, _ -> })
-            }
-            null
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: GamePatchException) {
-            failure
-        } catch (failure: Exception) {
-            GamePatchException(IO, cause = failure)
-        }
-    }
-
-    private fun requireSettled() {
-        val record = read() ?: return
-        if (record.state == GamePatchState.INSTALLED) return
-        settle()?.let { failure ->
-            throw GamePatchException(RECOVERY_FAILED, related = failure.code.name, cause = failure)
-        }
-    }
-
     private fun apply(planned: PlannedFile) {
         val file = planned.file
         val target = safeFileAt(file.path)
@@ -275,8 +265,11 @@ internal class GamePatchOverlay(gameRoot: File) {
             if (backup.exists()) throw GamePatchException(BACKUP_EXISTS, file.path)
             journalAppend(BACKUP_STEP, file.path)
             move(target, backup)
+        } else if (attributesOrNull(target) != null) {
+            // 新增文件没有备份可退：确认期间被别的程序放进来的同名文件一旦被 rename 覆盖就找不回来了。
+            // 备份那一侧有 rename 冲突兜底，这一侧只能靠这里
+            throw GamePatchException(TARGET_CHANGED, file.path)
         }
-        journalAppend(WRITE_STEP, file.path)
         val staged = Files.createTempFile(parent.toPath(), TEMP_PREFIX, TEMP_SUFFIX)
         try {
             var written = 0L
@@ -294,6 +287,9 @@ internal class GamePatchOverlay(gameRoot: File) {
                 }
             }
             if (file.size >= 0 && written != file.size) throw GamePatchException(ARCHIVE_INVALID, file.path)
+            // 记在落点提交之前：日志里出现 W 就意味着这个路径上可能已经有补丁内容，
+            // 回滚据此才敢删；反过来记在提交之后，改名与记日志之间断掉就会漏掉一个已写入的文件
+            journalAppend(WRITE_STEP, file.path)
             move(staged.toFile(), target)
         } finally {
             runCatching { Files.deleteIfExists(staged) }
@@ -335,8 +331,11 @@ internal class GamePatchOverlay(gameRoot: File) {
 
     /**
      * 撤销单个文件：[step] 是它在进度日志里走到的最远一步。
-     * 新增文件只在开始写入之后才删；覆盖原文件的只有备份真的存在才改回去——
-     * 备份不在说明改名还没发生（原文件仍在原处），或者上一轮回滚已经改回去了。
+     * 新增文件只在开始写入之后才删；覆盖原文件的只有备份真的存在才改回去。
+     *
+     * 备份不在有两种情况必须分开：只走到 [BACKUP_STEP] 说明改名可能还没发生，原文件仍在原处，
+     * 静默跳过是对的；走到 [WRITE_STEP] 或 [RESTORE_STEP] 之后备份才不见，只能是被外部删掉，
+     * 此时落点上留着补丁内容，跳过就等于「记录删了、补丁还在、再也卸不掉」——必须报错留住记录。
      */
     private fun undoInstall(file: GamePatchFile, step: Char) {
         val target = safeFileAt(file.path)
@@ -345,7 +344,10 @@ internal class GamePatchOverlay(gameRoot: File) {
             return
         }
         val backup = backupOf(target)
-        if (!backup.exists()) return
+        if (!backup.exists()) {
+            if (step != BACKUP_STEP) throw GamePatchException(BACKUP_MISSING, file.path)
+            return
+        }
         deleteFile(target)
         move(backup, target)
     }
@@ -483,12 +485,21 @@ internal class GamePatchOverlay(gameRoot: File) {
      */
     private fun readJournal(): Map<String, Char> {
         if (!journalFile.isFile) return emptyMap()
+        // 日志写在共享存储上：被写坏的日志会在进入管理页时把内存吃掉，超过上限就按收不了尾处理
+        if (journalFile.length() > MAX_JOURNAL_BYTES) {
+            throw GamePatchException(RECOVERY_FAILED, related = "JOURNAL_TOO_LARGE")
+        }
         val steps = LinkedHashMap<String, Char>()
         journalFile.readLines().forEach { line ->
-            if (line.length < 3 || line[1] != ' ') return@forEach
-            val step = line[0]
-            if (step != BACKUP_STEP && step != WRITE_STEP && step != RESTORE_STEP) return@forEach
-            val path = line.substring(2)
+            if (line.isEmpty()) return@forEach
+            val (step, path) = if (line.length >= 3 && line[1] == ' ' &&
+                line[0].let { it == BACKUP_STEP || it == WRITE_STEP || it == RESTORE_STEP }) {
+                line[0] to line.substring(2)
+            } else {
+                // 不带步骤前缀的旧行按「卸载已开始还原」处理：那是它当年唯一的语义，
+                // 当成无关行丢掉会让续做变成全量还原
+                RESTORE_STEP to line
+            }
             if (GamePatchPaths.segments(path) == null) return@forEach
             val previous = steps[path]
             if (previous == null || stepRank(step) > stepRank(previous)) steps[path] = step
@@ -498,7 +509,12 @@ internal class GamePatchOverlay(gameRoot: File) {
 
     private fun journalAppend(step: Char, path: String) {
         try {
-            journalFile.appendText("$step $path\n")
+            // 自己 sync 而不是靠 close：日志丢了就等于回滚失去依据，而这个窗口正是崩溃高发处
+            FileOutputStream(journalFile, true).use { output ->
+                output.write("$step $path\n".toByteArray(Charsets.UTF_8))
+                output.flush()
+                output.fd.sync()
+            }
         } catch (failure: IOException) {
             // 记不下进度就不能继续动游戏目录：回滚将失去依据
             throw GamePatchException(IO, cause = failure)
@@ -507,7 +523,10 @@ internal class GamePatchOverlay(gameRoot: File) {
 
     private fun journalReset() {
         try {
-            journalFile.writeText("")
+            FileOutputStream(journalFile, false).use { output ->
+                output.flush()
+                output.fd.sync()
+            }
         } catch (failure: IOException) {
             throw GamePatchException(IO, cause = failure)
         }
@@ -634,5 +653,8 @@ internal class GamePatchOverlay(gameRoot: File) {
         const val BACKUP_STEP = 'B'
         const val WRITE_STEP = 'W'
         const val RESTORE_STEP = 'R'
+
+        /** 进度日志的体积上限：正常补丁包远小于它，超过说明文件被写坏。 */
+        const val MAX_JOURNAL_BYTES = 8L * 1024 * 1024
     }
 }

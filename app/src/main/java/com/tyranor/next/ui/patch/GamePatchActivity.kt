@@ -37,12 +37,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.tyranor.next.R
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.model.ScanGameIntents
 import com.tyranor.next.core.patch.GamePatchErrorCode
 import com.tyranor.next.core.patch.GamePatchException
 import com.tyranor.next.core.patch.GamePatchService
+import com.tyranor.next.core.patch.GamePatchState
 import com.tyranor.next.theme.CurrentBookPaperPalette
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.PageSecondaryTextColor
@@ -194,6 +198,16 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
         }
     }
 
+    // 每次回到前台都重读：游戏在别的界面跑过、或者就是从这里退出去的，中途状态与运行判定都会变
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(game.uri, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) scope.launch { refresh() }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(game.uri) {
         refresh()
     }
@@ -220,6 +234,9 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
 
     val record = snapshot?.record
     val gameRunning = snapshot?.gameRunning == true
+    // 记录处于中途状态而这次没被收尾（游戏在运行）：说明补丁是装了一半的样子，要让用户知道怎么收尾
+    val pendingRecovery = snapshot?.record?.let { it.state != GamePatchState.INSTALLED } == true &&
+        snapshot?.recovered == false && snapshot?.error == null
     val blockingError = snapshot?.error
     // 游戏目录不可用、记录损坏、上次的中断操作收不了尾时不能安装或卸载
     val canAct = snapshot != null && !taskRunning && !gameRunning && blockingError == null
@@ -281,6 +298,14 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                                 stringResource(R.string.game_dir_patch_recovered),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = noteInk,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                        ExpandVisibility(visible = pendingRecovery, label = "patchPendingRecovery") {
+                            Text(
+                                stringResource(R.string.game_dir_patch_pending_recovery),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }

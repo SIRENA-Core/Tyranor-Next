@@ -48,6 +48,9 @@ data class GamePatchRecord(
  * 扩展键带一个 [OWN_SIGNATURE] 签名（标准部分的摘要）：AliceHub 卸载时会重写账本、保留未知键，
  * 若它把补丁换成另一份，陈旧的 `tyranor.state` 就会被当成当前状态而触发错误的回滚。
  * 签名对不上说明标准部分已不是我们写下的那一份，此时整块扩展键作废、按 AliceHub 记录处理。
+ *
+ * 这是**一致性标记，不是完整性校验**：没有密钥，任何能写账本的一方都能自己算出同一个值。
+ * 它要解决的问题是「这份扩展键是不是配这份标准字段」，不是防篡改。
  */
 internal object GamePatchLedgerCodec {
     /** AliceHub 用 96 字节的缓冲保存版本串，超出部分在它那边会被截断。 */
@@ -196,7 +199,7 @@ internal object GamePatchLedgerCodec {
 
     private fun signatureOf(standard: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(standard.toByteArray(Charsets.UTF_8))
-        return digest.take(8).joinToString("") { byte -> "%02x".format(byte) }
+        return digest.take(8).joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
     }
 
     /** 按码点截到不超过 [maxBytes] 个 UTF-8 字节。 */

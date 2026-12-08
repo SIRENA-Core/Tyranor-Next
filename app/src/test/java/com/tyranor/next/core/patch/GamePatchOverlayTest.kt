@@ -221,9 +221,12 @@ class GamePatchOverlayTest {
         )
         File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
         File(game, "Data/CG.afa").writeText("patched")
+        // Rance10.ain 只走到「已备份」这一步：原文件已改名成备份，落点空着
+        File(game, "Rance10.ain.vanilla.bak").writeBytes(byteArrayOf(1, 2, 3, 4))
+        File(game, "Rance10.ain").delete()
         File(game, "Data/.tyranor-patch-1.tyranor.tmp").writeText("half written")
-        // 上次写完第一个文件、正在写第二个的时候断了
-        File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\nW Data/CG.afa\nB Rance10.ain\nW Rance10.ain\n")
+        // 上次写完第一个文件、第二个刚备份完还没写进去的时候断了
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\nW Data/CG.afa\nB Rance10.ain\n")
 
         val overview = overlay.open()
 
@@ -267,6 +270,27 @@ class GamePatchOverlayTest {
 
         assertEquals("original cg", File(game, "Data/CG.afa").readText())
         assertFalse(File(game, "Data/CG.afa.vanilla.bak").exists())
+    }
+
+    @Test
+    fun anInstallRollbackReportsABackupThatVanishedAfterTheOriginalWasMoved() {
+        // 日志走到 W 就说明改名已经发生过：此时备份不在只能是被外部删掉，
+        // 静默跳过等于「记录删了、补丁还在、再也卸不掉」，必须报出来留住记录
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa").writeText("patched")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\nW Data/CG.afa\n")
+
+        val overview = overlay.open()
+
+        assertFalse(overview.recovered)
+        assertEquals(BACKUP_MISSING, overview.recoveryError!!.code)
+        assertEquals(GamePatchState.INSTALLING, overview.record!!.state)
+        // 收不了尾时不能把记录删掉：那是用户唯一的还原依据
+        assertEquals(GamePatchState.INSTALLING, GamePatchLedgerCodec.read(ledgerFile)!!.state)
     }
 
     @Test
@@ -359,16 +383,21 @@ class GamePatchOverlayTest {
             listOf(GamePatchFile("Data/CG.afa", true, 7)),
             createdDirs = emptyList(),
         )
+        // 备份还在、落点却被用户换成了同名文件夹：还原无从下手，也不能把文件夹当文件删
+        File(game, "Data/CG.afa").delete()
+        File(game, "Data/CG.afa").mkdirs()
+        File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
 
         val overview = overlay.open()
 
         assertFalse(overview.recovered)
-        assertEquals(BACKUP_MISSING, overview.recoveryError!!.code)
+        assertEquals(TARGET_IS_DIRECTORY, overview.recoveryError!!.code)
         val blocked = assertCode(RECOVERY_FAILED) { overlay.plan(source("CHS.TBL" to "a")) }
-        assertEquals("BACKUP_MISSING", blocked.related)
+        assertEquals(GamePatchState.REMOVING.name, blocked.related)
         assertCode(RECOVERY_FAILED) { overlay.uninstall() }
-        // 收不了尾的时候游戏文件保持现状
-        assertEquals("original cg", File(game, "Data/CG.afa").readText())
+        // 收不了尾的时候游戏文件保持现状：备份原样留着
+        assertEquals("original cg", File(game, "Data/CG.afa.vanilla.bak").readText())
+        assertTrue(File(game, "Data/CG.afa").isDirectory)
 
         overlay.forget()
         assertNull(overlay.open().record)

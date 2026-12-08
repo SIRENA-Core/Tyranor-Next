@@ -5,6 +5,7 @@ import com.tyranor.next.R
 import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.core.patch.GamePatchErrorCode
 import com.tyranor.next.core.patch.GamePatchException
+import com.tyranor.next.core.patch.GamePatchState
 import com.tyranor.next.ui.common.ByteFormats
 
 /**
@@ -56,7 +57,13 @@ internal fun GamePatchException.toGamePatchMessage(context: Context): String {
             localized.getString(
                 R.string.game_dir_patch_error_recovery_failed,
                 (cause as? GamePatchException)?.toGamePatchMessage(context)
-                    ?: localized.getString(R.string.game_dir_patch_error_generic),
+                    // 记录还停在安装 / 卸载中途而这一次没收尾（游戏在跑，或收尾没成功）：
+                    // 告诉用户怎么收尾，而不是只给一句「无法自动完成」
+                    ?: if (related == GamePatchState.INSTALLING.name || related == GamePatchState.REMOVING.name) {
+                        localized.getString(R.string.game_dir_patch_pending_recovery)
+                    } else {
+                        localized.getString(R.string.game_dir_patch_error_generic)
+                    },
             )
         GamePatchErrorCode.BACKUP_MISSING ->
             localized.getString(R.string.game_dir_patch_error_backup_missing, path)
@@ -73,6 +80,10 @@ internal fun GamePatchException.leavesOnlyForgetting(): Boolean = when (code) {
     GamePatchErrorCode.RECOVERY_FAILED,
     GamePatchErrorCode.BACKUP_MISSING,
     GamePatchErrorCode.TARGET_IS_DIRECTORY,
+    // 落点路径本身已不安全（祖先被换成符号链接、被同名文件占住）：用户改不回来，也没法按记录还原。
+    // 落点歧义（仅大小写不同的同名文件）不在此列——改名就能解决，不该让用户丢掉记录
+    GamePatchErrorCode.UNSAFE_PATH,
+    GamePatchErrorCode.PATH_BLOCKED,
     -> true
     else -> false
 }

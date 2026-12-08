@@ -695,6 +695,7 @@
     <string name="game_dir_patch_file_summary">%1$d 件を上書き・%2$d 件を追加</string>
     <string name="game_dir_patch_size">合計 %1$s</string>
     <string name="game_dir_patch_recovered">前回の中断されたインストールまたはアンインストールを完了しました</string>
+    <string name="game_dir_patch_pending_recovery">前回のインストールまたはアンインストールが完了していません。ゲームを終了してこのページを開き直すと自動で完了します</string>
     <string name="game_dir_patch_status_reading">パッチを読み込んでいます…</string>
     <string name="game_dir_patch_status_writing">インストール中 %1$d/%2$d</string>
     <string name="game_dir_patch_status_restoring">復元中 %1$d/%2$d</string>
