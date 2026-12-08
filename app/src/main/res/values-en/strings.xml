@@ -723,6 +723,7 @@
     <string name="game_dir_patch_error_unsupported">This engine does not support game folder patches</string>
     <string name="game_dir_patch_error_busy">Another patch operation is in progress. Try again shortly</string>
     <string name="game_dir_patch_error_conflict">Patch “%1$s” is installed. Remove it first</string>
+    <string name="game_dir_patch_error_target_changed">The game folder changed while you were confirming. Pick the patch again: %1$s</string>
     <string name="game_dir_patch_error_not_found">No install record found</string>
     <string name="game_dir_patch_error_unsafe_path">Unsafe path in the patch: %1$s</string>
     <string name="game_dir_patch_error_ambiguous">Files differing only by case make the destination ambiguous: %1$s</string>

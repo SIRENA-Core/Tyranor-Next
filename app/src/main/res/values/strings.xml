@@ -723,6 +723,7 @@
     <string name="game_dir_patch_error_unsupported">这个引擎暂不支持游戏目录补丁</string>
     <string name="game_dir_patch_error_busy">有一个补丁操作正在进行，请稍后再试</string>
     <string name="game_dir_patch_error_conflict">已安装补丁「%1$s」，请先卸载</string>
+    <string name="game_dir_patch_error_target_changed">游戏目录在确认期间被改动，请重新选择补丁包：%1$s</string>
     <string name="game_dir_patch_error_not_found">没有找到安装记录</string>
     <string name="game_dir_patch_error_unsafe_path">补丁包里的路径不安全：%1$s</string>
     <string name="game_dir_patch_error_ambiguous">游戏目录里有仅大小写不同的同名文件，无法确定落点：%1$s</string>

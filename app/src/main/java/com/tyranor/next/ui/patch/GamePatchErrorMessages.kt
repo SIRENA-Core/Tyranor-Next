@@ -25,6 +25,8 @@ internal fun GamePatchException.toGamePatchMessage(context: Context): String {
             localized.getString(R.string.game_dir_patch_error_busy)
         GamePatchErrorCode.PATCH_CONFLICT ->
             localized.getString(R.string.game_dir_patch_error_conflict, path)
+        GamePatchErrorCode.TARGET_CHANGED ->
+            localized.getString(R.string.game_dir_patch_error_target_changed, path)
         GamePatchErrorCode.PATCH_NOT_FOUND ->
             localized.getString(R.string.game_dir_patch_error_not_found)
         GamePatchErrorCode.UNSAFE_PATH ->

@@ -10,6 +10,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.security.MessageDigest
 
 /** 安装记录里的一个文件：[path] 是相对游戏根、已按磁盘真实大小写解析过的路径；[size] 为 -1 表示未知。 */
 data class GamePatchFile(val path: String, val original: Boolean, val size: Long)
@@ -43,6 +44,10 @@ data class GamePatchRecord(
  * 本应用自己的运行状态放在 AliceHub 会忽略的 `tyranor` 扩展键里。
  *
  * 标准部分：`{"version": 补丁名, "id": 0, "base": 0, "files": [{"path", "original"}]}`。
+ *
+ * 扩展键带一个 [OWN_SIGNATURE] 签名（标准部分的摘要）：AliceHub 卸载时会重写账本、保留未知键，
+ * 若它把补丁换成另一份，陈旧的 `tyranor.state` 就会被当成当前状态而触发错误的回滚。
+ * 签名对不上说明标准部分已不是我们写下的那一份，此时整块扩展键作废、按 AliceHub 记录处理。
  */
 internal object GamePatchLedgerCodec {
     /** AliceHub 用 96 字节的缓冲保存版本串，超出部分在它那边会被截断。 */
@@ -50,6 +55,9 @@ internal object GamePatchLedgerCodec {
 
     /** AliceHub 的账本上限（`mods.h` 的 `MODS_MAX_MANIFEST`）：写得比它大，它就读不了这份记录。 */
     private const val MAX_LEDGER_BYTES = 1024L * 1024
+
+    /** `tyranor` 扩展键里的签名键名，见类注释。 */
+    private const val OWN_SIGNATURE = "signature"
 
     /** 没有记录返回 null；文件存在但不是合法记录抛 [GamePatchErrorCode.LEDGER_CORRUPT]。 */
     fun read(file: File): GamePatchRecord? {
@@ -72,7 +80,7 @@ internal object GamePatchLedgerCodec {
         val filesJson = root.optJSONArray("files") ?: throw corrupt()
         val version = root.opt("version") as? String ?: throw corrupt()
         // 标准字段必须合法，否则 AliceHub 也还原不了；tyranor 键是本应用私有的，读不懂就当 AliceHub 写的记录
-        val own = root.opt("tyranor") as? JSONObject
+        val own = (root.opt("tyranor") as? JSONObject)?.takeIf { it.opt(OWN_SIGNATURE) == standardSignature(root) }
         val sizes = own?.optJSONArray("sizes")
         val files = ArrayList<GamePatchFile>(filesJson.length())
         for (index in 0 until filesJson.length()) {
@@ -123,17 +131,20 @@ internal object GamePatchLedgerCodec {
         record.files.forEach { entry ->
             files.put(JSONObject().put("path", entry.path).put("original", entry.original))
         }
+        // 标准字段在前、扩展键在后：AliceHub 引擎侧有一个只认标准字段的手写解析器，先读到 files 才算数
+        val standard = "{\"version\":${JSONObject.quote(truncateUtf8(record.version, VERSION_MAX_BYTES))}" +
+            ",\"id\":${record.id},\"base\":${record.base},\"files\":$files}"
         val own = JSONObject()
             .put("name", record.name)
             .put("installedAt", record.installedAt)
             .put("state", record.state.name)
             .put("totalBytes", record.totalBytes)
+            // 签名让「AliceHub 换掉补丁后留下的陈旧扩展键」失效，见类注释
+            .put(OWN_SIGNATURE, signatureOf(standard))
         record.createdDirs?.let { dirs -> own.put("createdDirs", JSONArray(dirs)) }
         // 每个文件的大小是本应用自己的信息，放在不会影响 AliceHub 读取的扩展键里，与 files 同序
         own.put("sizes", JSONArray(record.files.map { it.size }))
-        // 标准字段在前、扩展键在后：AliceHub 引擎侧有一个只认标准字段的手写解析器，先读到 files 才算数
-        val json = "{\"version\":${JSONObject.quote(truncateUtf8(record.version, VERSION_MAX_BYTES))}" +
-            ",\"id\":${record.id},\"base\":${record.base},\"files\":$files,\"tyranor\":$own}"
+        val json = standard.dropLast(1) + ",\"tyranor\":$own}"
         // 超过 AliceHub 的上限就不写：装完却让它读不了记录，比提前拒绝更糟
         if (json.toString().toByteArray(Charsets.UTF_8).size > MAX_LEDGER_BYTES) {
             throw GamePatchException(GamePatchErrorCode.PATCH_TOO_MANY_FILES, record.files.size.toString())
@@ -161,6 +172,32 @@ internal object GamePatchLedgerCodec {
     }
 
     private fun corrupt(): Nothing = throw GamePatchException(GamePatchErrorCode.LEDGER_CORRUPT)
+
+    /**
+     * 标准部分的摘要，写进 `tyranor.signature`。取标准字段重新拼一遍再摘要，而不是摘要整份文本：
+     * AliceHub 重写时会保留未知键、并按它自己的顺序输出，摘要原文会在它只改一个字段时也全部失效。
+     */
+    private fun standardSignature(root: JSONObject): String? {
+        val files = root.optJSONArray("files") ?: return null
+        val version = root.opt("version") as? String ?: return null
+        val normalized = JSONArray()
+        for (index in 0 until files.length()) {
+            val entry = files.optJSONObject(index) ?: return null
+            val path = entry.opt("path") as? String ?: return null
+            val original = entry.opt("original") as? Boolean ?: return null
+            normalized.put(JSONObject().put("path", path).put("original", original))
+        }
+        val standard = "{\"version\":${JSONObject.quote(version)}" +
+            ",\"id\":${(root.opt("id") as? Number)?.toInt() ?: 0}" +
+            ",\"base\":${(root.opt("base") as? Number)?.toInt() ?: 0}" +
+            ",\"files\":$normalized}"
+        return signatureOf(standard)
+    }
+
+    private fun signatureOf(standard: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(standard.toByteArray(Charsets.UTF_8))
+        return digest.take(8).joinToString("") { byte -> "%02x".format(byte) }
+    }
 
     /** 按码点截到不超过 [maxBytes] 个 UTF-8 字节。 */
     private fun truncateUtf8(text: String, maxBytes: Int): String {

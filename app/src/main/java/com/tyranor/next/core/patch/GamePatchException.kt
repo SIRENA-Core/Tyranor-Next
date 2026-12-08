@@ -13,6 +13,8 @@ enum class GamePatchErrorCode {
     GAME_RUNNING,
     OPERATION_BUSY,
     PATCH_CONFLICT,
+    /** 预演之后落点被别的程序改过：不是「已装补丁」，而是这次预演过期了，需要重新选包。 */
+    TARGET_CHANGED,
     PATCH_NOT_FOUND,
     UNSAFE_PATH,
     AMBIGUOUS_TARGET,

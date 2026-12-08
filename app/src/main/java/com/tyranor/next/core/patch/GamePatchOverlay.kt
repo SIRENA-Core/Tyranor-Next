@@ -12,6 +12,7 @@ import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_NOT_FOUND
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATH_BLOCKED
 import com.tyranor.next.core.patch.GamePatchErrorCode.RECOVERY_FAILED
 import com.tyranor.next.core.patch.GamePatchErrorCode.TARGET_IS_DIRECTORY
+import com.tyranor.next.core.patch.GamePatchErrorCode.TARGET_CHANGED
 import com.tyranor.next.core.patch.GamePatchErrorCode.UNSAFE_PATH
 import com.tyranor.next.core.patch.GamePatchPaths.BACKUP_SUFFIX
 import com.tyranor.next.core.patch.GamePatchPaths.JOURNAL_FILE
@@ -37,6 +38,10 @@ import java.util.Locale
  *
  * 中断恢复：安装先把完整文件清单写进安装记录并标记 [GamePatchState.INSTALLING]，中途断开则整体回滚；
  * 卸载标记 [GamePatchState.REMOVING]，并把已处理的文件逐条记入进度日志，恢复时从日志续做。
+ *
+ * 进度日志（journal）是回滚的唯一依据：只有日志里出现过的路径才会被删除或还原，记录里列着、
+ * 但这次根本没走到文件就中断的条目一律不碰，避免把用户后来放进游戏目录的同名文件当成补丁内容删掉。
+ * 每个路径记的是它「最远走到哪一步」——`B` 原文件已改名备份、`W` 补丁内容已开始写入、`R` 卸载时已开始还原。
  */
 internal class GamePatchOverlay(gameRoot: File) {
     private val root: File
@@ -77,11 +82,16 @@ internal class GamePatchOverlay(gameRoot: File) {
         val addedCount: Int get() = files.size - replacedCount
     }
 
-    fun open(): Overview {
+    /**
+     * 读取状态。[recover] 为 false 时只读：游戏正在运行（或调用方不希望动游戏目录）时用它，
+     * 此时未完成的安装 / 卸载原样留着，等游戏退出后再收尾。
+     */
+    fun open(recover: Boolean = true): Overview {
         val record = read()
         if (record == null || record.state == GamePatchState.INSTALLED) {
             return Overview(record, recovered = false, recoveryError = null)
         }
+        if (!recover) return Overview(record, recovered = false, recoveryError = null)
         return try {
             if (record.state == GamePatchState.INSTALLING) {
                 rollbackInstall(record)
@@ -116,7 +126,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             if (!seen.add(path.lowercase(Locale.ROOT))) throw GamePatchException(ARCHIVE_INVALID, path)
             val original = inspect(path)
             if (original) {
-                if (backupOf(fileAt(path)).exists()) throw GamePatchException(BACKUP_EXISTS, path)
+                if (backupOf(safeFileAt(path)).exists()) throw GamePatchException(BACKUP_EXISTS, path)
             } else {
                 resolver.collectMissingDirs(path, createdDirs)
             }
@@ -154,8 +164,8 @@ internal class GamePatchOverlay(gameRoot: File) {
         // 「新增」的文件会被无备份地覆盖掉，所以这里逐项复核，任何一项不符都要求重新预演
         plan.files.forEach { planned ->
             val original = inspect(planned.file.path)
-            if (original != planned.file.original) throw GamePatchException(PATCH_CONFLICT, planned.file.path)
-            if (original && backupOf(fileAt(planned.file.path)).exists()) {
+            if (original != planned.file.original) throw GamePatchException(TARGET_CHANGED, planned.file.path)
+            if (original && backupOf(safeFileAt(planned.file.path)).exists()) {
                 throw GamePatchException(BACKUP_EXISTS, planned.file.path)
             }
         }
@@ -171,6 +181,8 @@ internal class GamePatchOverlay(gameRoot: File) {
             totalBytes = plan.totalBytes,
         )
         // 清单先落盘再动文件：此后任何时刻中断，恢复流程都知道该回滚哪些文件
+        // 进度日志同步清空：上一次卸载留下的条目会把回滚带到与这次安装无关的路径上
+        journalReset()
         write(record)
         val installed = record.copy(state = GamePatchState.INSTALLED)
         try {
@@ -181,6 +193,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             }
             // 收尾的记录写不进去同样回滚：记不下来的补丁等于没装
             write(installed)
+            runCatching { journalFile.delete() }
         } catch (failure: Throwable) {
             // 回滚自身失败时记录仍留在 INSTALLING，下次进入管理页会继续收尾
             runCatching { rollbackInstall(record) }
@@ -200,17 +213,17 @@ internal class GamePatchOverlay(gameRoot: File) {
         requireSettled()
         val record = read() ?: throw GamePatchException(PATCH_NOT_FOUND)
         // 预检：任何一个原文件的备份缺失、或落点被同名目录占住，都不动游戏目录，补丁保持原样可继续使用
-        record.files.firstOrNull { it.original && !backupOf(fileAt(it.path)).isFile }?.let {
+        record.files.firstOrNull { it.original && !backupOf(safeFileAt(it.path)).isFile }?.let {
             throw GamePatchException(BACKUP_MISSING, it.path)
         }
-        record.files.map { fileAt(it.path) }.firstOrNull { it.isDirectory }?.let {
+        record.files.map { safeFileAt(it.path) }.firstOrNull { it.isDirectory }?.let {
             throw GamePatchException(TARGET_IS_DIRECTORY, relative(it))
         }
         // 状态先落盘再动文件：此后任何时刻中断，恢复流程都知道该续做卸载
         val removing = record.copy(state = GamePatchState.REMOVING)
         write(removing)
         return try {
-            removeFiles(removing, emptySet(), isCancelled, onProgress)
+            removeFiles(removing, emptyMap(), isCancelled, onProgress)
             record
         } catch (failure: Throwable) {
             throw failure.asPatchFailure()
@@ -252,10 +265,18 @@ internal class GamePatchOverlay(gameRoot: File) {
 
     private fun apply(planned: PlannedFile) {
         val file = planned.file
-        val target = fileAt(file.path)
+        val target = safeFileAt(file.path)
         val parent = target.parentFile ?: throw GamePatchException(UNSAFE_PATH, file.path)
         Files.createDirectories(parent.toPath())
-        if (file.original) move(target, backupOf(target))
+        if (file.original) {
+            // 预演到逐项写入之间隔了确认弹窗与前面若干文件，备份位置可能已经被占住；
+            // rename 在 Linux 上是静默覆盖，这里必须逐项复检，不能只依赖预演与循环前那一次
+            val backup = backupOf(target)
+            if (backup.exists()) throw GamePatchException(BACKUP_EXISTS, file.path)
+            journalAppend(BACKUP_STEP, file.path)
+            move(target, backup)
+        }
+        journalAppend(WRITE_STEP, file.path)
         val staged = Files.createTempFile(parent.toPath(), TEMP_PREFIX, TEMP_SUFFIX)
         try {
             var written = 0L
@@ -279,28 +300,54 @@ internal class GamePatchOverlay(gameRoot: File) {
         }
     }
 
-    /** 撤销一次未完成的安装：从后往前还原，清掉临时文件与新建的空目录，最后删掉记录。 */
+    /**
+     * 撤销一次未完成的安装：按进度日志从后往前还原，清掉临时文件与新建的空目录，最后删掉记录。
+     * 日志里没出现过的路径一律不动——记录是在动文件之前就写好的，它列着全部文件，
+     * 但中断可能发生在第一个文件之前，那些路径上现在是用户自己的文件。
+     */
     private fun rollbackInstall(record: GamePatchRecord) {
-        record.files.reversed().forEach(::undoInstall)
-        record.files.map { it.path.substringBeforeLast('/', "") }.distinct().forEach {
-            cleanTempLeftovers(if (it.isEmpty()) root else fileAt(it))
+        val touched = readJournal()
+        // 日志为空说明清单落盘之后、第一个文件之前就断了：游戏目录里的文件一个都没动过
+        val files = record.files.associateBy { it.path }
+        touched.entries.toList().asReversed().forEach { (path, step) ->
+            val file = files[path] ?: return@forEach
+            undoInstall(file, step)
         }
+        // 临时文件按记录里的父目录清：中断可能发生在建好目录、还没写进日志的时候
+        (record.files.map { it.path.substringBeforeLast('/', "") } + touched.keys.map { it.substringBeforeLast('/', "") })
+            .distinct()
+            .forEach { parent ->
+                val directory = if (parent.isEmpty()) {
+                    root
+                } else {
+                    try {
+                        safeFileAt(parent)
+                    } catch (_: GamePatchException) {
+                        return@forEach
+                    }
+                }
+                if (directory.isDirectory) cleanTempLeftovers(directory)
+            }
         removeCreatedDirs(record.createdDirs)
         write(null)
+        runCatching { journalFile.delete() }
     }
 
-    /** 原文件已改名备份的，删掉新文件并把备份改回去；新增的文件删掉；还没动过的保持原样。 */
-    private fun undoInstall(file: GamePatchFile) {
-        val target = fileAt(file.path)
+    /**
+     * 撤销单个文件：[step] 是它在进度日志里走到的最远一步。
+     * 新增文件只在开始写入之后才删；覆盖原文件的只有备份真的存在才改回去——
+     * 备份不在说明改名还没发生（原文件仍在原处），或者上一轮回滚已经改回去了。
+     */
+    private fun undoInstall(file: GamePatchFile, step: Char) {
+        val target = safeFileAt(file.path)
         if (!file.original) {
-            deleteFile(target)
+            if (step == WRITE_STEP) deleteFile(target)
             return
         }
         val backup = backupOf(target)
-        if (backup.exists()) {
-            deleteFile(target)
-            move(backup, target)
-        }
+        if (!backup.exists()) return
+        deleteFile(target)
+        move(backup, target)
     }
 
     /**
@@ -309,24 +356,24 @@ internal class GamePatchOverlay(gameRoot: File) {
      */
     private fun removeFiles(
         record: GamePatchRecord,
-        started: Set<String>,
+        started: Map<String, Char>,
         isCancelled: () -> Boolean,
         onProgress: (done: Int, total: Int) -> Unit,
     ) {
         // 进度日志先于任何文件操作建好。续做时不能清空：已记下的路径一旦丢掉，
         // 下次中断后这些文件会被重新当成「待还原」，而它们的备份早已改回原名 → BACKUP_MISSING 永久卡死
-        if (started.isEmpty()) journalFile.writeText("")
+        if (started.isEmpty()) journalReset()
         val total = record.files.size
         record.files.forEachIndexed { index, file ->
             if (isCancelled()) throw CancellationException("Game patch removal cancelled")
             // 只对「覆盖了原文件」的路径走续做：日志是上一轮留下的，路径可能在当前记录里是新增文件，
             // 那种情况必须照常删除，否则会漏删
-            if (file.original && file.path in started) finishStarted(file) else restore(file)
+            if (file.original && started.containsKey(file.path)) finishStarted(file) else restore(file)
             onProgress(index + 1, total)
         }
         if (record.createdDirs == null) {
             // AliceHub 写的记录不知道哪些目录是补丁新建的：按它的做法清掉新增文件留下的空父目录
-            record.files.filter { !it.original }.forEach { pruneEmptyParents(fileAt(it.path)) }
+            record.files.filter { !it.original }.forEach { pruneEmptyParents(safeFileAt(it.path)) }
         } else {
             removeCreatedDirs(record.createdDirs)
         }
@@ -337,7 +384,7 @@ internal class GamePatchOverlay(gameRoot: File) {
     }
 
     private fun restore(file: GamePatchFile) {
-        val target = fileAt(file.path)
+        val target = safeFileAt(file.path)
         if (!file.original) {
             deleteFile(target)
             return
@@ -345,14 +392,14 @@ internal class GamePatchOverlay(gameRoot: File) {
         val backup = backupOf(target)
         if (!backup.isFile) throw GamePatchException(BACKUP_MISSING, file.path)
         // 先记日志再改名：此后「日志里有、备份已不在」就说明这个文件已经还原
-        journalFile.appendText(file.path + "\n")
+        journalAppend(RESTORE_STEP, file.path)
         deleteFile(target)
         move(backup, target)
     }
 
     /** 上次记入日志后中断的原文件：备份还在就补上最后的改名，备份已不在就是已经还原。 */
     private fun finishStarted(file: GamePatchFile) {
-        val target = fileAt(file.path)
+        val target = safeFileAt(file.path)
         val backup = backupOf(target)
         if (backup.exists()) {
             deleteFile(target)
@@ -370,31 +417,19 @@ internal class GamePatchOverlay(gameRoot: File) {
         Files.deleteIfExists(file.toPath())
     }
 
-    /** 落点必须仍在游戏根内、不是符号链接，上级不能被同名文件占住；返回「已有原文件」。 */
+    /** 落点必须仍在游戏根内、整条路径都不是符号链接，上级不能被同名文件占住；返回「已有原文件」。 */
     private fun inspect(path: String): Boolean {
         val parts = path.split('/')
         var directory = root
         for (index in 0 until parts.size - 1) {
             directory = File(directory, parts[index])
-            if (directory.exists() && !directory.isDirectory) throw GamePatchException(PATH_BLOCKED, path)
+            // 逐段按 NOFOLLOW 看：中间某级是符号链接时，canonicalFile 之后才知道跑到了哪，
+            // 而删除与改名已经在那个位置发生了
+            val attributes = attributesOrNull(directory) ?: return false
+            if (attributes.isSymbolicLink) throw GamePatchException(UNSAFE_PATH, path)
+            if (!attributes.isDirectory) throw GamePatchException(PATH_BLOCKED, path)
         }
-        val target = fileAt(path)
-        val canonical = try {
-            target.canonicalFile
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: IOException) {
-            throw GamePatchException(UNSAFE_PATH, path, cause = failure)
-        }
-        // 符号链接把落点带出游戏根时，规范化后的路径就不再以游戏根开头
-        if (!withinRoot(canonical)) throw GamePatchException(UNSAFE_PATH, path)
-        val attributes = try {
-            Files.readAttributes(target.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-        } catch (_: NoSuchFileException) {
-            return false
-        } catch (failure: IOException) {
-            throw GamePatchException(IO, cause = failure)
-        }
+        val attributes = attributesOrNull(File(root, path)) ?: return false
         if (attributes.isSymbolicLink) throw GamePatchException(UNSAFE_PATH, path)
         if (!attributes.isRegularFile) throw GamePatchException(TARGET_IS_DIRECTORY, path)
         return true
@@ -406,14 +441,32 @@ internal class GamePatchOverlay(gameRoot: File) {
             .forEach { File(dir, it).delete() }
     }
 
-    /** 删除补丁新建的目录；非空（用户后来放了文件）则保留。 */
+    /** 删除补丁新建的空目录；被用户放了东西、或已经不是目录的保留。 */
     private fun removeCreatedDirs(dirs: List<String>?) {
-        dirs?.forEach { fileAt(it).delete() }
+        dirs?.forEach { path ->
+            val directory = try {
+                safeFileAt(path)
+            } catch (_: GamePatchException) {
+                return@forEach
+            }
+            val attributes = attributesOrNull(directory) ?: return@forEach
+            if (attributes.isSymbolicLink || !attributes.isDirectory) return@forEach
+            if (directory.list()?.isNotEmpty() == true) return@forEach
+            directory.delete()
+        }
     }
 
     private fun pruneEmptyParents(file: File) {
         var directory = file.parentFile ?: return
-        while (directory != root && withinRoot(directory) && directory.list()?.isEmpty() == true) {
+        while (directory != root && withinRoot(directory)) {
+            // 目录在剪枝过程中可能已被换成符号链接：此时 list() 会跟过去看别人的目录，删除也就越界了
+            val attributes = try {
+                attributesOrNull(directory)
+            } catch (_: GamePatchException) {
+                return
+            } ?: return
+            if (attributes.isSymbolicLink || !attributes.isDirectory) return
+            if (directory.list()?.isNotEmpty() != false) return
             val parent = directory.parentFile ?: return
             directory.delete()
             directory = parent
@@ -424,10 +477,92 @@ internal class GamePatchOverlay(gameRoot: File) {
 
     private fun write(record: GamePatchRecord?) = GamePatchLedgerCodec.write(ledgerFile, record)
 
-    private fun readJournal(): Set<String> =
-        if (journalFile.isFile) journalFile.readLines().filter { it.isNotEmpty() }.toHashSet() else emptySet()
+    /**
+     * 进度日志：每个路径只留它走到的最远一步（[BACKUP_STEP] < [WRITE_STEP] < [RESTORE_STEP]），
+     * 顺序按第一次出现的位置保留，回滚时倒着走。
+     */
+    private fun readJournal(): Map<String, Char> {
+        if (!journalFile.isFile) return emptyMap()
+        val steps = LinkedHashMap<String, Char>()
+        journalFile.readLines().forEach { line ->
+            if (line.length < 3 || line[1] != ' ') return@forEach
+            val step = line[0]
+            if (step != BACKUP_STEP && step != WRITE_STEP && step != RESTORE_STEP) return@forEach
+            val path = line.substring(2)
+            if (GamePatchPaths.segments(path) == null) return@forEach
+            val previous = steps[path]
+            if (previous == null || stepRank(step) > stepRank(previous)) steps[path] = step
+        }
+        return steps
+    }
 
-    private fun fileAt(path: String) = File(root, path)
+    private fun journalAppend(step: Char, path: String) {
+        try {
+            journalFile.appendText("$step $path\n")
+        } catch (failure: IOException) {
+            // 记不下进度就不能继续动游戏目录：回滚将失去依据
+            throw GamePatchException(IO, cause = failure)
+        }
+    }
+
+    private fun journalReset() {
+        try {
+            journalFile.writeText("")
+        } catch (failure: IOException) {
+            throw GamePatchException(IO, cause = failure)
+        }
+    }
+
+    private fun stepRank(step: Char): Int = when (step) {
+        BACKUP_STEP -> 0
+        WRITE_STEP -> 1
+        else -> 2
+    }
+
+    /**
+     * 按 [path] 逐段落盘，每一级都必须真实存在且不是符号链接，中间某级不存在时余下各段也就不存在。
+     * 卸载、回滚与目录清理都走这里：只对最终一段做 NOFOLLOW 挡不住中间目录是符号链接、
+     * 把删除与改名带到游戏根之外。
+     *
+     * 已存在的每一段按磁盘上的真实大小写对齐（与安装时的 [Resolver] 同一套规则）：账本里记的是安装时
+     * 的写法，而记录可能来自另一台设备或另一个工具，直接按记录拼路径会在大小写不敏感的文件系统上
+     * 指向一个「看起来存在、其实打不开」的名字。
+     */
+    private fun safeFileAt(path: String): File {
+        val parts = path.split('/')
+        var directory = root
+        for (index in 0 until parts.size - 1) {
+            val name = realNameIn(directory, parts[index], path)
+            directory = File(directory, name)
+            val attributes = attributesOrNull(directory) ?: return File(root, path)
+            if (attributes.isSymbolicLink) throw GamePatchException(UNSAFE_PATH, path)
+            if (!attributes.isDirectory) throw GamePatchException(PATH_BLOCKED, path)
+        }
+        val target = File(directory, realNameIn(directory, parts.last(), path))
+        attributesOrNull(target)?.let { attributes ->
+            if (attributes.isSymbolicLink) throw GamePatchException(UNSAFE_PATH, path)
+        }
+        return target
+    }
+
+    /**
+     * [directory] 里与 [segment] 同名（大小写不敏感）的条目在磁盘上的真实名字；不存在时原样返回 [segment]。
+     * 命中多个说明落点有歧义，此时不能猜一个继续——卸载会删错文件。
+     */
+    private fun realNameIn(directory: File, segment: String, path: String): String =
+        when (val match = GamePatchPaths.matchExisting(directory.list()?.toList(), segment)) {
+            is GamePatchPaths.Existing.Found -> match.name
+            GamePatchPaths.Existing.Missing -> segment
+            GamePatchPaths.Existing.Ambiguous -> throw GamePatchException(AMBIGUOUS_TARGET, path)
+        }
+
+    private fun attributesOrNull(file: File): BasicFileAttributes? = try {
+        Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+    } catch (_: NoSuchFileException) {
+        null
+    } catch (failure: IOException) {
+        throw GamePatchException(IO, cause = failure)
+    }
 
     private fun backupOf(target: File) = File(target.path + BACKUP_SUFFIX)
 
@@ -494,5 +629,10 @@ internal class GamePatchOverlay(gameRoot: File) {
 
         /** 写入过程中保留的空闲空间水位，避免把游戏所在存储写满。 */
         const val FREE_SPACE_HEADROOM = 256L * 1024 * 1024
+
+        /** 进度日志里的步骤标记，见 [readJournal]。 */
+        const val BACKUP_STEP = 'B'
+        const val WRITE_STEP = 'W'
+        const val RESTORE_STEP = 'R'
     }
 }

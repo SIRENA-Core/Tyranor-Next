@@ -75,7 +75,9 @@ internal object GamePatchService {
         mutex.withLock {
             val running = isGameRunning(context, game)
             try {
-                val overview = GamePatchOverlay(rootOf(context, game)).open()
+                // 游戏在运行时只读记录、不做收尾：收尾要改游戏目录，而游戏正在读写这些文件。
+                // 未完成的安装 / 卸载原样留着，页面提示「退出后自动收尾」
+                val overview = GamePatchOverlay(rootOf(context, game)).open(recover = !running)
                 Snapshot(overview.record, running, overview.recovered, overview.recoveryError)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -102,8 +104,9 @@ internal object GamePatchService {
                     val picked = GamePathUtils.safUriToPath(uri.toString())?.let(::File)
                     if (picked != null && containsGameDir(picked, gameRoot)) throw GamePatchException(PATCH_IS_GAME_DIR)
                 }
-                // 上次异常退出遗留的暂存一并清掉：同一时刻只保留一个待确认的补丁包
-                val workDir = File(context.cacheDir, WORK_DIR)
+                // 上次异常退出遗留的暂存一并清掉：同一时刻只保留一个待确认的补丁包。
+                // 目录名带上游戏：分屏里两个页面各管一个游戏，不能互相把对方的待确认包删掉
+                val workDir = File(File(context.cacheDir, WORK_DIR), workDirName(game))
                 workDir.deleteRecursively()
                 var handedOver = false
                 try {
@@ -139,6 +142,9 @@ internal object GamePatchService {
                         source.close()
                         throw failure
                     }
+                    // 暂存与预演期间游戏可能被拉起来：确认弹窗之后还要写盘，这里必须再确认一次，
+                    // 否则「预演时没运行」会一直沿用到一个已经跑起来的游戏上
+                    requireIdle(context, game)
                     Prepared(plan, source, workDir).also { handedOver = true }
                 } finally {
                     if (!handedOver) workDir.deleteRecursively()
@@ -192,6 +198,10 @@ internal object GamePatchService {
             ?: throw GamePatchException(GAME_DIR_UNAVAILABLE)
         return File(path)
     }
+
+    /** 每个游戏一份暂存目录名：同一个游戏重复进入时复用并清空，不同游戏之间互不影响。 */
+    private fun workDirName(game: ScanGame): String =
+        game.uri.hashCode().toUInt().toString(16).padStart(8, '0')
 
     private fun requireIdle(context: Context, game: ScanGame) {
         if (isGameRunning(context, game)) throw GamePatchException(GAME_RUNNING)

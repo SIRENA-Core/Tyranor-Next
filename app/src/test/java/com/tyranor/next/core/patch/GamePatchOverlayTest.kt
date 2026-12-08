@@ -9,6 +9,7 @@ import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_CONFLICT
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATH_BLOCKED
 import com.tyranor.next.core.patch.GamePatchErrorCode.RECOVERY_FAILED
 import com.tyranor.next.core.patch.GamePatchErrorCode.TARGET_IS_DIRECTORY
+import com.tyranor.next.core.patch.GamePatchErrorCode.TARGET_CHANGED
 import com.tyranor.next.core.patch.GamePatchErrorCode.UNSAFE_PATH
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
@@ -24,6 +25,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 
 class GamePatchOverlayTest {
     @get:Rule
@@ -169,7 +171,7 @@ class GamePatchOverlayTest {
     fun aStaleJournalEntryForANewFileDoesNotStopItFromBeingRemoved() {
         overlay.install(overlay.plan(source("CHS.TBL" to "tbl")))
         // 日志是上一轮留下的：这条路在当前记录里是「新增文件」，不能按「原文件已续做」跳过
-        File(game, GamePatchPaths.JOURNAL_FILE).writeText("CHS.TBL\n")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("R CHS.TBL\n")
         val record = GamePatchLedgerCodec.read(ledgerFile)!!
         GamePatchLedgerCodec.write(ledgerFile, record.copy(state = GamePatchState.REMOVING))
 
@@ -220,6 +222,8 @@ class GamePatchOverlayTest {
         File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
         File(game, "Data/CG.afa").writeText("patched")
         File(game, "Data/.tyranor-patch-1.tyranor.tmp").writeText("half written")
+        // 上次写完第一个文件、正在写第二个的时候断了
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\nW Data/CG.afa\nB Rance10.ain\nW Rance10.ain\n")
 
         val overview = overlay.open()
 
@@ -227,6 +231,62 @@ class GamePatchOverlayTest {
         assertNull(overview.record)
         assertNull(overview.recoveryError)
         assertEquals(before, snapshot())
+    }
+
+    @Test
+    fun anInterruptedInstallLeavesFilesItNeverTouchedAlone() {
+        // 记录是在动文件之前写好的，它列着全部文件；中断可能发生在第一个文件之前，
+        // 那些路径上现在是用户自己的文件，回滚不能按记录删
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("CHS.TBL", false, 3), GamePatchFile("New/x.ald", false, 1)),
+            createdDirs = emptyList(),
+        )
+        File(game, "CHS.TBL").writeText("user data")
+
+        val overview = overlay.open()
+
+        assertTrue(overview.recovered)
+        assertNull(overview.record)
+        assertEquals("user data", File(game, "CHS.TBL").readText())
+    }
+
+    @Test
+    fun anInterruptedInstallAfterTheBackupPutsTheOriginalBack() {
+        // 覆盖原文件的中断点：备份已就位、新内容还没改名进去。回滚只做「把备份改回去」
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
+        File(game, "Data/CG.afa").writeText("user edited")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\n")
+
+        overlay.open()
+
+        assertEquals("original cg", File(game, "Data/CG.afa").readText())
+        assertFalse(File(game, "Data/CG.afa.vanilla.bak").exists())
+    }
+
+    @Test
+    fun openingReadOnlyLeavesAnInterruptedInstallInPlace() {
+        // 游戏正在运行时只读：收尾要改游戏目录，必须等游戏退出
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
+        File(game, "Data/CG.afa").writeText("patched")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\nW Data/CG.afa\n")
+
+        val overview = overlay.open(recover = false)
+
+        assertFalse(overview.recovered)
+        assertEquals(GamePatchState.INSTALLING, overview.record!!.state)
+        assertEquals("patched", File(game, "Data/CG.afa").readText())
+        assertEquals("original cg", File(game, "Data/CG.afa.vanilla.bak").readText())
     }
 
     @Test
@@ -240,7 +300,7 @@ class GamePatchOverlayTest {
         // 上次停在「补丁文件已删、备份还没改回原名」之后
         File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
         File(game, "CHS.TBL").writeText("tbl")
-        File(game, GamePatchPaths.JOURNAL_FILE).writeText("Data/CG.afa\n")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("R Data/CG.afa\n")
 
         val overview = overlay.open()
 
@@ -257,7 +317,7 @@ class GamePatchOverlayTest {
         // 第一次卸载：记下第一个文件后被打断
         val record = GamePatchLedgerCodec.read(ledgerFile)!!
         GamePatchLedgerCodec.write(ledgerFile, record.copy(state = GamePatchState.REMOVING))
-        File(game, GamePatchPaths.JOURNAL_FILE).writeText("Data/CG.afa\n")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("R Data/CG.afa\n")
         // 第一次恢复把 CG.afa 还原完，然后再次被打断
         File(game, "Data/CG.afa.vanilla.bak").renameTo(File(game, "Data/CG.afa"))
 
@@ -287,7 +347,7 @@ class GamePatchOverlayTest {
         // 预演时不存在、确认期间被别的程序写入：再装就会无备份地把它覆盖掉
         File(game, "CHS.TBL").writeText("user data")
 
-        assertEquals("CHS.TBL", assertCode(PATCH_CONFLICT) { overlay.install(plan) }.detail)
+        assertEquals("CHS.TBL", assertCode(TARGET_CHANGED) { overlay.install(plan) }.detail)
         assertEquals("user data", File(game, "CHS.TBL").readText())
         assertFalse(File(game, "CHS.TBL.vanilla.bak").exists())
     }
@@ -412,6 +472,56 @@ class GamePatchOverlayTest {
         assertEquals(listOf(102, 202), removal)
     }
 
+    @Test
+    fun aSymlinkedParentDirectoryIsRefusedOnInstall() {
+        val outside = temporary.newFolder("outside")
+        File(outside, "CG.afa").writeText("outside data")
+        assumeTrue(createSymlink(outside, File(game, "Linked")))
+
+        // 中间目录是指向游戏根之外的符号链接：写进去就等于写到游戏外面
+        assertCode(UNSAFE_PATH) { overlay.plan(source("Linked/CG.afa" to "patched")) }
+        assertEquals("outside data", File(outside, "CG.afa").readText())
+        assertFalse(File(outside, "CG.afa.vanilla.bak").exists())
+    }
+
+    @Test
+    fun aSymlinkedParentDirectoryIsRefusedOnUninstall() {
+        val outside = temporary.newFolder("outside")
+        File(outside, "CG.afa").writeText("outside data")
+        // 记录是补丁刚装好时写下的，之后那个目录被换成了指向外面的符号链接
+        writeLedger(
+            GamePatchState.INSTALLED,
+            listOf(GamePatchFile("Linked/CG.afa", false, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Linked").mkdirs()
+        File(game, "Linked/CG.afa").writeText("patched")
+        File(game, "Linked").deleteRecursively()
+        assumeTrue(createSymlink(outside, File(game, "Linked")))
+
+        assertCode(UNSAFE_PATH) { overlay.uninstall() }
+        assertEquals("outside data", File(outside, "CG.afa").readText())
+    }
+
+    @Test
+    fun aSymlinkedCreatedDirectoryIsNotDeletedOnUninstall() {
+        val outside = temporary.newFolder("outside")
+        File(outside, "keep.txt").writeText("outside data")
+        writeLedger(
+            GamePatchState.INSTALLED,
+            listOf(GamePatchFile("x.ald", false, 1)),
+            createdDirs = listOf("Linked"),
+        )
+        File(game, "x.ald").writeText("x")
+        // 记录里说「补丁新建了 Linked 这个目录」，但那个位置现在是指向游戏根之外的符号链接
+        assumeTrue(createSymlink(outside, File(game, "Linked")))
+
+        // 删除「补丁新建的目录」不能顺着符号链接把外面的目录删掉
+        runCatching { overlay.uninstall() }
+        assertTrue(outside.isDirectory)
+        assertEquals("outside data", File(outside, "keep.txt").readText())
+    }
+
     private fun writeLedger(state: GamePatchState, files: List<GamePatchFile>, createdDirs: List<String>?) {
         GamePatchLedgerCodec.write(
             ledgerFile,
@@ -441,6 +551,16 @@ class GamePatchOverlayTest {
     private fun snapshot(): Map<String, String> = game.walkTopDown().filter { it.isFile }
         .associateBy { game.toPath().relativize(it.toPath()).joinToString("/") }
         .mapValues { (_, file) -> file.readBytes().joinToString(",") { byte -> (byte.toInt() and 0xFF).toString() } }
+
+    /** 在 [link] 处建一个指向 [target] 的符号链接；不支持（未提权的 Windows、受限文件系统）时返回 false，调用方用 assumeTrue 跳过。 */
+    private fun createSymlink(target: File, link: File): Boolean = try {
+        Files.createSymbolicLink(link.toPath(), target.toPath())
+        true
+    } catch (_: IOException) {
+        false
+    } catch (_: UnsupportedOperationException) {
+        false
+    }
 
     private fun assertCode(code: GamePatchErrorCode, block: () -> Unit): GamePatchException {
         val failure = assertThrows(GamePatchException::class.java, block)

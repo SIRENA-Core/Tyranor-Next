@@ -174,6 +174,21 @@ class GamePatchSourceTest {
         return file
     }
 
+    @Test
+    fun anArchiveWithTooManyEntriesIsRejectedWhileEnumerating() {
+        // 条目数在枚举过程中就卡住：先 toList() 再判会让恶意包在判之前把内存吃掉
+        val zip = File(temporary.root, "many.zip")
+        ZipOutputStream(zip.outputStream()).use { out ->
+            repeat(20_001) { index ->
+                out.putNextEntry(ZipEntry("f$index.txt"))
+                out.write(0)
+                out.closeEntry()
+            }
+        }
+
+        assertCode(ARCHIVE_INVALID) { GamePatchSourceReader.read(zip, GamePatchProfiles.ALICE_SOFT) }
+    }
+
     private fun assertCode(code: GamePatchErrorCode, block: () -> Unit) {
         assertEquals(code, assertThrows(GamePatchException::class.java, block).code)
     }

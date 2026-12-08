@@ -50,17 +50,20 @@ class GamePatchLedgerTest {
     }
 
     @Test
-    fun aRecordWithoutSizesReadsAsUnknownSize() {
+    fun anUnsignedExtensionBlockIsIgnored() {
+        // 手写或别的工具留下的 tyranor 块没有签名，不能当本应用写下的运行状态用：
+        // 文件大小退回未知，名字退回标准字段里的 version
         val file = ledger()
         file.writeText(
             "{\"version\":\"Local archive\",\"id\":7,\"base\":3," +
                 "\"files\":[{\"path\":\"a.ain\",\"original\":true}]," +
-                "\"tyranor\":{\"name\":\"本地补丁\"}}",
+                "\"tyranor\":{\"name\":\"本地补丁\",\"state\":\"REMOVING\"}}",
         )
 
         val record = GamePatchLedgerCodec.read(file)!!
         assertEquals(-1L, record.files.single().size)
-        assertEquals("本地补丁", record.name)
+        assertEquals("Local archive", record.name)
+        assertEquals(GamePatchState.INSTALLED, record.state)
     }
 
     @Test
@@ -183,6 +186,35 @@ class GamePatchLedgerTest {
         GamePatchLedgerCodec.write(file, null)
         assertFalse(file.exists())
         assertNull(GamePatchLedgerCodec.read(file))
+    }
+
+    @Test
+    fun staleExtensionKeysAreIgnoredOnceTheStandardPartChanges() {
+        // AliceHub 卸载并换装另一份补丁时会重写账本、保留未知键：陈旧的 tyranor.state 不能当当前状态用
+        val record = GamePatchRecord(
+            name = "ours",
+            version = "ours",
+            id = 0,
+            base = 0,
+            installedAt = 1L,
+            state = GamePatchState.REMOVING,
+            files = listOf(GamePatchFile("CHS.TBL", false, 3)),
+            createdDirs = emptyList(),
+            totalBytes = 3,
+        )
+        val file = File(temporary.root, GamePatchPaths.LEDGER_FILE)
+        GamePatchLedgerCodec.write(file, record)
+        assertEquals(GamePatchState.REMOVING, GamePatchLedgerCodec.read(file)!!.state)
+
+        // AliceHub 换成了另一个补丁，它保留了 tyranor 键
+        val rewritten = file.readText().replace("\"version\":\"ours\"", "\"version\":\"theirs\"")
+        file.writeText(rewritten)
+
+        val read = GamePatchLedgerCodec.read(file)!!
+        assertEquals("theirs", read.name)
+        // 状态退回 AliceHub 记录的默认值：那份补丁不是我们装到一半的那份
+        assertEquals(GamePatchState.INSTALLED, read.state)
+        assertNull(read.createdDirs)
     }
 
     private fun ledger(): File = File(temporary.newFolder("game"), GamePatchPaths.LEDGER_FILE)

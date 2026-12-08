@@ -12,6 +12,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.Charset
 import java.nio.file.Files
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 /** 补丁包里的一个待写入文件：[path] 为包内相对路径，[open] 每次调用返回一条新的输入流。 */
@@ -64,9 +65,14 @@ internal object GamePatchSourceReader {
         }
         var handedOver = false
         try {
-            val entries = zip.entries().asSequence().filterNot { it.isDirectory }.toList()
-            // 恶意 / 异常补丁包可以让条目数或解压体积无限膨胀，读之前先按声明值卡住
-            if (entries.size > MAX_ENTRIES) throw GamePatchException(ARCHIVE_INVALID, entries.size.toString())
+            // 恶意 / 异常补丁包可以让条目数无限膨胀：边枚举边计数，超限立刻停，
+            // 不能先 toList() 再判——那时内存已经被吃掉了
+            val entries = ArrayList<ZipEntry>()
+            for (entry in zip.entries()) {
+                if (entry.isDirectory) continue
+                entries += entry
+                if (entries.size > MAX_ENTRIES) throw GamePatchException(ARCHIVE_INVALID, entries.size.toString())
+            }
             var declared = 0L
             entries.forEach { entry ->
                 if (entry.size > MAX_ENTRY_BYTES) throw GamePatchException(ARCHIVE_INVALID, entry.name)
