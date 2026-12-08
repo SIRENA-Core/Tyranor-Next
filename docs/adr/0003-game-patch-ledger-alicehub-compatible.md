@@ -11,6 +11,7 @@ System35 / System4 的游戏目录补丁把安装记录写成 `.hub-mod-v1.json`
 ## Consequences
 
 - 标准键（`version` / `id` / `base` / `files[].path` / `files[].original`）必须保持稳定；本应用的运行状态只能放在 AliceHub 会忽略的 `tyranor` 扩展键里。
-- 读取账本时必须校验标准字段签名；AliceHub 重写账本时会保留未知键，若不校验，陈旧的 `tyranor.state` 会被误信并触发错误回滚。
+- `tyranor` 扩展键必须带标准部分的签名（`tyranor.signature`，SHA-256 前 8 字节）；AliceHub 重写账本时会保留未知键，若不校验，陈旧的 `tyranor.state` 会被误信并触发错误回滚。签名对不上即整块扩展键作废、按 AliceHub 记录处理。
+- 回滚与续做的依据是游戏目录里的进度日志（`.tyranor-patch-journal`，AliceHub 不读），不是账本本身：账本在动文件之前就列着全部文件，按它删会把中断点之后用户放进去的同名文件当补丁内容删掉。
 - 账本大小必须不超过 AliceHub 的 1 MiB 上限，超出时在安装前拒绝，而不是写出对方读不了的记录。
 - 与 AliceHub 并发操作同一游戏目录不在支持范围：单补丁、冲突拒绝、安装前预演是这条协议的配套约束。
