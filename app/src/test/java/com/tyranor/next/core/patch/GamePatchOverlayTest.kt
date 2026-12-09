@@ -237,6 +237,31 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun aTwiceInterruptedInstallRollbackStillFinishes() {
+        val before = snapshot()
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7), GamePatchFile("Rance10.ain", true, 11)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa").writeText("patched")
+        File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
+        File(game, "Rance10.ain").writeText("patched ain")
+        File(game, "Rance10.ain.vanilla.bak").writeBytes(byteArrayOf(1, 2, 3, 4))
+        // 第一次回滚把 CG.afa 还原完就把进程杀了：日志随之记到 R，备份已经改回原名
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\nW Data/CG.afa\nR Data/CG.afa\nB Rance10.ain\n")
+        File(game, "Data/CG.afa.vanilla.bak").renameTo(File(game, "Data/CG.afa"))
+
+        // 第二次回滚必须能继续把 Rance10.ain 也还原：不能把「R 且备份不在」当成外部删除
+        val overview = overlay.open()
+
+        assertTrue(overview.recovered)
+        assertNull(overview.record)
+        assertNull(overview.recoveryError)
+        assertEquals(before, snapshot())
+    }
+
+    @Test
     fun anInterruptedInstallLeavesFilesItNeverTouchedAlone() {
         // 记录是在动文件之前写好的，它列着全部文件；中断可能发生在第一个文件之前，
         // 那些路径上现在是用户自己的文件，回滚不能按记录删

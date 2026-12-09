@@ -336,6 +336,10 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 备份不在有两种情况必须分开：只走到 [BACKUP_STEP] 说明改名可能还没发生，原文件仍在原处，
      * 静默跳过是对的；走到 [WRITE_STEP] 或 [RESTORE_STEP] 之后备份才不见，只能是被外部删掉，
      * 此时落点上留着补丁内容，跳过就等于「记录删了、补丁还在、再也卸不掉」——必须报错留住记录。
+     *
+     * [RESTORE_STEP] 是例外：撤销同样「先记日志再改名」（见 [restore]），所以日志记到 R 而备份不在，
+     * 只能说明这一步已经做完了——上一次撤销就断在这儿。把它当外部删除报错，会让「撤销中途再被中断」
+     * 永久卡在 BACKUP_MISSING，而这正是 SPEC §8 要求能收尾的情形。
      */
     private fun undoInstall(file: GamePatchFile, step: Char) {
         val target = safeFileAt(file.path)
@@ -345,9 +349,11 @@ internal class GamePatchOverlay(gameRoot: File) {
         }
         val backup = backupOf(target)
         if (!backup.exists()) {
-            if (step != BACKUP_STEP) throw GamePatchException(BACKUP_MISSING, file.path)
+            if (step == WRITE_STEP) throw GamePatchException(BACKUP_MISSING, file.path)
             return
         }
+        // 与 restore 一致：先记日志再改名，此后「日志里有 R、备份已不在」就说明这个文件已经还原
+        journalAppend(RESTORE_STEP, file.path)
         deleteFile(target)
         move(backup, target)
     }
