@@ -246,6 +246,31 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
             (record != null && error.leavesOnlyForgetting())
     } == true
 
+    /**
+     * 状态卡要显示的内容，先把三种情形收敛成一个自包含的值再交给 BlurCrossfade。
+     * 不能在 crossfade 的内容 lambda 里读外层 [snapshot]：转场时旧状态的 lambda 会被重新调用，
+     * 那时 snapshot 已经是新值，旧状态就会画出新状态的文案，两张文本叠在同一位置。
+     */
+    val statusView: PatchStatusView? = when {
+        snapshot == null -> null
+        record == null -> PatchStatusView.NoPatch
+        else -> PatchStatusView.Installed(
+            name = record.name,
+            // AliceHub 写的记录没有安装时间
+            installedAt = if (record.installedAt > 0) {
+                stringResource(R.string.game_dir_patch_installed_at, TimeFormats.formatDateTime(record.installedAt))
+            } else {
+                null
+            },
+            summary = stringResource(R.string.game_dir_patch_file_summary, record.replacedCount, record.addedCount) +
+                if (record.totalBytes > 0) {
+                    " · " + stringResource(R.string.game_dir_patch_size, ByteFormats.formatBinarySize(record.totalBytes))
+                } else {
+                    ""
+                },
+        )
+    }
+
     @Composable
     fun ListBody(listModifier: Modifier, listPadding: PaddingValues) {
         val noteInk = if (inBook) CurrentBookPaperPalette.inkSecondary else SecondaryTextColor
@@ -265,32 +290,35 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        BlurCrossfade(targetState = record) { loaded ->
-                            if (loaded != null) {
-                                Text(loaded.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                // AliceHub 写的记录没有安装时间与大小
-                                if (loaded.installedAt > 0) {
-                                    Text(
-                                        stringResource(R.string.game_dir_patch_installed_at, TimeFormats.formatDateTime(loaded.installedAt)),
+                        BlurCrossfade(targetState = statusView) { view ->
+                            // BlurCrossfade 的内容放在 Box 里，多段文字必须自己竖排，否则会叠在同一原点。
+                            Column(Modifier.fillMaxWidth()) {
+                                when (view) {
+                                    null -> Unit
+                                    PatchStatusView.NoPatch -> Text(
+                                        stringResource(R.string.game_dir_patch_none_installed),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = noteInk,
-                                        modifier = Modifier.padding(top = 4.dp),
+                                        modifier = Modifier.padding(top = 8.dp),
                                     )
+                                    is PatchStatusView.Installed -> {
+                                        Text(view.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (view.installedAt != null) {
+                                            Text(
+                                                view.installedAt,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = noteInk,
+                                                modifier = Modifier.padding(top = 4.dp),
+                                            )
+                                        }
+                                        Text(
+                                            view.summary,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = noteInk,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                    }
                                 }
-                                Text(
-                                    stringResource(R.string.game_dir_patch_file_summary, loaded.replacedCount, loaded.addedCount) +
-                                        if (loaded.totalBytes > 0) " · " + stringResource(R.string.game_dir_patch_size, ByteFormats.formatBinarySize(loaded.totalBytes)) else "",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = noteInk,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            } else if (snapshot != null) {
-                                Text(
-                                    stringResource(R.string.game_dir_patch_none_installed),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = noteInk,
-                                    modifier = Modifier.padding(top = 8.dp),
-                                )
                             }
                         }
                         ExpandVisibility(visible = snapshot?.recovered == true, label = "patchRecovered") {
@@ -550,5 +578,22 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
 
 /** 安装确认里最多列出几条落点，其余只给数量。 */
 private const val FILE_PREVIEW_COUNT = 5
+
+/**
+ * 状态卡要显示的内容。做成自包含的值是为了让转场里的旧状态只引用它自己那份文案，
+ * 不依赖调用时外层的实时状态。
+ */
+private sealed interface PatchStatusView {
+    /** 读完了，没有安装记录。 */
+    data object NoPatch : PatchStatusView
+
+    /** 有安装记录。 */
+    data class Installed(
+        val name: String,
+        /** AliceHub 写的记录没有安装时间，此时为 null。 */
+        val installedAt: String?,
+        val summary: String,
+    ) : PatchStatusView
+}
 
 private val ARCHIVE_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
