@@ -1581,6 +1581,7 @@ object EngineLauncher {
                 lcAll = winlator.lcAll,
                 tz = winlator.tz,
                 box64Preset = winlator.box64Preset,
+                renpySaveDir = winlator.renpySaveDir,
                 save = winlator.save,
             ),
         )

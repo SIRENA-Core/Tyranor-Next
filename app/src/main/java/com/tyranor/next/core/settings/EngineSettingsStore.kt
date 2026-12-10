@@ -114,7 +114,9 @@ object EngineSettingsStore {
     const val KEY_WINLATOR_LC_ALL = "winlator_lc_all"
     const val KEY_WINLATOR_TZ = "winlator_tz"
     const val KEY_WINLATOR_BOX64_PRESET = "winlator_box64_preset"
+    const val KEY_WINLATOR_RENPY_SAVE_DIR = "winlator_renpy_save_dir"
     const val KEY_WINLATOR_SAVE = "winlator_save"
+    const val WINLATOR_RENPY_SAVE_DIR_DEFAULT = "./saves"
 
     // Ren'Py 外置模块（settings extra 的 renpy 节；cheats 发 app 节，键名与 RenPyConfigurationParser 一致）
     const val KEY_RENPY_CHEATS = "renpy_cheats"
@@ -1147,6 +1149,7 @@ object EngineSettingsStore {
         var lcAll: String = "",
         var tz: String = "",
         var box64Preset: String = "",
+        var renpySaveDir: String = WINLATOR_RENPY_SAVE_DIR_DEFAULT,
         var save: Boolean = false,
     )
 
@@ -1169,6 +1172,9 @@ object EngineSettingsStore {
             box64Preset = if (legacyPending) d.box64Preset else {
                 normalizeWinlatorBox64Preset(p.getString(KEY_WINLATOR_BOX64_PRESET, d.box64Preset))
             },
+            renpySaveDir = normalizeWinlatorRenpySaveDir(
+                p.getString(KEY_WINLATOR_RENPY_SAVE_DIR, d.renpySaveDir),
+            ),
             save = p.getBoolean(KEY_WINLATOR_SAVE, d.save),
         )
     }
@@ -1200,6 +1206,7 @@ object EngineSettingsStore {
             putString(KEY_WINLATOR_LC_ALL, normalizeWinlatorLcAll(w.lcAll))
             putString(KEY_WINLATOR_TZ, normalizeWinlatorTz(w.tz))
             putString(KEY_WINLATOR_BOX64_PRESET, normalizeWinlatorBox64Preset(w.box64Preset))
+            putString(KEY_WINLATOR_RENPY_SAVE_DIR, normalizeWinlatorRenpySaveDir(w.renpySaveDir))
             putBoolean(KEY_WINLATOR_SAVE, w.save)
         }.apply()
     }
@@ -1236,6 +1243,14 @@ object EngineSettingsStore {
         val t = v?.trim().orEmpty()
         return t.takeIf { it in WINLATOR_TIMEZONES } ?: ""
     }
+
+    /** 实时输入清洗（保留用户输入中的空格，仅过滤控制/零宽格式字符并限长）。 */
+    fun sanitizeWinlatorRenpySaveDirInput(v: String): String =
+        v.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.take(256)
+
+    /** 存档位置（RENPY_SAVE_DIR）：先过滤控制/零宽格式字符，再裁剪首尾空白。 */
+    fun normalizeWinlatorRenpySaveDir(v: String?): String =
+        sanitizeWinlatorRenpySaveDirInput(v.orEmpty()).trim()
 
     // ---------- Tyrano ----------
     fun isTyranoExternalNetwork(c: Context): Boolean = prefs(c).getBoolean(KEY_TYRANO_EXTERNAL_NETWORK, false)
@@ -1955,4 +1970,44 @@ object EngineSettingsStore {
 
     private fun normalizeAllowed(v: String?, allowed: Set<String>, fallback: String): String =
         v?.trim()?.lowercase(java.util.Locale.ROOT)?.takeIf { it in allowed } ?: fallback
+
+    /** 全局「独立存档目录」聚合状态：全部开启 / 部分开启 / 全部关闭。 */
+    enum class ScopedSaveDirState {
+        ALL_ENABLED,
+        PARTIAL,
+        ALL_DISABLED,
+    }
+
+    /** 返回全部支持「独立存档目录」的引擎当前聚合状态。 */
+    fun scopedSaveDirState(c: Context): ScopedSaveDirState {
+        val states = listOf(
+            isKrScopedSaveDir(c),
+            loadOns(c).scopedSaveDir,
+            isTyranoScopedSaveDir(c),
+            isXs35ScopedSaveDir(c),
+            isXs4ScopedSaveDir(c),
+        )
+        return when {
+            states.all { it } -> ScopedSaveDirState.ALL_ENABLED
+            states.none { it } -> ScopedSaveDirState.ALL_DISABLED
+            else -> ScopedSaveDirState.PARTIAL
+        }
+    }
+
+    /** 是否有任意支持「独立存档目录」的引擎当前仍开启该选项。 */
+    fun hasAnyScopedSaveDirEnabled(c: Context): Boolean =
+        scopedSaveDirState(c) != ScopedSaveDirState.ALL_DISABLED
+
+    /** 统一设置全部支持「独立存档目录」的引擎开关（KRKR / ONS / Tyrano·Web / System35 / System4）。 */
+    fun setAllScopedSaveDirsEnabled(c: Context, enabled: Boolean) {
+        setKrScopedSaveDir(c, enabled)
+        val ons = loadOns(c)
+        if (ons.scopedSaveDir != enabled) {
+            ons.scopedSaveDir = enabled
+            saveOns(c, ons)
+        }
+        setTyranoScopedSaveDir(c, enabled)
+        setXs35ScopedSaveDir(c, enabled)
+        setXs4ScopedSaveDir(c, enabled)
+    }
 }

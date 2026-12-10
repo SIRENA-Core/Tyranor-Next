@@ -75,6 +75,25 @@ class WinlatorContractTest {
         )
     }
 
+    /** 存档位置（RENPY_PATH_TO_SAVES）通过 overrides JSON 的 envVars 下发；纯空白不下发，且可与其他 overrides 合并。 */
+    @Test
+    fun renpySaveDirIsSentThroughOverridesEnvVars() {
+        assertTrue(WinlatorContract.extras(WinlatorContract.LaunchOptions(renpySaveDir = "   ")).isEmpty())
+
+        val extras = WinlatorContract.extras(
+            WinlatorContract.LaunchOptions(
+                dxwrapper = "wined3d_gl",
+                box64Preset = "PERFORMANCE",
+                renpySaveDir = "./saves",
+            ),
+        )
+
+        val overrides = JSONObject(extras[WinlatorContract.EXTRA_OVERRIDES] as String)
+        assertEquals("renderer=gl", overrides.getString(WinlatorContract.OVERRIDE_DXWRAPPER_CONFIG))
+        assertEquals("PERFORMANCE", overrides.getString(WinlatorContract.OVERRIDE_BOX64_PRESET))
+        assertEquals("RENPY_PATH_TO_SAVES=./saves", overrides.getString(WinlatorContract.OVERRIDE_ENV_VARS))
+    }
+
     /** 仅在开启保存时下发 save=true，关闭时不发送该参数。 */
     @Test
     fun saveIsSentOnlyWhenEnabled() {

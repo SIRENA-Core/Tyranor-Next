@@ -58,6 +58,7 @@ object WinlatorContract {
     /** overrides 中由本 App 下发的键。 */
     const val OVERRIDE_BOX64_PRESET = "box64Preset"
     const val OVERRIDE_DXWRAPPER_CONFIG = "dxwrapperConfig"
+    const val OVERRIDE_ENV_VARS = "envVars"
 
     /** App-only presets; both map to the existing `wined3d` protocol identifier. */
     const val DXWRAPPER_WINED3D_GL = "wined3d_gl"
@@ -75,6 +76,7 @@ object WinlatorContract {
         val lcAll: String = "",
         val tz: String = "",
         val box64Preset: String = "",
+        val renpySaveDir: String = "",
         val save: Boolean = false,
     )
 
@@ -104,6 +106,9 @@ object WinlatorContract {
         options.tz.trim().takeIf { it.isNotEmpty() }?.let { put(EXTRA_TZ, it) }
         options.box64Preset.trim().takeIf { it.isNotEmpty() }?.let {
             overrides.put(OVERRIDE_BOX64_PRESET, it)
+        }
+        options.renpySaveDir.trim().takeIf { it.isNotEmpty() }?.let {
+            overrides.put(OVERRIDE_ENV_VARS, "RENPY_PATH_TO_SAVES=$it")
         }
         if (overrides.length() > 0) put(EXTRA_OVERRIDES, overrides.toString())
         if (options.save) put(EXTRA_SAVE, true)

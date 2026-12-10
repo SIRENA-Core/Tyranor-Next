@@ -390,6 +390,9 @@ object EffectiveEngineSettings {
             box64Preset = override.box64Preset?.let {
                 EngineSettingsStore.normalizeWinlatorBox64Preset(it)
             } ?: global.box64Preset,
+            renpySaveDir = override.renpySaveDir?.let {
+                EngineSettingsStore.normalizeWinlatorRenpySaveDir(it)
+            } ?: global.renpySaveDir,
             save = resolveBool(override.save, global.save),
         )
     }
@@ -528,6 +531,7 @@ data class WinlatorOverride(
     val lcAll: String? = null,
     val tz: String? = null,
     val box64Preset: String? = null,
+    val renpySaveDir: String? = null,
     val save: Boolean? = null,
 ) {
     companion object {
@@ -550,6 +554,8 @@ data class WinlatorOverride(
                 lcAll = defaults.lcAll,
                 tz = defaults.tz,
                 box64Preset = defaults.box64Preset,
+                // 「跟随容器」模式下必须显式置空，避免覆盖容器自身 envVars。
+                renpySaveDir = "",
                 save = false,
             )
         }

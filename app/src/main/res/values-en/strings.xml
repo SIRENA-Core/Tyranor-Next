@@ -223,6 +223,8 @@
     <string name="engine_storage_remaining">Free space %1$s</string>
     <string name="engine_storage_counts">Games %1$d · Engines %2$d</string>
     <string name="engine_storage_ring_label">Game usage</string>
+    <string name="engine_global_options_title">Global engine options</string>
+    <string name="engine_global_scoped_save_switch_summary">Isolated save directories store each game\'s saves in separate app-scoped folders, which may prevent some games from loading existing saves or data sync tools from syncing them.\nControls whether KRKR, ONS, Tyrano/RPGM, System35, and System4 use isolated save directories by default; when off, saves stay in game folders.</string>
     <string name="engine_emulator_ppsspp">PPSSPP</string>
     <string name="engine_emulator_ppsspp_gold">PPSSPP Gold</string>
     <string name="engine_emulator_eden">Eden</string>
@@ -517,6 +519,9 @@
     <string name="engine_settings_winlator_lc_all_title">Locale (LC_ALL)</string>
     <string name="engine_settings_winlator_tz_title">Time zone (TZ)</string>
     <string name="engine_settings_winlator_box64_preset_title">Box64 preset</string>
+    <string name="engine_settings_winlator_save_location_title">Save location</string>
+    <string name="engine_settings_winlator_save_location_summary">Auto-set RENPY_PATH_TO_SAVES (default ./saves); empty = use container config</string>
+    <string name="engine_settings_winlator_save_location_summary_per_game">Sets the RENPY_PATH_TO_SAVES environment variable; empty = do not send</string>
     <string name="engine_settings_winlator_save_title">Write to container config</string>
     <string name="engine_settings_winlator_save_summary">Persist these parameters into the Winlator container config (save=true) instead of this session only</string>
     <string name="engine_settings_winlator_note">Applies only to games launched through external Winlator (CatSystem2 / manually added PC games). The parameters are sent when jumping; empty items follow the container config. Explicit WineD3D + OpenGL/GDI presets replace the entire WineD3D config; other sub-options use defaults. Enabling Write to container config also persists the preset.</string>

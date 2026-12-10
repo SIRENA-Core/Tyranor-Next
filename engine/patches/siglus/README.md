@@ -6,7 +6,7 @@
 构建记录包括源码提交、Cargo 锁文件、工具链和库 SHA-256。Beta 的构建记录随 APK
 附在 Release。上游许可证为 MPL-2.0。
 
-本地打包或运行 App lint 前，可从 Android CI 的 `siglus-runtime-*` 产物解压
+本地打包或运行 App lint 前，可从**本仓库** Android CI 的 `siglus-runtime-*` 产物解压
 `libsiglus.so` 和 `siglus-provenance.json` 到仓库根目录的 `build/siglus-runtime/`，
 也可通过 `SIGLUS_RUNTIME_DIR` 指定其他目录。需要本地重编时，安装 Git、Python、
 NDK 28.0.13004108 后执行：

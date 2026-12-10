@@ -328,6 +328,7 @@ private fun PerGameSettingsView(
     var winlatorLcAll by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_LC_ALL)) }
     var winlatorTz by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_TZ)) }
     var winlatorBox64Preset by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_BOX64_PRESET)) }
+    var winlatorRenpySaveDir by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_RENPY_SAVE_DIR)) }
     var winlatorSave by remember { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_SAVE)) }
     var winlatorMode by remember { mutableStateOf(PerGameSettingsStore.winlatorModeFrom(overrideBlob)) }
     var artPatchRunning by remember(gid) { mutableStateOf(false) }
@@ -1051,6 +1052,7 @@ private fun PerGameSettingsView(
             PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_LC_ALL, winlatorLcAll)
             PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_TZ, winlatorTz)
             PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_BOX64_PRESET, winlatorBox64Preset)
+            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_RENPY_SAVE_DIR, winlatorRenpySaveDir)
             PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_WINLATOR_SAVE, winlatorSave)
         }
         val onsObj = JSONObject()
@@ -2667,6 +2669,13 @@ private fun PerGameSettingsView(
                             globalWinlator.box64Preset,
                             winlatorBox64Preset,
                         ) { winlatorBox64Preset = it }
+                        OverrideText(
+                            label = stringResource(R.string.engine_settings_winlator_save_location_title),
+                            globalValue = globalWinlator.renpySaveDir,
+                            override = winlatorRenpySaveDir,
+                            hint = stringResource(R.string.engine_settings_winlator_save_location_summary_per_game),
+                            sanitize = EngineSettingsStore::sanitizeWinlatorRenpySaveDirInput,
+                        ) { winlatorRenpySaveDir = it }
                         OverrideSwitch(
                             stringResource(R.string.engine_settings_winlator_save_title),
                             globalWinlator.save,

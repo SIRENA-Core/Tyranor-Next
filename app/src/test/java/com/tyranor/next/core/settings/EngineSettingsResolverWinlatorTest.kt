@@ -15,6 +15,7 @@ class EngineSettingsResolverWinlatorTest {
         lcAll = "ja_JP.UTF-8",
         tz = "Asia/Tokyo",
         box64Preset = "performance",
+        renpySaveDir = "./custom_saves",
         save = true,
     )
 
@@ -50,6 +51,7 @@ class EngineSettingsResolverWinlatorTest {
         assertEquals("", resolved.lcAll)
         assertEquals("", resolved.tz)
         assertEquals("", resolved.box64Preset)
+        assertEquals("", resolved.renpySaveDir)
         // 容器模式固定不写回容器配置。
         assertEquals(false, resolved.save)
         // 容器 ID / 名称先继承全局。
@@ -114,7 +116,8 @@ class EngineSettingsResolverWinlatorTest {
             .filterNot { it.name == "containerId" || it.name == "containerName" }
             .forEach { field ->
                 field.isAccessible = true
-                assertEquals("字段 ${field.name}", field.get(defaults), field.get(resolved))
+                val expected = if (field.name == "renpySaveDir") "" else field.get(defaults)
+                assertEquals("字段 ${field.name}", expected, field.get(resolved))
             }
     }
 
@@ -144,5 +147,26 @@ class EngineSettingsResolverWinlatorTest {
         assertEquals("1920x1080", resolved.screenSize)
         assertEquals(true, resolved.save)
         assertEquals(5, resolved.containerId)
+    }
+
+    @Test
+    fun renpySaveDirSupportsFollowGlobalExplicitEmptyAndCustomOverride() {
+        val followGlobal = EngineSettingsResolver.resolveWinlatorSettings(
+            global,
+            JSONObject().put(PerGameSettingsStore.F_WINLATOR_MODE, PerGameSettingsStore.WINLATOR_MODE_CUSTOM),
+        )
+        assertEquals("./custom_saves", followGlobal.renpySaveDir)
+
+        val explicitEmpty = EngineSettingsResolver.resolveWinlatorSettings(
+            global,
+            JSONObject().put(PerGameSettingsStore.F_WINLATOR_RENPY_SAVE_DIR, ""),
+        )
+        assertEquals("", explicitEmpty.renpySaveDir)
+
+        val customOverride = EngineSettingsResolver.resolveWinlatorSettings(
+            global,
+            JSONObject().put(PerGameSettingsStore.F_WINLATOR_RENPY_SAVE_DIR, "./my_saves"),
+        )
+        assertEquals("./my_saves", customOverride.renpySaveDir)
     }
 }

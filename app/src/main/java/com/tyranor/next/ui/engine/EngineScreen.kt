@@ -37,11 +37,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.runtime.Composable
@@ -148,6 +150,7 @@ import com.tyranor.next.ui.common.motion.pressSquish
 import com.tyranor.next.ui.common.motion.staggeredEntrance
 import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
 import com.tyranor.next.ui.settings.EngineSettingsActivity
+import com.tyranor.next.ui.settings.EngineSettingsKind
 import com.tyranor.next.ui.settings.artVersionOptions
 import com.tyranor.next.ui.settings.engineSettingsKindOf
 import java.io.File
@@ -361,6 +364,36 @@ fun EngineScreen(
                     modifier = Modifier.scrollJelly(scrollJellyState).staggeredEntrance(0),
                 )
             }
+            item(
+                key = "global_engine_options",
+                contentType = "global_engine_options",
+                span = { GridItemSpan(maxLineSpan) },
+            ) {
+                GlobalEngineOptionsCard(
+                    onClick = {
+                        startActivityWithPageTransition(
+                            context,
+                            EngineSettingsActivity.createIntent(context, EngineSettingsKind.GLOBAL),
+                        )
+                    },
+                    modifier = Modifier.scrollJelly(scrollJellyState).staggeredEntrance(1),
+                )
+            }
+            item(
+                key = "engine_section_divider",
+                contentType = "divider",
+                span = { GridItemSpan(maxLineSpan) },
+            ) {
+                HorizontalDivider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .scrollJelly(scrollJellyState)
+                        .staggeredEntrance(2),
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                )
+            }
             gridItemsIndexed(
                 items = tabEngines,
                 key = { _, it -> it.name },
@@ -427,7 +460,7 @@ fun EngineScreen(
                     compact = engineColumns > 1,
                     modifier = Modifier
                         .scrollJelly(scrollJellyState)
-                        .staggeredEntrance(engineIndex + 1)
+                        .staggeredEntrance(engineIndex + 3)
                         .coachAnchor(
                             enabled = isCoachTarget && reportCoachAnchor && pageTab == activePageState.value,
                             onBounds = onCoachAnchorChanged,
@@ -617,6 +650,57 @@ private fun EngineGlobalSettingsButton(
             startActivityWithPageTransition(context, EngineSettingsActivity.createIntent(context, kind))
         },
     )
+}
+
+/** 全局引擎选项入口卡片：点击进入二级设置页（与下方引擎卡片间以水平线分隔）。 */
+@Composable
+private fun GlobalEngineOptionsCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier
+            .pressSquish(scale = PressSquishDefaults.CardScale, refuse = true)
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .glassBorder(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = NavWhite,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        shape = AppComponentShape,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_engine_chip),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                stringResource(R.string.engine_global_options_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 /** 本机存储概览：内部存储 + 已添加游戏目录的总占用比例，附剩余空间与库数量。 */

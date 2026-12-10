@@ -7,6 +7,7 @@ import com.tyranor.next.core.settings.GraphicsFamily
 
 /** 引擎细分设置类型：与引擎设置 Activity 共用，标识各引擎配置页。 */
 enum class EngineSettingsKind(@param:StringRes val titleRes: Int) {
+    GLOBAL(R.string.engine_global_options_title),
     KRKR(R.string.engine_settings_krkr_title),
     ONS(R.string.engine_settings_ons_title),
     ARTEMIS(R.string.engine_settings_artemis_title),
@@ -90,6 +91,7 @@ internal fun EngineSettingsKind.graphicsFamily(): GraphicsFamily? = when (this) 
     EngineSettingsKind.SIGLUS, EngineSettingsKind.FRAMEBUFFER -> GraphicsFamily.SIGLUS
     EngineSettingsKind.ONS -> GraphicsFamily.ONS
     // 不写 `else -> null`：新增枚举值必须在此显式表态，否则编译失败（R18-3）。
+    EngineSettingsKind.GLOBAL,
     EngineSettingsKind.RPG_MAKER,
     EngineSettingsKind.TYRANO,
     EngineSettingsKind.RENPY,

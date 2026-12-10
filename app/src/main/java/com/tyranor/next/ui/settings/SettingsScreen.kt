@@ -34,8 +34,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -1011,6 +1014,9 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
     var winlator by remember { mutableStateOf(EngineSettingsStore.loadWinlator(ctx)) }
     var ppssppVersion by remember { mutableStateOf(EngineSettingsStore.getPpssppVersion(ctx)) }
     var webShellPort by remember { mutableStateOf(EngineSettingsStore.getWebShellPort(ctx)) }
+    var globalScopedSaveDirState by remember {
+        mutableStateOf(EngineSettingsStore.scopedSaveDirState(ctx))
+    }
 
     val fontImportScope = rememberCoroutineScope()
     var importingFont by remember { mutableStateOf(false) }
@@ -1081,6 +1087,14 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
     fun saveCurrentEngine() {
         graphicsFamily?.let { EngineSettingsStore.setGraphicsSettings(ctx, it, graphics) }
         when (kind) {
+            EngineSettingsKind.GLOBAL -> when (globalScopedSaveDirState) {
+                EngineSettingsStore.ScopedSaveDirState.ALL_ENABLED ->
+                    EngineSettingsStore.setAllScopedSaveDirsEnabled(ctx, true)
+                EngineSettingsStore.ScopedSaveDirState.ALL_DISABLED ->
+                    EngineSettingsStore.setAllScopedSaveDirsEnabled(ctx, false)
+                EngineSettingsStore.ScopedSaveDirState.PARTIAL -> Unit
+            }
+
             EngineSettingsKind.KRKR -> {
                 EngineSettingsStore.setKrEngineVersion(ctx, krVersion)
                 EngineSettingsStore.setKrKernel(ctx, krKernel)
@@ -1279,6 +1293,8 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 onWinlator = { winlator = it },
                 onPpssppVersion = { ppssppVersion = it },
                 onWebShellPort = { webShellPort = it },
+                globalScopedSaveDirState = globalScopedSaveDirState,
+                onGlobalScopedSaveDirState = { globalScopedSaveDirState = it },
             )
         }
     }
@@ -1465,6 +1481,8 @@ private fun LazyListPlaceholder(
     onWinlator: (EngineSettingsStore.Winlator) -> Unit,
     onPpssppVersion: (String) -> Unit,
     onWebShellPort: (Int) -> Unit,
+    globalScopedSaveDirState: EngineSettingsStore.ScopedSaveDirState,
+    onGlobalScopedSaveDirState: (EngineSettingsStore.ScopedSaveDirState) -> Unit,
 ) {
     val krSelectMap = krSelectOptions()
     val krKernelMap = krKernelOptions()
@@ -1503,6 +1521,57 @@ private fun LazyListPlaceholder(
             val index = entranceIndex++
             item(key = key) {
                 Box(listItemMotion(enabled = key != null).staggeredEntrance(index)) { content() }
+            }
+        }
+        if (kind == EngineSettingsKind.GLOBAL) cardItem {
+            EngineCard(stringResource(R.string.engine_global_options_title)) {
+                val toggleState = when (globalScopedSaveDirState) {
+                    EngineSettingsStore.ScopedSaveDirState.ALL_ENABLED -> ToggleableState.On
+                    EngineSettingsStore.ScopedSaveDirState.PARTIAL -> ToggleableState.Indeterminate
+                    EngineSettingsStore.ScopedSaveDirState.ALL_DISABLED -> ToggleableState.Off
+                }
+                val nextState = when (globalScopedSaveDirState) {
+                    EngineSettingsStore.ScopedSaveDirState.ALL_ENABLED,
+                    EngineSettingsStore.ScopedSaveDirState.PARTIAL,
+                    -> EngineSettingsStore.ScopedSaveDirState.ALL_DISABLED
+                    EngineSettingsStore.ScopedSaveDirState.ALL_DISABLED ->
+                        EngineSettingsStore.ScopedSaveDirState.ALL_ENABLED
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onGlobalScopedSaveDirState(nextState) }
+                        .padding(
+                            horizontal = com.tyranor.next.ui.common.appRowHorizontalPadding(),
+                            vertical = 14.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.engine_settings_scoped_save_dir),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MiuixTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text = stringResource(R.string.engine_global_scoped_save_switch_summary),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = com.tyranor.next.theme.SecondaryTextColor,
+                        )
+                    }
+                    TriStateCheckbox(
+                        state = toggleState,
+                        onClick = null,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = MiuixTheme.colorScheme.primary,
+                            uncheckedColor = com.tyranor.next.theme.SecondaryTextColor,
+                        ),
+                    )
+                }
             }
         }
         if (kind == EngineSettingsKind.KRKR) cardItem(key = "krkr") {
@@ -2064,6 +2133,13 @@ internal fun WinlatorGlobalSettingsCard(
             winlatorBox64PresetOptions(),
             winlator.box64Preset,
         ) { onWinlator(winlator.copy(box64Preset = it)) }
+        WinlatorValueRow(
+            label = stringResource(R.string.engine_settings_winlator_save_location_title),
+            summaryHint = stringResource(R.string.engine_settings_winlator_save_location_summary),
+            value = winlator.renpySaveDir,
+            sanitize = EngineSettingsStore::sanitizeWinlatorRenpySaveDirInput,
+            onValueChange = { onWinlator(winlator.copy(renpySaveDir = it)) },
+        )
         SwitchPreference(
             title = stringResource(R.string.engine_settings_winlator_save_title),
             summary = stringResource(R.string.engine_settings_winlator_save_summary),

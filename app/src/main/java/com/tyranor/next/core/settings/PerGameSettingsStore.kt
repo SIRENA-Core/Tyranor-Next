@@ -178,6 +178,7 @@ object PerGameSettingsStore {
     const val F_WINLATOR_LC_ALL = "winlator_lc_all"
     const val F_WINLATOR_TZ = "winlator_tz"
     const val F_WINLATOR_BOX64_PRESET = "winlator_box64_preset"
+    const val F_WINLATOR_RENPY_SAVE_DIR = "winlator_renpy_save_dir"
     const val F_WINLATOR_SAVE = "winlator_save"
 
     // Ren'Py 外置模块配置（settings extra 的 renpy 节 + app.cheats，null=跟随全局）
@@ -446,8 +447,10 @@ object PerGameSettingsStore {
      */
     fun toRpgMakerOverride(json: JSONObject?): RpgMakerOverride? {
         if (json == null) return null
-        fun boolOrNull(key: String): Boolean? = if (json.has(key)) json.optBoolean(key) else null
-        fun strOrNull(key: String): String? = if (json.has(key)) json.optString(key) else null
+        fun boolOrNull(key: String): Boolean? =
+            if (json.has(key) && !json.isNull(key)) json.optBoolean(key) else null
+        fun strOrNull(key: String): String? =
+            if (json.has(key) && !json.isNull(key)) json.optString(key) else null
         val override = RpgMakerOverride(
             useRuby18 = boolOrNull(F_RPG_USE_RUBY18),
             debug = boolOrNull(F_RPG_DEBUG),
@@ -506,8 +509,10 @@ object PerGameSettingsStore {
     /** Ren'Py 8.6 运行时覆盖快照 → 类型化模型（缺失字段=跟随全局，供 [EffectiveEngineSettings.mergeRenPy86] 使用）。 */
     fun toRenPy86Override(json: JSONObject?): RenPy86Override? {
         if (json == null) return null
-        fun boolOrNull(key: String): Boolean? = if (json.has(key)) json.optBoolean(key) else null
-        fun strOrNull(key: String): String? = if (json.has(key)) json.optString(key) else null
+        fun boolOrNull(key: String): Boolean? =
+            if (json.has(key) && !json.isNull(key)) json.optBoolean(key) else null
+        fun strOrNull(key: String): String? =
+            if (json.has(key) && !json.isNull(key)) json.optString(key) else null
         val override = RenPy86Override(
             hwVideo = strOrNull(F_RENPY86_HW_VIDEO),
             autosave = strOrNull(F_RENPY86_AUTOSAVE),
@@ -682,6 +687,7 @@ object PerGameSettingsStore {
         F_WINLATOR_LC_ALL,
         F_WINLATOR_TZ,
         F_WINLATOR_BOX64_PRESET,
+        F_WINLATOR_RENPY_SAVE_DIR,
     )
 
     /**
@@ -715,6 +721,9 @@ object PerGameSettingsStore {
         // save 是真实的逐游戏覆盖（仅「自定义」模式写入）：只有它一条的旧记录不能回落到全局，
         // 否则会丢掉玩家原有的「写回容器配置」。
         if (json.has(F_WINLATOR_SAVE)) return WINLATOR_MODE_CUSTOM
+        if (json.has(F_WINLATOR_RENPY_SAVE_DIR) && !json.isNull(F_WINLATOR_RENPY_SAVE_DIR)) {
+            return WINLATOR_MODE_CUSTOM
+        }
         return WINLATOR_MODE_GLOBAL
     }
 
@@ -728,8 +737,10 @@ object PerGameSettingsStore {
      */
     fun toWinlatorOverride(json: JSONObject?): WinlatorOverride? {
         if (json == null) return null
-        fun boolOrNull(key: String): Boolean? = if (json.has(key)) json.optBoolean(key) else null
-        fun strOrNull(key: String): String? = if (json.has(key)) json.optString(key) else null
+        fun boolOrNull(key: String): Boolean? =
+            if (json.has(key) && !json.isNull(key)) json.optBoolean(key) else null
+        fun strOrNull(key: String): String? =
+            if (json.has(key) && !json.isNull(key)) json.optString(key) else null
         val override = WinlatorOverride(
             // 旧数据的 "" 与 null 语义不同："" = 显式不下发该字段（1.61 的弹窗确认空值），
             // null = 未覆盖、继承全局。不能把空串归一成 null，否则升级后会改用全局容器。
@@ -741,6 +752,7 @@ object PerGameSettingsStore {
             lcAll = strOrNull(F_WINLATOR_LC_ALL),
             tz = strOrNull(F_WINLATOR_TZ),
             box64Preset = strOrNull(F_WINLATOR_BOX64_PRESET),
+            renpySaveDir = strOrNull(F_WINLATOR_RENPY_SAVE_DIR),
             save = boolOrNull(F_WINLATOR_SAVE),
         )
         return override.takeIf { it != WinlatorOverride() }

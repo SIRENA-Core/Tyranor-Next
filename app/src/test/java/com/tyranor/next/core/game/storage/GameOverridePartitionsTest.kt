@@ -239,6 +239,7 @@ class GameOverridePartitionsTest {
         assertEquals(PerGameSettingsStore.F_WINLATOR_LC_ALL, GameOverridePartitions.KEY_WINLATOR_LC_ALL)
         assertEquals(PerGameSettingsStore.F_WINLATOR_TZ, GameOverridePartitions.KEY_WINLATOR_TZ)
         assertEquals(PerGameSettingsStore.F_WINLATOR_BOX64_PRESET, GameOverridePartitions.KEY_WINLATOR_BOX64_PRESET)
+        assertEquals(PerGameSettingsStore.F_WINLATOR_RENPY_SAVE_DIR, GameOverridePartitions.KEY_WINLATOR_RENPY_SAVE_DIR)
         assertEquals(PerGameSettingsStore.F_WINLATOR_SAVE, GameOverridePartitions.KEY_WINLATOR_SAVE)
         assertTrue(
             "全部 Winlator 覆盖键必须显式属于 tyrano 分区",
@@ -275,6 +276,7 @@ class GameOverridePartitionsTest {
             put(PerGameSettingsStore.F_WINLATOR_LC_ALL, "ja_JP.UTF-8")
             put(PerGameSettingsStore.F_WINLATOR_TZ, "Asia/Tokyo")
             put(PerGameSettingsStore.F_WINLATOR_BOX64_PRESET, "PERFORMANCE")
+            put(PerGameSettingsStore.F_WINLATOR_RENPY_SAVE_DIR, "./saves")
             put(PerGameSettingsStore.F_WINLATOR_SAVE, true)
         }
 
@@ -295,6 +297,7 @@ class GameOverridePartitionsTest {
         assertEquals("ja_JP.UTF-8", override.lcAll)
         assertEquals("Asia/Tokyo", override.tz)
         assertEquals("PERFORMANCE", override.box64Preset)
+        assertEquals("./saves", override.renpySaveDir)
         assertEquals(true, override.save)
     }
 
