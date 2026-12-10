@@ -2,14 +2,9 @@ package com.tyranor.next.core.engine.external
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.util.Log
-import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
-import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.core.settings.EngineSettingsStore
 import org.json.JSONObject
-import java.io.File
 
 /**
  * Ren'Py 外置 APK 引擎模块家族（issue #52）。
@@ -44,17 +39,6 @@ abstract class RenPyRuntimeModule(
                     RenPyRuntimeEnvironment.configFileFor(folder, gameIdFor(folder)),
                     settings,
                 )
-            }
-            // 兼容桌面版 / Winlator 写入 <游戏目录>/game/saves 的存档：迁移到 <游戏目录>/saves 并覆写脚本（仅 Android 11+，非致命）
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                runCatching {
-                    RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(
-                        File(folder),
-                        AppLocaleController.wrap(context).getString(R.string.renpy_save_migration_readme),
-                    )
-                }.onFailure { t ->
-                    Log.w("RenPyRuntimeModule", "Failed to migrate game/saves for $folder", t)
-                }
             }
         }
         return null

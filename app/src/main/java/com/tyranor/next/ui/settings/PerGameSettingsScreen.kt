@@ -2675,6 +2675,7 @@ private fun PerGameSettingsView(
                             override = winlatorRenpySaveDir,
                             hint = stringResource(R.string.engine_settings_winlator_save_location_summary_per_game),
                             sanitize = EngineSettingsStore::sanitizeWinlatorRenpySaveDirInput,
+                            validate = EngineSettingsStore::isValidWinlatorRenpySaveDir,
                         ) { winlatorRenpySaveDir = it }
                         OverrideSwitch(
                             stringResource(R.string.engine_settings_winlator_save_title),

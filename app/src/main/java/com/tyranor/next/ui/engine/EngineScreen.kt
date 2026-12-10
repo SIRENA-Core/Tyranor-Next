@@ -43,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.runtime.Composable
@@ -369,7 +368,10 @@ fun EngineScreen(
                 contentType = "global_engine_options",
                 span = { GridItemSpan(maxLineSpan) },
             ) {
-                GlobalEngineOptionsCard(
+                AppNavItem(
+                    title = stringResource(R.string.engine_global_options_title),
+                    leadingIcon = R.drawable.ic_engine_chip,
+                    leadingIconTint = MaterialTheme.colorScheme.primary,
                     onClick = {
                         startActivityWithPageTransition(
                             context,
@@ -650,57 +652,6 @@ private fun EngineGlobalSettingsButton(
             startActivityWithPageTransition(context, EngineSettingsActivity.createIntent(context, kind))
         },
     )
-}
-
-/** 全局引擎选项入口卡片：点击进入二级设置页（与下方引擎卡片间以水平线分隔）。 */
-@Composable
-private fun GlobalEngineOptionsCard(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier
-            .pressSquish(scale = PressSquishDefaults.CardScale, refuse = true)
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .glassBorder(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = NavWhite,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        shape = AppComponentShape,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_engine_chip),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.size(22.dp),
-            )
-            Text(
-                stringResource(R.string.engine_global_options_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
 }
 
 /** 本机存储概览：内部存储 + 已添加游戏目录的总占用比例，附剩余空间与库数量。 */

@@ -44,6 +44,9 @@ import com.core.xsys35.Xs35Activity
 import com.core.xsys4.Xs4Activity
 import com.core.xsys4.Xs4AuditActivity
 import com.core.xsys4.Xs4Entry
+import com.tyranor.next.R
+import com.tyranor.next.core.diagnostics.AppDiagnosticOperation
+import com.tyranor.next.core.diagnostics.AppDiagnostics
 import com.tyranor.next.core.engine.graphics.GraphicsLaunchPolicy
 import com.tyranor.next.core.engine.graphics.putDisabledGraphicsRequest
 import com.tyranor.next.core.engine.graphics.putGraphicsExtras
@@ -54,6 +57,7 @@ import com.tyranor.next.core.engine.external.ExternalEngineLaunchRequest
 import com.tyranor.next.core.engine.external.ExternalEngineLauncher
 import com.tyranor.next.core.engine.external.WinlatorContract
 import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
+import com.tyranor.next.core.engine.external.RenPyRuntimeEnvironment
 import com.tyranor.next.core.engine.plugin.EnginePluginBootstrap
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.engine.runtime.RuntimeModuleDescriptor
@@ -282,6 +286,8 @@ object EngineLauncher {
         // Check before recording this launch's own grace signal.
         val allowXs4LegacyImport = game.engine == EngineType.XSYS4 && directoryKey != null &&
             !SaveSyncRuntime.isGameRunning(context, game)
+        val allowRenPyMigration = game.engine == EngineType.RENPY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            canMigrateRenPySaves(context, game)
         var ticket: SaveSyncRuntime.LaunchTicket? = null
         var grace: String? = null
         var dispatched = false
@@ -299,7 +305,9 @@ object EngineLauncher {
                 runtimeModulePackageName = runtimeModule?.takeIf { it.saves != null }?.packageName,
                 runtimeSaveFingerprint = runtimeModule?.saves?.fingerprint,
             )
-            return launchInternal(context, game, patchChoice, runtimeModule, directoryKey, allowXs4LegacyImport) {
+            return launchInternal(
+                context, game, patchChoice, runtimeModule, directoryKey, allowXs4LegacyImport, allowRenPyMigration,
+            ) {
                 dispatched = true
                 SaveSyncRuntime.optionalLaunchDispatched(context, game, grace, directoryKey)
             }
@@ -310,6 +318,15 @@ object EngineLauncher {
                 SaveSyncRuntime.finishOptionalLaunchGrace(context, game, grace, dispatched)
             }
         }
+    }
+
+    private fun canMigrateRenPySaves(context: Context, game: ScanGame): Boolean = try {
+        !SaveSyncRuntime.isGameRunning(context, game)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        AppDiagnostics.record(AppDiagnosticOperation.GAME_SAVE, "MIGRATE", error = failure, warning = true)
+        false
     }
 
     private fun completeLaunch(context: Context, game: ScanGame, onDispatched: () -> Unit): LaunchResult =
@@ -378,12 +395,16 @@ object EngineLauncher {
         runtimeModule: RuntimeModuleDescriptor? = null,
         expectedSaveDirectoryKey: String? = null,
         allowXs4LegacyImport: Boolean = false,
+        allowRenPyMigration: Boolean = false,
         onDispatched: () -> Unit = {},
     ): LaunchResult {
         if (game.engine == EngineType.ETHORNELL) {
             return EthornellOperationGate.exclusive {
                 try {
-                    launchTracked(context, game, patchChoice, runtimeModule, expectedSaveDirectoryKey, allowXs4LegacyImport, onDispatched)
+                    launchTracked(
+                        context, game, patchChoice, runtimeModule, expectedSaveDirectoryKey,
+                        allowXs4LegacyImport, allowRenPyMigration, onDispatched,
+                    )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: java.io.IOException) {
@@ -393,7 +414,10 @@ object EngineLauncher {
                 }
             }
         }
-        return launchTracked(context, game, patchChoice, runtimeModule, expectedSaveDirectoryKey, allowXs4LegacyImport, onDispatched)
+        return launchTracked(
+            context, game, patchChoice, runtimeModule, expectedSaveDirectoryKey,
+            allowXs4LegacyImport, allowRenPyMigration, onDispatched,
+        )
     }
 
     private suspend fun launchTracked(
@@ -403,11 +427,15 @@ object EngineLauncher {
         runtimeModule: RuntimeModuleDescriptor?,
         expectedSaveDirectoryKey: String?,
         allowXs4LegacyImport: Boolean,
+        allowRenPyMigration: Boolean,
         onDispatched: () -> Unit,
     ): LaunchResult {
         launchingUris.add(game.uri)
         try {
-            return launchInternalChecked(context, game, patchChoice, runtimeModule, expectedSaveDirectoryKey, allowXs4LegacyImport, onDispatched)
+            return launchInternalChecked(
+                context, game, patchChoice, runtimeModule, expectedSaveDirectoryKey,
+                allowXs4LegacyImport, allowRenPyMigration, onDispatched,
+            )
         } finally {
             launchingUris.remove(game.uri)
         }
@@ -420,6 +448,7 @@ object EngineLauncher {
         runtimeModule: RuntimeModuleDescriptor?,
         expectedSaveDirectoryKey: String?,
         allowXs4LegacyImport: Boolean,
+        allowRenPyMigration: Boolean,
         onDispatched: () -> Unit,
     ): LaunchResult {
         // 未知引擎（含第三方运行时模块卸载/禁用后的降级条目）不再落入 Tyrano 宿主兜底；请用户重新扫描。
@@ -511,6 +540,19 @@ object EngineLauncher {
             }
             val launchContext = currentCoroutineContext()
             launchContext.ensureActive()
+            if (allowRenPyMigration && path != null) {
+                try {
+                    RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(
+                        File(path),
+                        AppLocaleController.wrap(context).getString(R.string.renpy_save_migration_readme),
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    AppDiagnostics.record(AppDiagnosticOperation.GAME_SAVE, "MIGRATE", error = failure, warning = true)
+                }
+                launchContext.ensureActive()
+            }
             val result = ExternalEngineLauncher.launch(
                 context,
                 module,

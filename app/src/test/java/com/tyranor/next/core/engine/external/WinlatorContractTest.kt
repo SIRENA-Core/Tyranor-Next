@@ -94,6 +94,36 @@ class WinlatorContractTest {
         assertEquals("RENPY_PATH_TO_SAVES=./saves", overrides.getString(WinlatorContract.OVERRIDE_ENV_VARS))
     }
 
+    @Test
+    fun pathsWithWhitespaceKeepOtherLaunchOverrides() {
+        for (path in listOf("C:/My Saves", "C:/My\tSaves")) {
+            val extras = WinlatorContract.extras(
+                WinlatorContract.LaunchOptions(
+                    dxwrapper = "wined3d_gl",
+                    box64Preset = "PERFORMANCE",
+                    renpySaveDir = path,
+                ),
+            )
+
+            val overrides = JSONObject(extras[WinlatorContract.EXTRA_OVERRIDES] as String)
+            assertFalse(overrides.has(WinlatorContract.OVERRIDE_ENV_VARS))
+            assertEquals("renderer=gl", overrides.getString(WinlatorContract.OVERRIDE_DXWRAPPER_CONFIG))
+            assertEquals("PERFORMANCE", overrides.getString(WinlatorContract.OVERRIDE_BOX64_PRESET))
+        }
+    }
+
+    @Test
+    fun savingContainerSettingsOmitsRenpyEnvVars() {
+        val extras = WinlatorContract.extras(
+            WinlatorContract.LaunchOptions(box64Preset = "PERFORMANCE", renpySaveDir = "./saves", save = true),
+        )
+
+        val overrides = JSONObject(extras[WinlatorContract.EXTRA_OVERRIDES] as String)
+        assertFalse(overrides.has(WinlatorContract.OVERRIDE_ENV_VARS))
+        assertEquals("PERFORMANCE", overrides.getString(WinlatorContract.OVERRIDE_BOX64_PRESET))
+        assertEquals(true, extras[WinlatorContract.EXTRA_SAVE])
+    }
+
     /** 仅在开启保存时下发 save=true，关闭时不发送该参数。 */
     @Test
     fun saveIsSentOnlyWhenEnabled() {

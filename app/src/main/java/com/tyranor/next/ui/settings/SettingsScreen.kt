@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -1540,7 +1542,11 @@ private fun LazyListPlaceholder(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onGlobalScopedSaveDirState(nextState) }
+                        .triStateToggleable(
+                            state = toggleState,
+                            role = Role.Checkbox,
+                            onClick = { onGlobalScopedSaveDirState(nextState) },
+                        )
                         .padding(
                             horizontal = com.tyranor.next.ui.common.appRowHorizontalPadding(),
                             vertical = 14.dp,
@@ -2138,6 +2144,7 @@ internal fun WinlatorGlobalSettingsCard(
             summaryHint = stringResource(R.string.engine_settings_winlator_save_location_summary),
             value = winlator.renpySaveDir,
             sanitize = EngineSettingsStore::sanitizeWinlatorRenpySaveDirInput,
+            validate = EngineSettingsStore::isValidWinlatorRenpySaveDir,
             onValueChange = { onWinlator(winlator.copy(renpySaveDir = it)) },
         )
         SwitchPreference(

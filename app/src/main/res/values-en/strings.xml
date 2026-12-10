@@ -224,7 +224,7 @@
     <string name="engine_storage_counts">Games %1$d · Engines %2$d</string>
     <string name="engine_storage_ring_label">Game usage</string>
     <string name="engine_global_options_title">Global engine options</string>
-    <string name="engine_global_scoped_save_switch_summary">Isolated save directories store each game\'s saves in separate app-scoped folders, which may prevent some games from loading existing saves or data sync tools from syncing them.\nControls whether KRKR, ONS, Tyrano/RPGM, System35, and System4 use isolated save directories by default; when off, saves stay in game folders.</string>
+    <string name="engine_global_scoped_save_switch_summary">Isolated save directories store each game\'s saves in separate app-scoped folders, which may prevent some games from loading existing saves or data sync tools from syncing them.\nControls whether KRKR, ONS, Tyrano/RPGM, System35, and System4 use isolated save directories by default. When off, saves go to game folders by default. Per-game overrides still apply.</string>
     <string name="engine_emulator_ppsspp">PPSSPP</string>
     <string name="engine_emulator_ppsspp_gold">PPSSPP Gold</string>
     <string name="engine_emulator_eden">Eden</string>
@@ -520,10 +520,10 @@
     <string name="engine_settings_winlator_tz_title">Time zone (TZ)</string>
     <string name="engine_settings_winlator_box64_preset_title">Box64 preset</string>
     <string name="engine_settings_winlator_save_location_title">Save location</string>
-    <string name="engine_settings_winlator_save_location_summary">Auto-set RENPY_PATH_TO_SAVES (default ./saves); empty = use container config</string>
-    <string name="engine_settings_winlator_save_location_summary_per_game">Sets the RENPY_PATH_TO_SAVES environment variable; empty = do not send</string>
+    <string name="engine_settings_winlator_save_location_summary">Sets RENPY_PATH_TO_SAVES for temporary launches (default: ./saves). Use a path without spaces or leave it blank to use the container setting.</string>
+    <string name="engine_settings_winlator_save_location_summary_per_game">Sets RENPY_PATH_TO_SAVES for temporary launches. Use a path without spaces or leave it blank to omit the override.</string>
     <string name="engine_settings_winlator_save_title">Write to container config</string>
-    <string name="engine_settings_winlator_save_summary">Persist these parameters into the Winlator container config (save=true) instead of this session only</string>
+    <string name="engine_settings_winlator_save_summary">Save these parameters to the Winlator container (save=true). With this enabled, Ren’Py uses the container’s environment settings for its save location.</string>
     <string name="engine_settings_winlator_note">Applies only to games launched through external Winlator (CatSystem2 / manually added PC games). The parameters are sent when jumping; empty items follow the container config. Explicit WineD3D + OpenGL/GDI presets replace the entire WineD3D config; other sub-options use defaults. Enabling Write to container config also persists the preset.</string>
     <string name="engine_settings_scoped_save_dir">Isolated save directory</string>
     <string name="engine_settings_skip_startup_dialogs">Block game launch pop-ups</string>
@@ -1042,7 +1042,7 @@
     <string name="engine_settings_renpy86_virtual_keys">On-screen keys</string>
     <string name="engine_settings_renpy86_gamepad">JoiPlay virtual gamepad</string>
     <string name="engine_settings_renpy86_update_check">Check for runtime updates</string>
-    <string name="renpy_save_migration_readme">Existing saves have been copied to saves/ in the game root. Tyranor-Next created game/00-tyranor-next-renpy-saves-fix.rpy and game/99-tyranor-next-renpy-saves-fix.rpy to set the save path during script loading. The original game/saves/ directory was moved to game/saves.bak/. If that backup directory already exists, the new backup uses a numbered name such as saves.bak.1. game/saves is now an empty file to prevent the runtime from recreating that directory.</string>
+    <string name="renpy_save_migration_readme">Migration copies saves that are missing from saves/ in the game root. If names match, the root version stays in use and the source version remains in this backup. The 00 and 99 scripts set the save path during script loading. The original game/saves/ directory was moved to this backup. Check that game/saves is a zero-byte placeholder file.</string>
 
     <string name="engine_settings_ruffle_card">Ruffle module</string>
     <string name="engine_settings_ruffle_module_status">Module status</string>

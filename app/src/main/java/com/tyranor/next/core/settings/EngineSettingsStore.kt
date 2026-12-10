@@ -1244,11 +1244,14 @@ object EngineSettingsStore {
         return t.takeIf { it in WINLATOR_TIMEZONES } ?: ""
     }
 
-    /** 实时输入清洗（保留用户输入中的空格，仅过滤控制/零宽格式字符并限长）。 */
+    /** 保留空白供路径校验，其余控制字符和零宽格式字符会在输入时过滤。 */
     fun sanitizeWinlatorRenpySaveDirInput(v: String): String =
-        v.filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }.take(256)
+        v.filterNot { (it.isISOControl() && !it.isWhitespace()) || it.category == CharCategory.FORMAT }.take(256)
 
-    /** 存档位置（RENPY_SAVE_DIR）：先过滤控制/零宽格式字符，再裁剪首尾空白。 */
+    fun isValidWinlatorRenpySaveDir(value: String): Boolean =
+        WinlatorContract.isValidRenpySaveDir(value)
+
+    /** 存档位置（RENPY_PATH_TO_SAVES）：沿用输入清洗规则并裁剪首尾空白。 */
     fun normalizeWinlatorRenpySaveDir(v: String?): String =
         sanitizeWinlatorRenpySaveDirInput(v.orEmpty()).trim()
 

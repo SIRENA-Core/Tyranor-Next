@@ -64,6 +64,10 @@ object WinlatorContract {
     const val DXWRAPPER_WINED3D_GL = "wined3d_gl"
     const val DXWRAPPER_WINED3D_GDI = "wined3d_gdi"
 
+    /** 已裁剪的路径须能作为 Winlator envVars 中的单一值。空串表示按容器配置。 */
+    fun isValidRenpySaveDir(value: String): Boolean =
+        value.none { it.isWhitespace() || it.isISOControl() || it.category == CharCategory.FORMAT }
+
     /**
      * 引擎设置解析出的下发参数；空值（0/空串/false）一律不下发。
      */
@@ -107,8 +111,11 @@ object WinlatorContract {
         options.box64Preset.trim().takeIf { it.isNotEmpty() }?.let {
             overrides.put(OVERRIDE_BOX64_PRESET, it)
         }
-        options.renpySaveDir.trim().takeIf { it.isNotEmpty() }?.let {
-            overrides.put(OVERRIDE_ENV_VARS, "RENPY_PATH_TO_SAVES=$it")
+        if (!options.save) {
+            // 接收端持久化时会整项替换 envVars，临时启动时按变量名合并。
+            options.renpySaveDir.trim().takeIf { it.isNotEmpty() && isValidRenpySaveDir(it) }?.let {
+                overrides.put(OVERRIDE_ENV_VARS, "RENPY_PATH_TO_SAVES=$it")
+            }
         }
         if (overrides.length() > 0) put(EXTRA_OVERRIDES, overrides.toString())
         if (options.save) put(EXTRA_SAVE, true)

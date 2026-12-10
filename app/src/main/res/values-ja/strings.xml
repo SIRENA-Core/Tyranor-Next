@@ -224,7 +224,7 @@
     <string name="engine_storage_counts">ゲーム %1$d · エンジン %2$d</string>
     <string name="engine_storage_ring_label">ゲーム使用量</string>
     <string name="engine_global_options_title">グローバルエンジン設定</string>
-    <string name="engine_global_scoped_save_switch_summary">個別セーブフォルダを有効にするとセーブデータがエンジン別の独立した場所に保存されるため、既存のセーブを読み込めなかったり同期アプリで同期できない場合があります。\nKRKR、ONS、Tyrano/RPGM、System35、System4 で個別セーブフォルダを既定で使用するかを制御します（オフ時はゲームフォルダに保存）。</string>
+    <string name="engine_global_scoped_save_switch_summary">個別セーブフォルダを有効にするとセーブデータがエンジン別の独立した場所に保存されるため、既存のセーブを読み込めなかったり同期アプリで同期できない場合があります。\nKRKR、ONS、Tyrano/RPGM、System35、System4 で個別セーブフォルダを既定で使用するかを設定します。オフにすると既定の保存先はゲームフォルダになります。ゲームごとの個別設定は引き続き優先されます。</string>
     <string name="engine_emulator_ppsspp">PPSSPP</string>
     <string name="engine_emulator_ppsspp_gold">PPSSPP ゴールド版</string>
     <string name="engine_emulator_eden">Eden</string>
@@ -520,10 +520,10 @@
     <string name="engine_settings_winlator_tz_title">タイムゾーン（TZ）</string>
     <string name="engine_settings_winlator_box64_preset_title">Box64 プリセット</string>
     <string name="engine_settings_winlator_save_location_title">セーブ保存先</string>
-    <string name="engine_settings_winlator_save_location_summary">環境変数 RENPY_PATH_TO_SAVES を自動設定（既定 ./saves）。空欄 = コンテナ設定を使用</string>
-    <string name="engine_settings_winlator_save_location_summary_per_game">環境変数 RENPY_PATH_TO_SAVES を設定します。空欄 = 送信しない</string>
+    <string name="engine_settings_winlator_save_location_summary">一時起動時に RENPY_PATH_TO_SAVES を設定します（既定値は ./saves）。空白を含まないパスを指定してください。空欄の場合はコンテナ設定を使用します。</string>
+    <string name="engine_settings_winlator_save_location_summary_per_game">一時起動時に RENPY_PATH_TO_SAVES を設定します。空白を含まないパスを指定してください。空欄の場合は上書き設定を送信しません。</string>
     <string name="engine_settings_winlator_save_title">コンテナ設定に書き込む</string>
-    <string name="engine_settings_winlator_save_summary">今回のパラメータを Winlator のコンテナ設定に書き込み（save=true）、恒久的に適用します</string>
+    <string name="engine_settings_winlator_save_summary">今回のパラメータを Winlator のコンテナ設定に保存します（save=true）。有効にすると、Ren’Py のセーブ保存先はコンテナの環境変数設定に従います。</string>
     <string name="engine_settings_winlator_note">外部 Winlator で起動するゲーム（CatSystem2 / 手動追加の PC）にのみ適用されます。パラメータはジャンプ時に送信され、空欄の項目はコンテナ設定に従います。 WineD3D + OpenGL/GDI を明示的に選ぶと WineD3D 設定全体が置き換わり、他の詳細項目は既定値になります。「コンテナ設定に書き込む」が有効なら、このプリセットも保存されます。</string>
     <string name="engine_settings_scoped_save_dir">個別セーブフォルダ</string>
     <string name="engine_settings_skip_startup_dialogs">ゲーム起動時のポップアップを非表示</string>
@@ -1042,7 +1042,7 @@
     <string name="engine_settings_renpy86_virtual_keys">画面上の仮想キー</string>
     <string name="engine_settings_renpy86_gamepad">JoiPlay 仮想ゲームパッド</string>
     <string name="engine_settings_renpy86_update_check">ランタイムの更新を確認</string>
-    <string name="renpy_save_migration_readme">既存のセーブデータはゲームルートの saves/ にコピーされました。Tyranor-Next はスクリプト読み込み時に保存先を設定するため、game/00-tyranor-next-renpy-saves-fix.rpy と game/99-tyranor-next-renpy-saves-fix.rpy を作成しました。元の game/saves/ フォルダは game/saves.bak/ に移動しました。バックアップが既にある場合、新しいバックアップには saves.bak.1 などの番号が付きます。game/saves はランタイムによるフォルダ再作成を防ぐ空ファイルになっています。</string>
+    <string name="renpy_save_migration_readme">移行では、ゲームルートの saves/ にないセーブデータをコピーします。同名のファイルはルート側のデータを使用し、元のデータはこのバックアップに残ります。00 と 99 のスクリプトが読み込み時に保存先を設定します。元の game/saves/ フォルダはこのバックアップに移動しました。game/saves が 0 バイトのファイルになっていることを確認してください。</string>
 
     <string name="engine_settings_ruffle_card">Ruffle 外部モジュール</string>
     <string name="engine_settings_ruffle_module_status">モジュールの状態</string>

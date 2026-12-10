@@ -4,8 +4,10 @@ import android.os.Environment
 import com.tyranor.next.core.settings.EngineSettingsStore
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /**
  * Ren'Py 外置模块的运行时环境管理：
@@ -103,11 +105,11 @@ object RenPyRuntimeEnvironment {
             if (rootSavesDir.isDirectory &&
                 (migrated ||
                     File(gameDir, EARLY_SAVE_DIR_FIX_SCRIPT_NAME).isFile ||
-                    (scriptFile.isFile && !isSymbolicLinkSafely(scriptFile))) &&
-                writeSaveDirFixScripts(gameDir, gameCanonical)
+                    (scriptFile.isFile && !isSymbolicLinkSafely(scriptFile)))
             ) {
+                writeSaveDirFixScripts(gameDir, gameCanonical)
                 if (!gameSavesDir.exists()) {
-                    runCatching { gameSavesDir.createNewFile() }
+                    createSavePlaceholder(gameSavesDir)
                 }
             }
             return 0
@@ -118,12 +120,22 @@ object RenPyRuntimeEnvironment {
 
         if (sourcePath == targetPath) return 0
 
+        if (migrated) {
+            if (rootSavesDir.isDirectory) {
+                writeSaveDirFixScripts(gameDir, gameCanonical)
+                backupGameSaves(gameSavesDir, gameDir, readmeContent, gameCanonical)
+            }
+            return 0
+        }
+
         val hasSaveSlot = gameSavesDir.walkTopDown()
             .onEnter { !isSymbolicLinkSafely(it) }
             .any { it.name.endsWith(".save") && !isSymbolicLinkSafely(it) && it.isFile }
         if (!hasSaveSlot) return 0
 
-        if (!rootSavesDir.isDirectory && !rootSavesDir.mkdir()) return 0
+        if (!rootSavesDir.isDirectory && !rootSavesDir.mkdir()) {
+            throw IOException("RENPY_SAVE_DIRECTORY_CREATE_FAILED")
+        }
 
         var copied = 0
         var anyCopyFailed = false
@@ -160,8 +172,8 @@ object RenPyRuntimeEnvironment {
                     anyCopyFailed = true
                     return@forEach
                 }
-                val shouldCopy = !destFile.exists() || file.lastModified() > destFile.lastModified()
-                if (shouldCopy) {
+                // 同名源版本随整个源目录留在备份中。
+                if (!destFile.exists()) {
                     if (copyAtomically(file, destFile, targetPath)) {
                         copied++
                     } else {
@@ -170,40 +182,23 @@ object RenPyRuntimeEnvironment {
                 }
             }
 
-        if (!anyCopyFailed && rootSavesDir.isDirectory) {
-            completeMigration(
-                gameDir,
-                gameCanonical,
-                stateFile,
-                gameSavesDir,
-                readmeContent,
-                copied,
-            )
-        }
-        return copied
-    }
-
-    private fun writeSaveDirFixScripts(gameDir: File, gameCanonical: Path): Boolean =
-        writeTextIdempotently(File(gameDir, EARLY_SAVE_DIR_FIX_SCRIPT_NAME), SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical) &&
-            writeTextIdempotently(File(gameDir, SAVE_DIR_FIX_SCRIPT_NAME), SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
-
-    private fun completeMigration(
-        gameDir: File,
-        gameCanonical: Path,
-        stateFile: File,
-        gameSavesDir: File,
-        readmeContent: String,
-        copied: Int,
-    ) {
-        if (!writeSaveDirFixScripts(gameDir, gameCanonical)) return
+        if (anyCopyFailed) throw IOException("RENPY_SAVE_COPY_FAILED")
+        // 先记录合并已完成。从这里中断后只能重试脚本和备份，不再导入旧档。
         val stateJson = JSONObject()
             .put("version", 1)
             .put("migrated", true)
             .put("copied", copied)
             .put("migratedAt", System.currentTimeMillis())
             .toString()
-        if (!writeTextIdempotently(stateFile, stateJson, gameCanonical)) return
+        writeTextIdempotently(stateFile, stateJson, gameCanonical)
+        writeSaveDirFixScripts(gameDir, gameCanonical)
         backupGameSaves(gameSavesDir, gameDir, readmeContent, gameCanonical)
+        return copied
+    }
+
+    private fun writeSaveDirFixScripts(gameDir: File, gameCanonical: Path) {
+        writeTextIdempotently(File(gameDir, EARLY_SAVE_DIR_FIX_SCRIPT_NAME), SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
+        writeTextIdempotently(File(gameDir, SAVE_DIR_FIX_SCRIPT_NAME), SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
     }
 
     private fun backupGameSaves(
@@ -212,10 +207,14 @@ object RenPyRuntimeEnvironment {
         readmeContent: String,
         gameCanonical: Path,
     ) {
-        val backup = nextBackupDirectory(gameDir) ?: return
-        if (runCatching { Files.move(source.toPath(), backup.toPath()) }.isFailure) return
-        runCatching { source.createNewFile() }
+        val backup = nextBackupDirectory(gameDir) ?: throw IOException("RENPY_SAVE_BACKUP_NAME_UNAVAILABLE")
+        Files.move(source.toPath(), backup.toPath())
         writeTextIdempotently(File(backup, MIGRATION_README_NAME), readmeContent, gameCanonical)
+        createSavePlaceholder(source)
+    }
+
+    private fun createSavePlaceholder(file: File) {
+        if (!file.createNewFile()) throw IOException("RENPY_SAVE_PLACEHOLDER_CREATE_FAILED")
     }
 
     private fun nextBackupDirectory(gameDir: File): File? {
@@ -238,30 +237,26 @@ object RenPyRuntimeEnvironment {
             .getOrDefault(false)
     }
 
-    private fun writeTextIdempotently(targetFile: File, content: String, allowedRoot: Path): Boolean {
-        if (isSymbolicLinkSafely(targetFile) || targetFile.isDirectory) return false
-        val parent = targetFile.parentFile ?: return false
-        val parentCanonical = runCatching { parent.canonicalFile.toPath() }.getOrNull() ?: return false
-        if (!parentCanonical.startsWith(allowedRoot)) return false
+    private fun writeTextIdempotently(targetFile: File, content: String, allowedRoot: Path) {
+        val parent = targetFile.parentFile ?: throw IOException("RENPY_SAVE_METADATA_INVALID_PATH")
+        if (isSymbolicLinkSafely(targetFile) || targetFile.isDirectory ||
+            !parent.canonicalFile.toPath().startsWith(allowedRoot)
+        ) {
+            throw IOException("RENPY_SAVE_METADATA_INVALID_PATH")
+        }
         val expectedBytes = content.toByteArray(Charsets.UTF_8).size.toLong()
         if (targetFile.isFile &&
             targetFile.length() == expectedBytes &&
             runCatching { targetFile.readText() == content }.getOrDefault(false)
         ) {
-            return true
+            return
         }
-        val tempFile = File(parent, ".${targetFile.name}.tmp")
-        if (isSymbolicLinkSafely(tempFile)) return false
-        return runCatching {
+        val tempFile = File.createTempFile(".renpy-", ".tmp", parent)
+        try {
             tempFile.writeText(content)
-            if (tempFile.renameTo(targetFile)) return@runCatching true
-            if (targetFile.exists() && !isSymbolicLinkSafely(targetFile) && !targetFile.isDirectory) {
-                targetFile.delete()
-                if (tempFile.renameTo(targetFile)) return@runCatching true
-            }
-            false
-        }.getOrDefault(false).also {
-            if (tempFile.exists()) runCatching { tempFile.delete() }
+            Files.move(tempFile.toPath(), targetFile.toPath(), REPLACE_EXISTING)
+        } finally {
+            tempFile.delete()
         }
     }
 
@@ -281,17 +276,12 @@ object RenPyRuntimeEnvironment {
         if (!parent.exists() && !parent.mkdirs()) return@runCatching false
         val parentCanonical = parent.canonicalFile.toPath()
         if (!parentCanonical.startsWith(targetRoot)) return@runCatching false
-        val tempFile = File(parent, ".${destFile.name}.tmp")
-        if (isSymbolicLinkSafely(tempFile)) return@runCatching false
+        val tempFile = File.createTempFile(".renpy-", ".tmp", parent)
         try {
             source.copyTo(tempFile, overwrite = true)
             tempFile.setLastModified(source.lastModified())
-            if (tempFile.renameTo(destFile)) return@runCatching true
-            if (destFile.exists() && !isSymbolicLinkSafely(destFile) && !destFile.isDirectory) {
-                destFile.delete()
-                if (tempFile.renameTo(destFile)) return@runCatching true
-            }
-            false
+            Files.move(tempFile.toPath(), destFile.toPath())
+            true
         } finally {
             if (tempFile.exists()) runCatching { tempFile.delete() }
         }

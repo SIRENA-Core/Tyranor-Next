@@ -4,8 +4,11 @@ import com.tyranor.next.core.settings.EngineSettingsStore
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.io.IOException
 
 class RenPyRuntimeEnvironmentTest {
 
@@ -157,7 +160,9 @@ class RenPyRuntimeEnvironmentTest {
             java.io.File(gameSaves, "dangling.save").writeText("should-not-escape")
 
             // 合法子目录文件正常拷贝，但因存在冲突失败的文件，不写诱导删除的 README.txt
-            assertEquals(1, RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme))
+            assertThrows(IOException::class.java) {
+                RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme)
+            }
             assertEquals("slot-info", java.io.File(rootSaves, "slot1/custom-slot.save").readText())
             assertFalse(outsideFile.exists())
             assertTrue(gameSaves.isDirectory)
@@ -228,10 +233,66 @@ class RenPyRuntimeEnvironmentTest {
             java.io.File(rootSaves, "blocked.save").mkdirs()
             val script = java.io.File(gameDir, RenPyRuntimeEnvironment.SAVE_DIR_FIX_SCRIPT_NAME)
 
-            assertEquals(0, RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme))
+            assertThrows(IOException::class.java) {
+                RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme)
+            }
 
             assertFalse(script.exists())
             assertFalse(java.io.File(gameDir, RenPyRuntimeEnvironment.MIGRATION_STATE_FILE_NAME).exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun migrationKeepsBothConflictingVersionsAndUnrelatedTemporaryFiles() {
+        val root = kotlin.io.path.createTempDirectory("renpy-save-conflicts").toFile()
+        try {
+            val game = File(root, "game").apply { mkdir() }
+            val source = File(game, "saves").apply { mkdir() }
+            val target = File(root, "saves").apply { mkdir() }
+            File(source, "slot.save").apply {
+                writeText("source")
+                setLastModified(10_000L)
+            }
+            val active = File(target, "slot.save").apply {
+                writeText("active")
+                setLastModified(2_000L)
+            }
+            File(source, "extra.save").writeText("extra")
+            val copyTemp = File(target, ".extra.save.tmp").apply { writeText("keep copy temp") }
+            val scriptTemp = File(game, ".${RenPyRuntimeEnvironment.SAVE_DIR_FIX_SCRIPT_NAME}.tmp")
+                .apply { writeText("keep script temp") }
+
+            assertEquals(1, RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme))
+
+            assertEquals("active", active.readText())
+            assertEquals("source", File(game, "saves.bak/slot.save").readText())
+            assertEquals("extra", File(target, "extra.save").readText())
+            assertEquals("keep copy temp", copyTemp.readText())
+            assertEquals("keep script temp", scriptTemp.readText())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun migrationResumesBackupWithoutRestoringDeletedSlots() {
+        val root = kotlin.io.path.createTempDirectory("renpy-save-resume").toFile()
+        try {
+            val game = File(root, "game").apply { mkdir() }
+            val source = File(game, "saves").apply { mkdir() }
+            val target = File(root, "saves").apply { mkdir() }
+            File(game, RenPyRuntimeEnvironment.MIGRATION_STATE_FILE_NAME)
+                .writeText("""{"version":1,"migrated":true}""")
+            File(source, "deleted.save").writeText("old slot")
+
+            assertEquals(0, RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme))
+
+            assertFalse(File(target, "deleted.save").exists())
+            assertEquals("old slot", File(game, "saves.bak/deleted.save").readText())
+            assertTrue(source.isFile)
+            assertEquals(0L, source.length())
         } finally {
             root.deleteRecursively()
         }

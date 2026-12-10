@@ -224,7 +224,7 @@
     <string name="engine_storage_counts">游戏 %1$d · 引擎 %2$d</string>
     <string name="engine_storage_ring_label">游戏占用</string>
     <string name="engine_global_options_title">全局引擎选项</string>
-    <string name="engine_global_scoped_save_switch_summary">独立存档目录会将游戏存档保存至各个独立位置，这可能导致部分游戏无法加载现有存档，数据同步软件无法同步存档。\n控制 KRKR、ONS、Tyrano/RPGM、System35 与 System4 是否默认使用独立存档目录；关闭后统一写回游戏目录。</string>
+    <string name="engine_global_scoped_save_switch_summary">独立存档目录会将游戏存档保存至各个独立位置，这可能导致部分游戏无法加载现有存档，数据同步软件无法同步存档。\n控制 KRKR、ONS、Tyrano/RPGM、System35 与 System4 是否默认使用独立存档目录。关闭后默认写入游戏目录，单游戏覆盖继续生效。</string>
     <string name="engine_emulator_ppsspp">PPSSPP</string>
     <string name="engine_emulator_ppsspp_gold">PPSSPP 黄金版</string>
     <string name="engine_emulator_eden">Eden</string>
@@ -520,10 +520,10 @@
     <string name="engine_settings_winlator_tz_title">时区（TZ）</string>
     <string name="engine_settings_winlator_box64_preset_title">Box64 预设</string>
     <string name="engine_settings_winlator_save_location_title">存档位置</string>
-    <string name="engine_settings_winlator_save_location_summary">自动设置环境变量 RENPY_PATH_TO_SAVES（默认 ./saves）；留空 = 按容器配置</string>
-    <string name="engine_settings_winlator_save_location_summary_per_game">将设为环境变量 RENPY_PATH_TO_SAVES；留空 = 显式不下发</string>
+    <string name="engine_settings_winlator_save_location_summary">临时启动时设置 RENPY_PATH_TO_SAVES（默认 ./saves）。路径不能含空格，留空按容器配置。</string>
+    <string name="engine_settings_winlator_save_location_summary_per_game">临时启动时设置 RENPY_PATH_TO_SAVES。路径不能含空格，留空表示显式不下发。</string>
     <string name="engine_settings_winlator_save_title">写入容器配置</string>
-    <string name="engine_settings_winlator_save_summary">把本次参数写入 Winlator 容器配置（save=true），使其长期生效</string>
+    <string name="engine_settings_winlator_save_summary">把本次参数写入 Winlator 容器配置（save=true）。启用后，Ren’Py 存档位置沿用容器的环境变量配置。</string>
     <string name="engine_settings_winlator_note">仅对经外置 Winlator 启动的游戏生效（CatSystem2 / 手动添加的 PC）；参数在跳转时下发，留空项跟随容器配置。 显式选择 WineD3D + OpenGL/GDI 会替换整项 WineD3D 配置，其它子参数使用默认值；开启「写入容器配置」时也会保存该预设。</string>
     <string name="engine_settings_scoped_save_dir">独立存档目录</string>
     <string name="engine_settings_skip_startup_dialogs">屏蔽游戏启动弹窗</string>
@@ -1042,7 +1042,7 @@
     <string name="engine_settings_renpy86_virtual_keys">屏幕虚拟按键</string>
     <string name="engine_settings_renpy86_gamepad">JoiPlay 虚拟手柄</string>
     <string name="engine_settings_renpy86_update_check">检查运行时更新</string>
-    <string name="renpy_save_migration_readme">已有存档已复制到游戏根目录的 saves/。Tyranor-Next 已在 game/ 下创建 00-tyranor-next-renpy-saves-fix.rpy 和 99-tyranor-next-renpy-saves-fix.rpy，在脚本加载阶段设置存档位置。原 game/saves/ 目录已移至 game/saves.bak/；若该备份目录已存在，新备份会使用 saves.bak.1 等编号名称。game/saves 现在是空文件，用于避免运行时重新创建该目录。</string>
+    <string name="renpy_save_migration_readme">迁移会把根目录 saves/ 中缺少的存档复制过去。同名文件保留根目录的版本，源版本留在本备份中。00 和 99 两份脚本会在加载时设置存档位置。原 game/saves/ 已移至此备份目录。请确认 game/saves 是零字节占位文件。</string>
 
     <string name="engine_settings_ruffle_card">Ruffle 外置模块</string>
     <string name="engine_settings_ruffle_module_status">模块状态</string>
