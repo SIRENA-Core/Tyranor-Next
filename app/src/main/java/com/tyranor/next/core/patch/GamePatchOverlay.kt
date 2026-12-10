@@ -21,12 +21,16 @@ import com.tyranor.next.core.patch.GamePatchPaths.TEMP_PREFIX
 import com.tyranor.next.core.patch.GamePatchPaths.TEMP_SUFFIX
 import kotlinx.coroutines.CancellationException
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
+import java.nio.file.StandardOpenOption.APPEND
+import java.nio.file.StandardOpenOption.CREATE
+import java.nio.file.StandardOpenOption.TRUNCATE_EXISTING
+import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.BasicFileAttributes
@@ -91,8 +95,8 @@ internal class GamePatchOverlay(gameRoot: File) {
         val record = read()
         if (record == null || record.state == GamePatchState.INSTALLED) {
             // 上一次安装 / 卸载成功后删日志可能失败（共享存储、只读瞬时状态）：残留的日志文件会让用户
-            // 以为补丁没装完，而且下一轮 readJournal 会捡到无关条目。这里顺手清掉
-            runCatching { journalFile.delete() }
+            // 以为补丁没装完，而且下一轮 readJournal 会捡到无关条目。仅可在允许收尾时顺手清掉。
+            if (recover) runCatching { deleteJournal() }
             return Overview(record, recovered = false, recoveryError = null)
         }
         if (!recover) return Overview(record, recovered = false, recoveryError = null)
@@ -135,7 +139,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             if (!seen.add(path.lowercase(Locale.ROOT))) throw GamePatchException(ARCHIVE_INVALID, path)
             val original = inspect(path)
             if (original) {
-                if (backupOf(safeFileAt(path)).exists()) throw GamePatchException(BACKUP_EXISTS, path)
+                if (safeBackupOf(safeFileAt(path), path).exists()) throw GamePatchException(BACKUP_EXISTS, path)
             } else {
                 resolver.collectMissingDirs(path, createdDirs)
             }
@@ -179,7 +183,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         plan.files.forEach { planned ->
             val original = inspect(planned.file.path)
             if (original != planned.file.original) throw GamePatchException(TARGET_CHANGED, planned.file.path)
-            if (original && backupOf(safeFileAt(planned.file.path)).exists()) {
+            if (original && safeBackupOf(safeFileAt(planned.file.path), planned.file.path).exists()) {
                 throw GamePatchException(BACKUP_EXISTS, planned.file.path)
             }
         }
@@ -207,7 +211,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             }
             // 收尾的记录写不进去同样回滚：记不下来的补丁等于没装
             write(installed)
-            runCatching { journalFile.delete() }
+            runCatching { deleteJournal() }
         } catch (failure: Throwable) {
             // 回滚自身失败时记录仍留在 INSTALLING，下次进入管理页会继续收尾
             runCatching { rollbackInstall(record) }
@@ -230,7 +234,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             throw GamePatchException(RECOVERY_FAILED, related = record.state.name)
         }
         // 预检：任何一个原文件的备份缺失、或落点被同名目录占住，都不动游戏目录，补丁保持原样可继续使用
-        record.files.firstOrNull { it.original && !backupOf(safeFileAt(it.path)).isFile }?.let {
+        record.files.firstOrNull { it.original && !safeBackupOf(safeFileAt(it.path), it.path).isFile }?.let {
             throw GamePatchException(BACKUP_MISSING, it.path)
         }
         record.files.map { safeFileAt(it.path) }.firstOrNull { it.isDirectory }?.let {
@@ -250,7 +254,7 @@ internal class GamePatchOverlay(gameRoot: File) {
     /** 移除安装记录但不碰游戏文件：原文件的备份已丢失、无法还原时的最后出路。 */
     fun forget() {
         write(null)
-        runCatching { journalFile.delete() }
+        runCatching { deleteJournal() }
     }
 
     private fun apply(planned: PlannedFile) {
@@ -261,7 +265,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         if (file.original) {
             // 预演到逐项写入之间隔了确认弹窗与前面若干文件，备份位置可能已经被占住；
             // rename 在 Linux 上是静默覆盖，这里必须逐项复检，不能只依赖预演与循环前那一次
-            val backup = backupOf(target)
+            val backup = safeBackupOf(target, file.path)
             if (backup.exists()) throw GamePatchException(BACKUP_EXISTS, file.path)
             journalAppend(BACKUP_STEP, file.path)
             move(target, backup)
@@ -326,7 +330,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             }
         removeCreatedDirs(record.createdDirs)
         write(null)
-        runCatching { journalFile.delete() }
+        runCatching { deleteJournal() }
     }
 
     /**
@@ -347,7 +351,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             if (step == WRITE_STEP) deleteFile(target)
             return
         }
-        val backup = backupOf(target)
+        val backup = safeBackupOf(target, file.path)
         if (!backup.exists()) {
             if (step == WRITE_STEP) throw GamePatchException(BACKUP_MISSING, file.path)
             return
@@ -388,7 +392,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         // 先删记录再删日志：顺序反了会留下「记录还在、日志已丢」的状态，恢复时无从续做。
         // 日志是最后一步的残留物，删不掉也只是一份没有记录作依据的无害文件
         write(null)
-        runCatching { journalFile.delete() }
+        runCatching { deleteJournal() }
     }
 
     private fun restore(file: GamePatchFile) {
@@ -397,7 +401,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             deleteFile(target)
             return
         }
-        val backup = backupOf(target)
+        val backup = safeBackupOf(target, file.path)
         if (!backup.isFile) throw GamePatchException(BACKUP_MISSING, file.path)
         // 先记日志再改名：此后「日志里有、备份已不在」就说明这个文件已经还原
         journalAppend(RESTORE_STEP, file.path)
@@ -408,7 +412,7 @@ internal class GamePatchOverlay(gameRoot: File) {
     /** 上次记入日志后中断的原文件：备份还在就补上最后的改名，备份已不在就是已经还原。 */
     private fun finishStarted(file: GamePatchFile) {
         val target = safeFileAt(file.path)
-        val backup = backupOf(target)
+        val backup = safeBackupOf(target, file.path)
         if (backup.exists()) {
             deleteFile(target)
             move(backup, target)
@@ -481,15 +485,33 @@ internal class GamePatchOverlay(gameRoot: File) {
         }
     }
 
-    private fun read(): GamePatchRecord? = GamePatchLedgerCodec.read(ledgerFile)
+    private fun read(): GamePatchRecord? {
+        rejectSymlink(ledgerFile)
+        return GamePatchLedgerCodec.read(ledgerFile)
+    }
 
-    private fun write(record: GamePatchRecord?) = GamePatchLedgerCodec.write(ledgerFile, record)
+    private fun write(record: GamePatchRecord?) {
+        rejectSymlink(ledgerFile)
+        GamePatchLedgerCodec.write(ledgerFile, record)
+    }
+
+    private fun rejectSymlink(file: File) {
+        if (attributesOrNull(file)?.isSymbolicLink == true) {
+            throw GamePatchException(UNSAFE_PATH, file.name)
+        }
+    }
 
     /**
      * 进度日志：每个路径只留它走到的最远一步（[BACKUP_STEP] < [WRITE_STEP] < [RESTORE_STEP]），
      * 顺序按第一次出现的位置保留，回滚时倒着走。
      */
+    private fun deleteJournal() {
+        rejectSymlink(journalFile)
+        Files.deleteIfExists(journalFile.toPath())
+    }
+
     private fun readJournal(): Map<String, Char> {
+        rejectSymlink(journalFile)
         if (!journalFile.isFile) return emptyMap()
         // 日志写在共享存储上：被写坏的日志会在进入管理页时把内存吃掉，超过上限就按收不了尾处理
         if (journalFile.length() > MAX_JOURNAL_BYTES) {
@@ -514,12 +536,13 @@ internal class GamePatchOverlay(gameRoot: File) {
     }
 
     private fun journalAppend(step: Char, path: String) {
+        rejectSymlink(journalFile)
         try {
             // 自己 sync 而不是靠 close：日志丢了就等于回滚失去依据，而这个窗口正是崩溃高发处
-            FileOutputStream(journalFile, true).use { output ->
-                output.write("$step $path\n".toByteArray(Charsets.UTF_8))
-                output.flush()
-                output.fd.sync()
+            Files.newByteChannel(journalFile.toPath(), CREATE, APPEND, WRITE, NOFOLLOW_LINKS).use { channel ->
+                val bytes = java.nio.ByteBuffer.wrap("$step $path\n".toByteArray(Charsets.UTF_8))
+                while (bytes.hasRemaining()) channel.write(bytes)
+                (channel as? FileChannel)?.force(true) ?: throw IOException("Journal channel cannot be synced")
             }
         } catch (failure: IOException) {
             // 记不下进度就不能继续动游戏目录：回滚将失去依据
@@ -528,10 +551,10 @@ internal class GamePatchOverlay(gameRoot: File) {
     }
 
     private fun journalReset() {
+        rejectSymlink(journalFile)
         try {
-            FileOutputStream(journalFile, false).use { output ->
-                output.flush()
-                output.fd.sync()
+            Files.newByteChannel(journalFile.toPath(), CREATE, TRUNCATE_EXISTING, WRITE, NOFOLLOW_LINKS).use { channel ->
+                (channel as? FileChannel)?.force(true) ?: throw IOException("Journal channel cannot be synced")
             }
         } catch (failure: IOException) {
             throw GamePatchException(IO, cause = failure)
@@ -590,6 +613,12 @@ internal class GamePatchOverlay(gameRoot: File) {
     }
 
     private fun backupOf(target: File) = File(target.path + BACKUP_SUFFIX)
+
+    private fun safeBackupOf(target: File, path: String): File = backupOf(target).also { backup ->
+        if (attributesOrNull(backup)?.isSymbolicLink == true) {
+            throw GamePatchException(UNSAFE_PATH, "$path$BACKUP_SUFFIX")
+        }
+    }
 
     private fun withinRoot(file: File): Boolean =
         file.path == root.path || file.path.startsWith(root.path + File.separator)

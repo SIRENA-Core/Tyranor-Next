@@ -513,6 +513,14 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun openingWithoutRecoveryDoesNotMutateTheJournal() {
+        val journal = File(game, GamePatchPaths.JOURNAL_FILE).apply { writeText("W CHS.TBL\n") }
+
+        assertNull(overlay.open(recover = false).record)
+        assertEquals("W CHS.TBL\n", journal.readText())
+    }
+
+    @Test
     fun progressCountsEveryFile() {
         val install = ArrayList<Int>()
         overlay.install(
@@ -555,6 +563,45 @@ class GamePatchOverlayTest {
 
         assertCode(UNSAFE_PATH) { overlay.uninstall() }
         assertEquals("outside data", File(outside, "CG.afa").readText())
+    }
+
+    @Test
+    fun aSymlinkedBackupIsRefusedOnUninstall() {
+        val outside = temporary.newFolder("outside")
+        File(outside, "keep.txt").writeText("outside data")
+        writeLedger(
+            GamePatchState.INSTALLED,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa").writeText("patched")
+        assumeTrue(createSymlink(File(outside, "keep.txt"), File(game, "Data/CG.afa.vanilla.bak")))
+
+        assertCode(UNSAFE_PATH) { overlay.uninstall() }
+        assertEquals("patched", File(game, "Data/CG.afa").readText())
+        assertEquals("outside data", File(outside, "keep.txt").readText())
+    }
+
+    @Test
+    fun aSymlinkedJournalIsRefusedBeforeInstall() {
+        val outside = temporary.newFolder("outside")
+        val protected = File(outside, "keep.txt").apply { writeText("outside data") }
+        assumeTrue(createSymlink(protected, File(game, GamePatchPaths.JOURNAL_FILE)))
+
+        assertCode(UNSAFE_PATH) { overlay.install(overlay.plan(source("Data/CG.afa" to "patched"))) }
+        assertEquals("outside data", protected.readText())
+        assertEquals("original cg", File(game, "Data/CG.afa").readText())
+    }
+
+    @Test
+    fun aSymlinkedLedgerIsRefusedBeforeReadOrWrite() {
+        val outside = temporary.newFolder("outside")
+        val protected = File(outside, "keep.txt").apply { writeText("outside data") }
+        assumeTrue(createSymlink(protected, ledgerFile))
+
+        assertCode(UNSAFE_PATH) { overlay.open() }
+        assertCode(UNSAFE_PATH) { overlay.forget() }
+        assertEquals("outside data", protected.readText())
     }
 
     @Test
