@@ -224,7 +224,7 @@
     <string name="engine_storage_counts">游戏 %1$d · 引擎 %2$d</string>
     <string name="engine_storage_ring_label">游戏占用</string>
     <string name="engine_global_options_title">全局引擎选项</string>
-    <string name="engine_global_scoped_save_switch_summary">独立存档目录会将游戏存档保存至各个独立位置，这可能导致部分游戏无法加载现有存档，数据同步软件无法同步存档。\n控制 KRKR、ONS、Tyrano/RPGM、System35 与 System4 是否默认使用独立存档目录。关闭后默认写入游戏目录，单游戏覆盖继续生效。</string>
+    <string name="engine_global_scoped_save_switch_summary">独立存档目录会将游戏存档保存至各个独立位置，这可能导致部分游戏无法加载现有存档，数据同步软件无法同步存档。\n控制 KRKR、ONS、Tyrano/RPG Maker MV/MZ、System35 与 System4 是否默认使用独立存档目录。关闭后默认写入游戏目录，单游戏覆盖继续生效。</string>
     <string name="engine_emulator_ppsspp">PPSSPP</string>
     <string name="engine_emulator_ppsspp_gold">PPSSPP 黄金版</string>
     <string name="engine_emulator_eden">Eden</string>
@@ -1042,7 +1042,7 @@
     <string name="engine_settings_renpy86_virtual_keys">屏幕虚拟按键</string>
     <string name="engine_settings_renpy86_gamepad">JoiPlay 虚拟手柄</string>
     <string name="engine_settings_renpy86_update_check">检查运行时更新</string>
-    <string name="renpy_save_migration_readme">迁移会把根目录 saves/ 中缺少的存档复制过去。同名文件保留根目录的版本，源版本留在本备份中。00 和 99 两份脚本会在加载时设置存档位置。原 game/saves/ 已移至此备份目录。请确认 game/saves 是零字节占位文件。</string>
+    <string name="renpy_save_migration_readme">首次迁移会把根目录 saves/ 中缺少的存档复制过去。同名文件保留根目录的版本，源版本留在本备份中。00 和 99 两份脚本会在加载时设置存档位置。原 game/saves/ 已移至此备份目录。请确认 game/saves 是零字节占位文件。后续若重新创建 game/saves/，其中的新存档不保证已合并到根目录；备份只保留该目录，不代表迁移完成。</string>
 
     <string name="engine_settings_ruffle_card">Ruffle 外置模块</string>
     <string name="engine_settings_ruffle_module_status">模块状态</string>

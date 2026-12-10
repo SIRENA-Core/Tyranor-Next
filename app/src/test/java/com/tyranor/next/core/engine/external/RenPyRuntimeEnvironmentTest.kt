@@ -103,8 +103,9 @@ class RenPyRuntimeEnvironmentTest {
             val stateFile = java.io.File(gameDir, RenPyRuntimeEnvironment.MIGRATION_STATE_FILE_NAME)
             assertTrue(stateFile.isFile)
             assertTrue(JSONObject(stateFile.readText()).getBoolean("migrated"))
+            assertTrue(JSONObject(stateFile.readText()).getString("sourceManifest").isNotBlank())
 
-            // 再次运行不重复拷贝；即使删除 saves/ 中的存档或新增更新的源文件，持久化配置已标记迁移完成则不会复活
+            // 原目录已是占位文件时，重复运行不会从备份中复活已删除的活动存档。
             assertEquals(0, RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme))
             assertTrue(java.io.File(rootSaves, "custom-slot.save").delete())
             assertEquals(0, RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme))
@@ -159,11 +160,11 @@ class RenPyRuntimeEnvironmentTest {
             )
             java.io.File(gameSaves, "dangling.save").writeText("should-not-escape")
 
-            // 合法子目录文件正常拷贝，但因存在冲突失败的文件，不写诱导删除的 README.txt
+            // 遇到冲突失败时回滚本轮已复制的文件，不写迁移标记或诱导删除的 README.txt。
             assertThrows(IOException::class.java) {
                 RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme)
             }
-            assertEquals("slot-info", java.io.File(rootSaves, "slot1/custom-slot.save").readText())
+            assertFalse(java.io.File(rootSaves, "slot1/custom-slot.save").exists())
             assertFalse(outsideFile.exists())
             assertTrue(gameSaves.isDirectory)
             assertFalse(java.io.File(gameDir, RenPyRuntimeEnvironment.MIGRATION_BACKUP_NAME).exists())
@@ -245,6 +246,28 @@ class RenPyRuntimeEnvironmentTest {
     }
 
     @Test
+    fun migrationDoesNotCommitMarkerOrKeepNewCopiesWhenScriptWriteFails() {
+        val root = kotlin.io.path.createTempDirectory("renpy-save-script-failure").toFile()
+        try {
+            val game = File(root, "game").apply { mkdir() }
+            val source = File(game, "saves").apply { mkdir() }
+            val target = File(root, "saves").apply { mkdir() }
+            File(source, "slot.save").writeText("source slot")
+            File(game, RenPyRuntimeEnvironment.EARLY_SAVE_DIR_FIX_SCRIPT_NAME).mkdir()
+
+            assertThrows(IOException::class.java) {
+                RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme)
+            }
+
+            assertFalse(File(target, "slot.save").exists())
+            assertFalse(File(game, RenPyRuntimeEnvironment.MIGRATION_STATE_FILE_NAME).exists())
+            assertTrue(File(source, "slot.save").isFile)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun migrationKeepsBothConflictingVersionsAndUnrelatedTemporaryFiles() {
         val root = kotlin.io.path.createTempDirectory("renpy-save-conflicts").toFile()
         try {
@@ -283,9 +306,12 @@ class RenPyRuntimeEnvironmentTest {
             val game = File(root, "game").apply { mkdir() }
             val source = File(game, "saves").apply { mkdir() }
             val target = File(root, "saves").apply { mkdir() }
-            File(game, RenPyRuntimeEnvironment.MIGRATION_STATE_FILE_NAME)
-                .writeText("""{"version":1,"migrated":true}""")
             File(source, "deleted.save").writeText("old slot")
+
+            RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme)
+            assertTrue(File(target, "deleted.save").delete())
+            assertTrue(source.delete())
+            assertTrue(File(game, "saves.bak").renameTo(source))
 
             assertEquals(0, RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme))
 
@@ -293,6 +319,30 @@ class RenPyRuntimeEnvironmentTest {
             assertEquals("old slot", File(game, "saves.bak/deleted.save").readText())
             assertTrue(source.isFile)
             assertEquals(0L, source.length())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun staleMigrationMarkerDoesNotArchiveUnmergedSaves() {
+        val root = kotlin.io.path.createTempDirectory("renpy-save-stale-marker").toFile()
+        try {
+            val game = File(root, "game").apply { mkdir() }
+            val source = File(game, "saves").apply { mkdir() }
+            val target = File(root, "saves").apply { mkdir() }
+            File(source, "new-slot.save").writeText("new slot")
+            File(game, RenPyRuntimeEnvironment.MIGRATION_STATE_FILE_NAME)
+                .writeText("""{"version":1,"migrated":true,"sourceManifest":"old-source"}""")
+
+            assertEquals(1, RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme))
+
+            assertEquals("new slot", File(target, "new-slot.save").readText())
+            assertEquals("new slot", File(game, "saves.bak/new-slot.save").readText())
+            val updatedManifest = JSONObject(File(game, RenPyRuntimeEnvironment.MIGRATION_STATE_FILE_NAME).readText())
+                .getString("sourceManifest")
+            assertTrue(updatedManifest.isNotBlank())
+            assertFalse(updatedManifest == "old-source")
         } finally {
             root.deleteRecursively()
         }

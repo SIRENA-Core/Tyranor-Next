@@ -224,7 +224,7 @@
     <string name="engine_storage_counts">ゲーム %1$d · エンジン %2$d</string>
     <string name="engine_storage_ring_label">ゲーム使用量</string>
     <string name="engine_global_options_title">グローバルエンジン設定</string>
-    <string name="engine_global_scoped_save_switch_summary">個別セーブフォルダを有効にするとセーブデータがエンジン別の独立した場所に保存されるため、既存のセーブを読み込めなかったり同期アプリで同期できない場合があります。\nKRKR、ONS、Tyrano/RPGM、System35、System4 で個別セーブフォルダを既定で使用するかを設定します。オフにすると既定の保存先はゲームフォルダになります。ゲームごとの個別設定は引き続き優先されます。</string>
+    <string name="engine_global_scoped_save_switch_summary">個別セーブフォルダを有効にするとセーブデータがエンジン別の独立した場所に保存されるため、既存のセーブを読み込めなかったり同期アプリで同期できない場合があります。\nKRKR、ONS、Tyrano/RPG Maker MV/MZ、System35、System4 で個別セーブフォルダを既定で使用するかを設定します。オフにすると既定の保存先はゲームフォルダになります。ゲームごとの個別設定は引き続き優先されます。</string>
     <string name="engine_emulator_ppsspp">PPSSPP</string>
     <string name="engine_emulator_ppsspp_gold">PPSSPP ゴールド版</string>
     <string name="engine_emulator_eden">Eden</string>
@@ -1042,7 +1042,7 @@
     <string name="engine_settings_renpy86_virtual_keys">画面上の仮想キー</string>
     <string name="engine_settings_renpy86_gamepad">JoiPlay 仮想ゲームパッド</string>
     <string name="engine_settings_renpy86_update_check">ランタイムの更新を確認</string>
-    <string name="renpy_save_migration_readme">移行では、ゲームルートの saves/ にないセーブデータをコピーします。同名のファイルはルート側のデータを使用し、元のデータはこのバックアップに残ります。00 と 99 のスクリプトが読み込み時に保存先を設定します。元の game/saves/ フォルダはこのバックアップに移動しました。game/saves が 0 バイトのファイルになっていることを確認してください。</string>
+    <string name="renpy_save_migration_readme">初回移行では、ゲームルートの saves/ にないセーブデータをコピーします。同名のファイルはルート側のデータを使用し、元のデータはこのバックアップに残ります。00 と 99 のスクリプトが読み込み時に保存先を設定します。元の game/saves/ フォルダはこのバックアップに移動しました。game/saves が 0 バイトのファイルになっていることを確認してください。その後 game/saves/ を再作成した場合、中の新しいセーブがルートに統合される保証はありません。バックアップはそのフォルダを保管するだけで、移行完了を示すものではありません。</string>
 
     <string name="engine_settings_ruffle_card">Ruffle 外部モジュール</string>
     <string name="engine_settings_ruffle_module_status">モジュールの状態</string>

@@ -2,9 +2,11 @@ package com.tyranor.next.core.engine.external
 
 import android.os.Environment
 import com.tyranor.next.core.settings.EngineSettingsStore
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
@@ -99,11 +101,11 @@ object RenPyRuntimeEnvironment {
         val gameSavesDir = File(gameDir, "saves")
         if (isSymbolicLinkSafely(gameSavesDir)) return 0
         val stateFile = File(gameDir, MIGRATION_STATE_FILE_NAME)
-        val migrated = isMigrationCompleted(stateFile)
+        val completedSourceManifest = completedSourceManifest(stateFile)
         val scriptFile = File(gameDir, SAVE_DIR_FIX_SCRIPT_NAME)
         if (!gameSavesDir.isDirectory) {
             if (rootSavesDir.isDirectory &&
-                (migrated ||
+                (completedSourceManifest != null ||
                     File(gameDir, EARLY_SAVE_DIR_FIX_SCRIPT_NAME).isFile ||
                     (scriptFile.isFile && !isSymbolicLinkSafely(scriptFile)))
             ) {
@@ -120,11 +122,13 @@ object RenPyRuntimeEnvironment {
 
         if (sourcePath == targetPath) return 0
 
-        if (migrated) {
-            if (rootSavesDir.isDirectory) {
-                writeSaveDirFixScripts(gameDir, gameCanonical)
-                backupGameSaves(gameSavesDir, gameDir, readmeContent, gameCanonical)
-            }
+        val sourceManifest = saveManifest(gameSavesDir, sourcePath)
+        if (completedSourceManifest != null &&
+            completedSourceManifest == sourceManifest &&
+            rootSavesDir.isDirectory
+        ) {
+            writeSaveDirFixScripts(gameDir, gameCanonical)
+            backupGameSaves(gameSavesDir, gameDir, readmeContent, gameCanonical)
             return 0
         }
 
@@ -139,6 +143,7 @@ object RenPyRuntimeEnvironment {
 
         var copied = 0
         var anyCopyFailed = false
+        val createdCopies = mutableListOf<Pair<File, String>>()
         gameSavesDir.walkTopDown()
             .onEnter { dir ->
                 val safe = !isSymbolicLinkSafely(dir)
@@ -174,7 +179,11 @@ object RenPyRuntimeEnvironment {
                 }
                 // 同名源版本随整个源目录留在备份中。
                 if (!destFile.exists()) {
-                    if (copyAtomically(file, destFile, targetPath)) {
+                    val fileDigest = fileDigest(file)
+                    if (fileDigest == null) {
+                        anyCopyFailed = true
+                    } else if (copyAtomically(file, destFile, targetPath)) {
+                        createdCopies += destFile to fileDigest
                         copied++
                     } else {
                         anyCopyFailed = true
@@ -182,23 +191,64 @@ object RenPyRuntimeEnvironment {
                 }
             }
 
-        if (anyCopyFailed) throw IOException("RENPY_SAVE_COPY_FAILED")
-        // 先记录合并已完成。从这里中断后只能重试脚本和备份，不再导入旧档。
+        if (anyCopyFailed) {
+            rollbackCreatedCopies(createdCopies)
+            throw IOException("RENPY_SAVE_COPY_FAILED")
+        }
+        // 修复脚本必须都已提交后，才能将迁移记为完成。
+        try {
+            writeSaveDirFixScripts(gameDir, gameCanonical)
+        } catch (failure: Exception) {
+            rollbackCreatedCopies(createdCopies)
+            throw failure
+        }
+        val committedSourceManifest = saveManifest(gameSavesDir, sourcePath)
+        if (committedSourceManifest == null || committedSourceManifest != sourceManifest) {
+            rollbackCreatedCopies(createdCopies)
+            throw IOException("RENPY_SAVE_SOURCE_CHANGED")
+        }
         val stateJson = JSONObject()
             .put("version", 1)
             .put("migrated", true)
             .put("copied", copied)
+            .put("sourceManifest", committedSourceManifest)
             .put("migratedAt", System.currentTimeMillis())
             .toString()
-        writeTextIdempotently(stateFile, stateJson, gameCanonical)
-        writeSaveDirFixScripts(gameDir, gameCanonical)
+        try {
+            writeTextIdempotently(stateFile, stateJson, gameCanonical)
+        } catch (failure: Exception) {
+            rollbackCreatedCopies(createdCopies)
+            throw failure
+        }
         backupGameSaves(gameSavesDir, gameDir, readmeContent, gameCanonical)
         return copied
     }
 
     private fun writeSaveDirFixScripts(gameDir: File, gameCanonical: Path) {
-        writeTextIdempotently(File(gameDir, EARLY_SAVE_DIR_FIX_SCRIPT_NAME), SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
-        writeTextIdempotently(File(gameDir, SAVE_DIR_FIX_SCRIPT_NAME), SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
+        val targets = listOf(
+            File(gameDir, EARLY_SAVE_DIR_FIX_SCRIPT_NAME),
+            File(gameDir, SAVE_DIR_FIX_SCRIPT_NAME),
+        )
+        val previousContents = targets.associateWith { target ->
+            if (target.isFile && !isSymbolicLinkSafely(target)) target.readBytes() else null
+        }
+        try {
+            targets.forEach { target ->
+                writeTextIdempotently(target, SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
+            }
+        } catch (failure: Exception) {
+            targets.asReversed().forEach { target ->
+                val previous = previousContents[target]
+                if (previous != null) {
+                    runCatching {
+                        writeTextIdempotently(target, String(previous, Charsets.UTF_8), gameCanonical)
+                    }
+                } else if (target.isFile && !isSymbolicLinkSafely(target)) {
+                    runCatching { target.delete() }
+                }
+            }
+            throw failure
+        }
     }
 
     private fun backupGameSaves(
@@ -230,11 +280,65 @@ object RenPyRuntimeEnvironment {
         return null
     }
 
-    private fun isMigrationCompleted(stateFile: File): Boolean {
-        if (!stateFile.isFile || isSymbolicLinkSafely(stateFile)) return false
-        if (stateFile.length() > 8192L) return false
-        return runCatching { JSONObject(stateFile.readText()).optBoolean("migrated", false) }
-            .getOrDefault(false)
+    private fun completedSourceManifest(stateFile: File): String? {
+        if (!stateFile.isFile || isSymbolicLinkSafely(stateFile) || stateFile.length() > 8192L) return null
+        return runCatching {
+            JSONObject(stateFile.readText())
+                .takeIf { it.optBoolean("migrated", false) }
+                ?.optString("sourceManifest")
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    /** 将迁移标记绑定到当时的源目录内容，避免旧标记把后来恢复/拼合的目录直接归档。 */
+    private fun saveManifest(source: File, sourcePath: Path): String? = runCatching {
+        val entries = source.walkTopDown()
+            .onEnter { !isSymbolicLinkSafely(it) }
+            .filter { it.isFile && !isSymbolicLinkSafely(it) }
+            .mapNotNull { file ->
+                val canonical = file.canonicalFile.toPath()
+                require(canonical.startsWith(sourcePath))
+                val relative = sourcePath.relativize(canonical).toString().replace(File.separatorChar, '/')
+                if (relative == MIGRATION_README_NAME) {
+                    null
+                } else {
+                    relative to (fileDigest(file) ?: throw IOException("RENPY_SAVE_SOURCE_READ_FAILED"))
+                }
+            }
+            .sortedBy { it.first }
+            .toList()
+        if (entries.isEmpty()) return@runCatching null
+        val manifest = JSONArray()
+        entries.forEach { (path, digest) ->
+            manifest.put(JSONObject().put("path", path).put("sha256", digest))
+        }
+        sha256(manifest.toString().toByteArray(Charsets.UTF_8))
+    }.getOrNull()
+
+    private fun fileDigest(file: File): String? = runCatching {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        digest.digest().toHex()
+    }.getOrNull()
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun rollbackCreatedCopies(createdCopies: List<Pair<File, String>>) {
+        createdCopies.asReversed().forEach { (file, digest) ->
+            if (file.isFile && !isSymbolicLinkSafely(file) && fileDigest(file) == digest) {
+                runCatching { file.delete() }
+            }
+        }
     }
 
     private fun writeTextIdempotently(targetFile: File, content: String, allowedRoot: Path) {
