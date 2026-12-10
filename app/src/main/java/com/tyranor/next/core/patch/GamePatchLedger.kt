@@ -15,6 +15,7 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.TRUNCATE_EXISTING
 import java.nio.file.StandardOpenOption.WRITE
 import java.security.MessageDigest
+import java.util.Locale
 
 /** 安装记录里的一个文件：[path] 是相对游戏根、已按磁盘真实大小写解析过的路径；[size] 为 -1 表示未知。 */
 data class GamePatchFile(val path: String, val original: Boolean, val size: Long)
@@ -63,6 +64,13 @@ internal object GamePatchLedgerCodec {
     /** AliceHub 的账本上限（`mods.h` 的 `MODS_MAX_MANIFEST`）：写得比它大，它就读不了这份记录。 */
     private const val MAX_LEDGER_BYTES = 1024L * 1024
 
+    /**
+     * 给状态迁移留的余量。安装写 `INSTALLING`、卸载写 `REMOVING`，都比 `INSTALLED` 长，`installedAt`
+     * 与 `sizes` 的数字位数也会变。贴着 1 MiB 的账本如果按满格写入，下一次改状态就会超限，
+     * 于是「装完卸不掉」。安装时按这个余量收紧，卸载与它对称。
+     */
+    private const val STATE_HEADROOM_BYTES = 512L
+
     /** `tyranor` 扩展键里的签名键名，见类注释。 */
     private const val OWN_SIGNATURE = "signature"
 
@@ -90,6 +98,9 @@ internal object GamePatchLedgerCodec {
         val own = (root.opt("tyranor") as? JSONObject)?.takeIf { it.opt(OWN_SIGNATURE) == standardSignature(root) }
         val sizes = own?.optJSONArray("sizes")
         val files = ArrayList<GamePatchFile>(filesJson.length())
+        // 同一个落点出现两次（外部工具改过账本、或两套记录被拼起来）时，还原会对同一路径执行两次，
+        // 第二次拿一个已被 rename 走的备份去比对，结果取决于顺序。宁可判损坏，交给「移除安装记录」。
+        val seen = HashSet<String>(filesJson.length())
         for (index in 0 until filesJson.length()) {
             val entry = filesJson.optJSONObject(index) ?: throw corrupt()
             val path = entry.opt("path") as? String ?: throw corrupt()
@@ -97,6 +108,7 @@ internal object GamePatchLedgerCodec {
             // 反斜杠在别的工具写下时可能出现；按路径段的语义统一成正斜杠，避免在 Linux 上当成文件名里的字符
             val normalized = path.replace('\\', '/')
             if (GamePatchPaths.segments(normalized) == null) throw corrupt()
+            if (!seen.add(normalized.lowercase(Locale.ROOT))) throw corrupt()
             // 旧记录（含 AliceHub 写的）没有 size，保持 -1 表示未知
             val size = sizes?.opt(index) as? Number
             files += GamePatchFile(normalized, original, size?.toLong() ?: (entry.opt("size") as? Number)?.toLong() ?: -1L)
@@ -153,7 +165,7 @@ internal object GamePatchLedgerCodec {
         own.put("sizes", JSONArray(record.files.map { it.size }))
         val json = standard.dropLast(1) + ",\"tyranor\":$own}"
         // 超过 AliceHub 的上限就不写：装完却让它读不了记录，比提前拒绝更糟
-        if (json.toByteArray(Charsets.UTF_8).size > MAX_LEDGER_BYTES) {
+        if (json.toByteArray(Charsets.UTF_8).size > MAX_LEDGER_BYTES - STATE_HEADROOM_BYTES) {
             throw GamePatchException(GamePatchErrorCode.PATCH_TOO_MANY_FILES, record.files.size.toString())
         }
         val parent = file.absoluteFile.parentFile ?: throw GamePatchException(GamePatchErrorCode.GAME_DIR_UNAVAILABLE)

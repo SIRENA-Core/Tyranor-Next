@@ -210,6 +210,9 @@ internal class GamePatchOverlay(gameRoot: File) {
                 apply(planned)
                 onProgress(index + 1, plan.files.size)
             }
+            // 最后一个文件写完到提交之间也可能被取消：此时不落 INSTALLED，按取消回滚，
+            // 否则调用方以为撤回了、记录却说装好了
+            if (isCancelled()) throw CancellationException("Game patch install cancelled")
             // 收尾的记录写不进去同样回滚：记不下来的补丁等于没装
             write(installed)
             runCatching { deleteJournal() }
@@ -243,6 +246,8 @@ internal class GamePatchOverlay(gameRoot: File) {
         }
         // 状态先落盘再动文件：此后任何时刻中断，恢复流程都知道该续做卸载
         val removing = record.copy(state = GamePatchState.REMOVING)
+        // 日志必须是这次卸载自己的：上一次安装留下的条目会把续做带到与卸载无关的路径上
+        journalReset()
         write(removing)
         return try {
             removeFiles(removing, emptyMap(), isCancelled, onProgress)
@@ -310,7 +315,12 @@ internal class GamePatchOverlay(gameRoot: File) {
             // 记在落点提交之前：日志里出现 W 就意味着这个路径上可能已经有补丁内容，
             // 回滚据此才敢删；反过来记在提交之后，改名与记日志之间断掉就会漏掉一个已写入的文件
             journalAppend(WRITE_STEP, file.path)
-            move(staged.toFile(), target)
+            if (file.original) {
+                move(staged.toFile(), target)
+            } else {
+                // 新增文件没有备份可退：确认期间若有人把同名文件放进落点，覆盖就再也找不回来
+                moveNew(staged, target)
+            }
         } finally {
             runCatching { Files.deleteIfExists(staged) }
         }
@@ -432,6 +442,24 @@ internal class GamePatchOverlay(gameRoot: File) {
         if (backup.exists()) {
             deleteFile(target)
             move(backup, target)
+            return
+        }
+        // 备份和落点都不在了：这不是「已经还原」，而是原文件丢了。报收不了尾、保留记录，
+        // 让用户还能看到有一条待处理的安装，而不是删掉记录当作成功
+        if (attributesOrNull(target) == null) throw GamePatchException(BACKUP_MISSING, file.path)
+    }
+
+    /**
+     * 提交新写入的文件，但不覆盖确认期间出现在落点上的任何东西。
+     * `move` 用的 `REPLACE_EXISTING` 对「新增」是错的：那会把别人刚放下的同名文件静默换掉。
+     */
+    private fun moveNew(from: java.nio.file.Path, to: File) {
+        try {
+            Files.move(from, to.toPath(), ATOMIC_MOVE)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(from, to.toPath())
+        } catch (_: java.nio.file.FileAlreadyExistsException) {
+            throw GamePatchException(TARGET_CHANGED, relative(to))
         }
     }
 

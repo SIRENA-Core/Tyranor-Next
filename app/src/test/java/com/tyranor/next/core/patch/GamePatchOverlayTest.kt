@@ -97,7 +97,10 @@ class GamePatchOverlayTest {
         overlay.install(overlay.plan(source("CHS.TBL" to "a")))
 
         assertEquals("patch.zip", assertCode(PATCH_CONFLICT) { overlay.plan(source("CHS.TBL" to "b")) }.detail)
-        assertCode(PATCH_CONFLICT) { overlay.install(overlay.plan(source("x.ald" to "c"))) }
+        // install 自己也必须拒绝：plan 抛错那条路证明不了安装入口的预检，因为 plan 根本没走完
+        val second = source("x.ald" to "c")
+        runCatching { overlay.plan(second) }
+        assertCode(PATCH_CONFLICT) { overlay.install(overlay.plan(second)) }
     }
 
     @Test

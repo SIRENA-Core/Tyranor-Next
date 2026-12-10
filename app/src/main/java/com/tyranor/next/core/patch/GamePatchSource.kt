@@ -3,6 +3,7 @@ package com.tyranor.next.core.patch
 import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_EMPTY
 import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_INVALID
 import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_NAME_ENCODING
+import com.tyranor.next.core.patch.GamePatchErrorCode.IO
 import com.tyranor.next.core.patch.GamePatchErrorCode.NOT_ENOUGH_SPACE
 import com.tyranor.next.core.patch.GamePatchErrorCode.UNSAFE_PATH
 import kotlinx.coroutines.CancellationException
@@ -134,12 +135,24 @@ internal object GamePatchSourceReader {
         val root = dir.toPath()
         val candidates = ArrayList<Candidate>()
         var declared = 0L
-        dir.walkTopDown().forEach { item ->
+        // `walkTopDown()` 在某个子目录列不出来时会静默跳过（共享存储上 EACCES/EIO 都可能），
+        // 结果是「装了一半的补丁」却没有任何提示。用显式栈遍历，列不出来直接拒绝这一包。
+        val pending = ArrayDeque<File>().apply { add(dir) }
+        while (pending.isNotEmpty()) {
+            val directory = pending.removeLast()
+            val children = directory.listFiles() ?: throw GamePatchException(
+                IO,
+                relativeTo(root, directory) ?: directory.name,
+            )
+            children.forEach { item ->
             if (candidates.size > MAX_ENTRIES) throw GamePatchException(ARCHIVE_INVALID, candidates.size.toString())
             val name = root.relativize(item.toPath()).joinToString("/")
             // 文件夹里的符号链接不跟随：补丁包必须是一棵真实的文件树
             if (Files.isSymbolicLink(item.toPath())) throw GamePatchException(UNSAFE_PATH, name)
-            if (!item.isFile) return@forEach
+            if (item.isDirectory) {
+                pending.add(item)
+                return@forEach
+            }
             if (item.isFile) {
                 declared += item.length()
                 if (declared > MAX_TOTAL_BYTES) throw GamePatchException(NOT_ENOUGH_SPACE, declared.toString())
@@ -154,9 +167,14 @@ internal object GamePatchSourceReader {
                 anchor = GamePatchPaths.extension(name) in profile.anchorExtensions,
                 open = { item.inputStream() },
             )
+            }
         }
         return assemble(displayName ?: dir.name, candidates, profile, release = {})
     }
+
+    private fun relativeTo(root: java.nio.file.Path, directory: File): String? = runCatching {
+        root.relativize(directory.toPath()).toString().takeIf { it.isNotEmpty() }
+    }.getOrNull()
 
     private fun assemble(
         name: String,
