@@ -37,7 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.tyranor.next.R
@@ -156,8 +156,9 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
     DisposableEffect(Unit) {
         onDispose {
             onBusyChange(false)
-            // 关掉待确认的补丁包的输入；暂存目录留给下一次读取时清理。
-            // 安装 / 卸载进行中不关：那份输入正被 IO 协程读着，提前关掉会让它读到一半失败再回滚
+            // 释放待确认的补丁包：关输入并删掉这一份暂存。每次 prepare 的目录名都带随机 token，
+            // 「留给下一次清理」等于永不回收（单包可达数百 MB）。
+            // 安装 / 卸载进行中不释放：那份输入正被 IO 协程读着，提前关掉会让它读到一半失败再回滚。
             if (!taskRunning) pending?.releaseInput()
         }
     }

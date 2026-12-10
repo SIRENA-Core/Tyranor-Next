@@ -405,7 +405,12 @@ API 29 若隔离包不是 legacy 模式，相关探针会按 assumption 跳过�
 
 ## AliceSoft 补丁层共享存储验收
 
-`GamePatchOverlayDeviceTest` 在 Android 13+、arm64 真机的共享 `Download` 存储建立原创随机夹具，验证安装/卸载字节恢复、手工构造的安装与卸载中断现场恢复、路径逃逸拒绝、目录符号链接拒绝、AliceHub 标准账本互操作及较大文件替换。共享存储不支持创建符号链接时，该单项会 assumption-skip，不能算作链接路径验收通过。测试要求显式 `patch_device_acceptance=true`、目标包名与 instrumentation target 匹配、`MANAGE_EXTERNAL_STORAGE` 已授权；只接受物理设备，环境不匹配或权限缺失时失败，不把 skip 算验收通过。
+`GamePatchOverlayDeviceTest` 在 Android 13+、arm64 真机的共享 `Download` 存储建立随机夹具，验证安装/卸载字节恢复、手工构造的安装与卸载中断现场恢复、路径逃逸拒绝、目录符号链接拒绝、AliceHub 标准账本互操作及较大文件替换。测试要求显式 `patch_device_acceptance=true`、目标包名与 instrumentation target 匹配、`MANAGE_EXTERNAL_STORAGE` 已授权；只接受物理设备，环境不匹配或权限缺失时失败，不把 skip 算验收通过。
+
+有两处 **assumption-skip**，都不算通过：
+
+1. 共享存储不支持创建符号链接时，`aSymlinkedDirectoryInsideTheGameRootIsRefused` 跳过；
+2. 没有通过 `patch_source_root` 提供真实样本时，`aliceSoftRance10AmsPatchRestoresMatchedReleaseFilesOnSharedStorage` 跳过。该用例要求该目录下的 `base/`（`AliceStart.ini`、`Rance10.ain`、`Rance10EX.ex`、`Rance10Pact.afa`）与 `patch/`（`Rance10.ain`、`Rance10EX.ex`、`Rance10AmsIcons.afa`）逐文件 SHA-256 与用例内常量一致，否则直接失败而不是跳过。
 
 恢复用例只验证预先构造的账本/日志/文件状态由 `open(recover=true)` 收尾，不模拟操作系统杀进程，也不证明突然终止时的实际落盘时序。符号链接用例不单独证明 `ATOMIC_MOVE` 一定成功，生产实现允许退化到普通 move；静态链接拒绝也不构成并发替换路径的竞态保证。
 
@@ -421,4 +426,6 @@ adb -s '<PDVM00 serial>' shell am instrument -w -r \
   com.tyranor.next.patchtest.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-仅在 `PDVM00` 上执行，并记录设备型号、API、ABI、每项测试通过/跳过情况及 runner 汇总。测试只删除 `Download/tyn-patch-acceptance/<随机名>` 自有夹具；清理失败会使测试失败。结果仅适用于执行的共享存储与 Android 构建，不能替代 AliceSoft 商业游戏兼容验收。
+真实样本用例需要额外传 `-e patch_source_root <存放 base/ 与 patch/ 的目录>`（只接受 `Download/tyn-alicesoft-acceptance/` 之下已存在的目录），因此在 PDVM00 上只跑其余用例时不传该参数即可。
+
+记录设备型号、API、ABI、每项测试通过/跳过情况及 runner 汇总。测试只删除 `Download/tyn-patch-acceptance/<随机名>` 自有夹具；清理失败会使测试失败；进程崩溃时可能残留该夹具，需手工清理。结果仅适用于执行的共享存储与 Android 构建，不能替代 AliceSoft 商业游戏兼容验收。

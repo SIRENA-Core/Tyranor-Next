@@ -383,18 +383,7 @@ class GamePatchOverlayDeviceTest {
     private fun read(file: File): GamePatchSource =
         GamePatchSourceReader.read(file, GamePatchProfiles.ALICE_SOFT).also { openSources += it }
 
-    private fun readManifest(root: File, vararg relativePaths: String): List<Pair<String, String>> =
-        relativePaths.map { relative ->
-            val file = File(root, relative)
-            check(file.isFile) { "missing real-game fixture file: $file" }
-            relative to sha256(file.readBytes())
-        }
 
-    private fun write(root: File, path: String, text: String) {
-        val file = File(root, path)
-        file.parentFile?.mkdirs()
-        file.writeText(text)
-    }
 
     /** 目录的完整指纹：相对路径 → 内容摘要（含空目录），用于「逐字节一致」的断言。 */
     private fun snapshot(root: File): Map<String, String> {
@@ -410,6 +399,13 @@ class GamePatchOverlayDeviceTest {
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
         .digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /** 在夹具里写一个小文件（父目录按需建）。 */
+    private fun write(root: File, path: String, text: String) {
+        val file = File(root, path)
+        file.parentFile?.mkdirs()
+        file.writeText(text)
+    }
 
     private companion object {
         const val ARGUMENT = "patch_device_acceptance"
