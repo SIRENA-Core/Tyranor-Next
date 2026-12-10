@@ -60,15 +60,24 @@ internal object GamePatchService {
         private val inputReleased = AtomicBoolean(false)
         private val released = AtomicBoolean(false)
 
-        /** 只关掉补丁包的输入（页面销毁时调用）；暂存目录留给下一次 [prepare] 清理。 */
+        /**
+         * 释放输入并删掉这一份暂存。页面在确认前被销毁、或安装因游戏运行被拒时调用：
+         * 每次 prepare 的目录名都带随机 token，不存在「下一次 prepare 顺手清掉」的机会，
+         * 不在这里删就只有在系统清缓存时才回收。
+         */
         fun releaseInput() {
             if (inputReleased.compareAndSet(false, true)) source.close()
+            if (released.compareAndSet(false, true)) deleteWorkDir()
         }
 
         /** 释放输入并删除暂存；安装完成或用户放弃确认后调用（IO 线程）。 */
         override fun close() {
             if (!released.compareAndSet(false, true)) return
-            releaseInput()
+            if (inputReleased.compareAndSet(false, true)) source.close()
+            deleteWorkDir()
+        }
+
+        private fun deleteWorkDir() {
             // 只删自己这一份：别的页面可能正拿着另一份待确认的包
             workDir.deleteRecursively()
             workDir.parentFile?.takeIf { it.list()?.isEmpty() == true }?.delete()
@@ -133,22 +142,28 @@ internal object GamePatchService {
                     }
                     // 暂存把目录映射成真实路径时同样要拦
                     if (directory && containsGameDir(input, gameRoot)) throw GamePatchException(PATCH_IS_GAME_DIR)
-                    val source = GamePatchSourceReader.read(
-                        input,
-                        profile,
-                        // 暂存目录统一叫 input_dir，补丁名要从用户选的那棵树里取
-                        displayName = if (directory) pickedName(uri) else null,
-                    )
-                    val plan = try {
-                        overlay.plan(source)
-                    } catch (failure: Throwable) {
-                        source.close()
-                        throw failure
+                    var opened: GamePatchSource? = null
+                    try {
+                        val source = GamePatchSourceReader.read(
+                            input,
+                            profile,
+                            // 暂存目录统一叫 input_dir，补丁名要从用户选的那棵树里取
+                            displayName = if (directory) pickedName(uri) else null,
+                        )
+                        opened = source
+                        val plan = overlay.plan(source)
+                        // 暂存与预演期间游戏可能被拉起来：确认弹窗之后还要写盘，这里必须再确认一次，
+                        // 否则「预演时没运行」会一直沿用到一个已经跑起来的游戏上
+                        requireIdle(context, game)
+                        Prepared(plan, source, workDir).also {
+                            opened = null
+                            handedOver = true
+                        }
+                    } finally {
+                        // plan 失败、或二次 requireIdle 抛 GAME_RUNNING 时都要关掉压缩包句柄：
+                        // 只删暂存目录不会释放已打开的 ZipFile（POSIX 上它仍占着 inode 与磁盘块）
+                        runCatching { opened?.close() }
                     }
-                    // 暂存与预演期间游戏可能被拉起来：确认弹窗之后还要写盘，这里必须再确认一次，
-                    // 否则「预演时没运行」会一直沿用到一个已经跑起来的游戏上
-                    requireIdle(context, game)
-                    Prepared(plan, source, workDir).also { handedOver = true }
                 } finally {
                     if (!handedOver) {
                         workDir.deleteRecursively()

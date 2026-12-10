@@ -68,14 +68,24 @@ internal object GamePatchSourceReader {
             // 恶意 / 异常补丁包可以让条目数无限膨胀：边枚举边计数，超限立刻停，
             // 不能先 toList() 再判——那时内存已经被吃掉了
             val entries = ArrayList<ZipEntry>()
-            for (entry in zip.entries()) {
-                if (entry.isDirectory) continue
-                entries += entry
-                if (entries.size > MAX_ENTRIES) throw GamePatchException(ARCHIVE_INVALID, entries.size.toString())
+            try {
+                for (entry in zip.entries()) {
+                    if (entry.isDirectory) continue
+                    entries += entry
+                    if (entries.size > MAX_ENTRIES) throw GamePatchException(ARCHIVE_INVALID, entries.size.toString())
+                }
+            } catch (failure: IOException) {
+                // 中央目录自相矛盾 / 条目头损坏会在枚举中途抛 ZipException：那是 IOException，
+                // 不包成 GamePatchException 就会绕过 core→ui 的错误码协议，退化成一句通用 IO
+                throw GamePatchException(ARCHIVE_INVALID, cause = failure)
             }
             var declared = 0L
             entries.forEach { entry ->
-                if (entry.size > MAX_ENTRY_BYTES) throw GamePatchException(ARCHIVE_INVALID, entry.name)
+                // size 为 -1 表示长度未知（规范上 CEN 恒已知）。未知长度会让写入阶段跳过所有边界检查，
+                // 这里一律按损坏包拒绝，不留「校验缺失即静默放行」的口子
+                if (entry.size < 0 || entry.size > MAX_ENTRY_BYTES) {
+                    throw GamePatchException(ARCHIVE_INVALID, entry.name)
+                }
                 if (entry.size > 0) declared += entry.size
             }
             if (declared > MAX_TOTAL_BYTES) throw GamePatchException(NOT_ENOUGH_SPACE, declared.toString())
