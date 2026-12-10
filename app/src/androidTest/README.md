@@ -297,6 +297,7 @@ failed identity_sha256=<64hex> token=<session token>
 - **本测试独有 close code**=`00 01 80 68 80 69 17`：并非直接把工具 `request-close` profile 当成保证 Closed。
   - `ethornell-script/src/vm_opcode.rs::push_byte`：`00 01` 压入 Int(1)。
   - `ethornell-vm/src/native_call.rs::SYS_SET_NATIVE_CLOSE_MODE`：`80 68` 消费一个 BOOL_VALUE，void，Continue。
+
   - `SYS_REQUEST_WINDOW_CLOSE`：`80 69` 无参数、void，Continue。
   - `ethornell-app/src/lib.rs::handle_host_window_close`：mode 非零才允许 close；默认零仅排 native event2，因此工具原 `request-close` 本身不保证 Closed。
   - `host_runtime.rs::step` 处理 pending close，`close` 排 kind=3；`17` 顶层 ret。
@@ -401,3 +402,23 @@ adb -s $serial shell am instrument -w -r `
 API 29 若隔离包不是 legacy 模式，相关探针会按 assumption 跳过；这表示测试未执行，不算通过。
 
 `folderPickerAcceptsSharedProviderPathAndRejectsPrivateProviderPath` also requires API 29+, while the symlink-boundary test has no SDK gate. The path picker busy-state probes (`saveIsBlockedUntilPathResolutionCompletes`, `backCancelsPendingPathSelectionWithoutApplyingIt`, `closeCancelsPendingPathSelectionWithoutApplyingIt`) use a delayed provider and the same isolated package plus opt-in argument.
+
+## AliceSoft 补丁层共享存储验收
+
+`GamePatchOverlayDeviceTest` 在 Android 13+、arm64 真机的共享 `Download` 存储建立原创随机夹具，验证安装/卸载字节恢复、手工构造的安装与卸载中断现场恢复、路径逃逸拒绝、目录符号链接拒绝、AliceHub 标准账本互操作及较大文件替换。共享存储不支持创建符号链接时，该单项会 assumption-skip，不能算作链接路径验收通过。测试要求显式 `patch_device_acceptance=true`、目标包名与 instrumentation target 匹配、`MANAGE_EXTERNAL_STORAGE` 已授权；只接受物理设备，环境不匹配或权限缺失时失败，不把 skip 算验收通过。
+
+恢复用例只验证预先构造的账本/日志/文件状态由 `open(recover=true)` 收尾，不模拟操作系统杀进程，也不证明突然终止时的实际落盘时序。符号链接用例不单独证明 `ATOMIC_MOVE` 一定成功，生产实现允许退化到普通 move；静态链接拒绝也不构成并发替换路径的竞态保证。
+
+```bash
+TYRANOR_APPLICATION_ID=com.tyranor.next.patchtest ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+adb -s '<PDVM00 serial>' install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s '<PDVM00 serial>' install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s '<PDVM00 serial>' shell appops set com.tyranor.next.patchtest MANAGE_EXTERNAL_STORAGE allow
+adb -s '<PDVM00 serial>' shell am instrument -w -r \
+  -e patch_device_acceptance true \
+  -e motion_target_package com.tyranor.next.patchtest \
+  -e class com.tyranor.next.core.patch.GamePatchOverlayDeviceTest \
+  com.tyranor.next.patchtest.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+仅在 `PDVM00` 上执行，并记录设备型号、API、ABI、每项测试通过/跳过情况及 runner 汇总。测试只删除 `Download/tyn-patch-acceptance/<随机名>` 自有夹具；清理失败会使测试失败。结果仅适用于执行的共享存储与 Android 构建，不能替代 AliceSoft 商业游戏兼容验收。
