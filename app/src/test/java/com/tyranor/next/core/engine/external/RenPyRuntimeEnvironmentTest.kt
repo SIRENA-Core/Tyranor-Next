@@ -246,6 +246,31 @@ class RenPyRuntimeEnvironmentTest {
     }
 
     @Test
+    fun migrationRollsBackScriptsAndRootSavesWhenStateWriteFails() {
+        val root = kotlin.io.path.createTempDirectory("renpy-save-state-failure").toFile()
+        try {
+            val game = File(root, "game").apply { mkdir() }
+            val source = File(game, "saves").apply { mkdir() }
+            File(source, "slot.save").writeText("source slot")
+            // 状态文件路径被目录占用，写完脚本后状态写入必定失败。
+            File(game, RenPyRuntimeEnvironment.MIGRATION_STATE_FILE_NAME).mkdir()
+
+            repeat(2) {
+                assertThrows(IOException::class.java) {
+                    RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(root, migrationReadme)
+                }
+                assertFalse(File(game, RenPyRuntimeEnvironment.EARLY_SAVE_DIR_FIX_SCRIPT_NAME).exists())
+                assertFalse(File(game, RenPyRuntimeEnvironment.SAVE_DIR_FIX_SCRIPT_NAME).exists())
+                assertFalse(File(root, "saves").exists())
+                assertTrue(File(source, "slot.save").isFile)
+                assertFalse(File(game, RenPyRuntimeEnvironment.MIGRATION_BACKUP_NAME).exists())
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun migrationDoesNotCommitMarkerOrKeepNewCopiesWhenScriptWriteFails() {
         val root = kotlin.io.path.createTempDirectory("renpy-save-script-failure").toFile()
         try {

@@ -137,7 +137,8 @@ object RenPyRuntimeEnvironment {
             .any { it.name.endsWith(".save") && !isSymbolicLinkSafely(it) && it.isFile }
         if (!hasSaveSlot) return 0
 
-        if (!rootSavesDir.isDirectory && !rootSavesDir.mkdir()) {
+        val createdRootSaves = !rootSavesDir.isDirectory
+        if (createdRootSaves && !rootSavesDir.mkdir()) {
             throw IOException("RENPY_SAVE_DIRECTORY_CREATE_FAILED")
         }
 
@@ -191,20 +192,29 @@ object RenPyRuntimeEnvironment {
                 }
             }
 
-        if (anyCopyFailed) {
+        // 迁移提交前任一步失败：撤销本次复制，并移除本次新建且已空的根 saves/。
+        fun rollbackCopies() {
             rollbackCreatedCopies(createdCopies)
+            if (createdRootSaves && rootSavesDir.isDirectory && !isSymbolicLinkSafely(rootSavesDir)) {
+                runCatching { rootSavesDir.delete() }
+            }
+        }
+        if (anyCopyFailed) {
+            rollbackCopies()
             throw IOException("RENPY_SAVE_COPY_FAILED")
         }
         // 修复脚本必须都已提交后，才能将迁移记为完成。
-        try {
+        val rollbackScripts = try {
             writeSaveDirFixScripts(gameDir, gameCanonical)
         } catch (failure: Exception) {
-            rollbackCreatedCopies(createdCopies)
+            rollbackCopies()
             throw failure
         }
         val committedSourceManifest = saveManifest(gameSavesDir, sourcePath)
         if (committedSourceManifest == null || committedSourceManifest != sourceManifest) {
-            rollbackCreatedCopies(createdCopies)
+            // 先撤销脚本，避免游戏被重定向到已清理的根 saves/。
+            rollbackScripts()
+            rollbackCopies()
             throw IOException("RENPY_SAVE_SOURCE_CHANGED")
         }
         val stateJson = JSONObject()
@@ -217,14 +227,16 @@ object RenPyRuntimeEnvironment {
         try {
             writeTextIdempotently(stateFile, stateJson, gameCanonical)
         } catch (failure: Exception) {
-            rollbackCreatedCopies(createdCopies)
+            rollbackScripts()
+            rollbackCopies()
             throw failure
         }
         backupGameSaves(gameSavesDir, gameDir, readmeContent, gameCanonical)
         return copied
     }
 
-    private fun writeSaveDirFixScripts(gameDir: File, gameCanonical: Path) {
+    /** 写入两份脚本并返回回滚动作：恢复写入前的内容，原先不存在的脚本则删除。 */
+    private fun writeSaveDirFixScripts(gameDir: File, gameCanonical: Path): () -> Unit {
         val targets = listOf(
             File(gameDir, EARLY_SAVE_DIR_FIX_SCRIPT_NAME),
             File(gameDir, SAVE_DIR_FIX_SCRIPT_NAME),
@@ -232,11 +244,7 @@ object RenPyRuntimeEnvironment {
         val previousContents = targets.associateWith { target ->
             if (target.isFile && !isSymbolicLinkSafely(target)) target.readBytes() else null
         }
-        try {
-            targets.forEach { target ->
-                writeTextIdempotently(target, SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
-            }
-        } catch (failure: Exception) {
+        val rollback = {
             targets.asReversed().forEach { target ->
                 val previous = previousContents[target]
                 if (previous != null) {
@@ -247,8 +255,16 @@ object RenPyRuntimeEnvironment {
                     runCatching { target.delete() }
                 }
             }
+        }
+        try {
+            targets.forEach { target ->
+                writeTextIdempotently(target, SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
+            }
+        } catch (failure: Exception) {
+            rollback()
             throw failure
         }
+        return rollback
     }
 
     private fun backupGameSaves(
