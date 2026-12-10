@@ -157,10 +157,11 @@ internal class GamePatchOverlay(gameRoot: File) {
         planned.firstOrNull { it.file.path.lowercase(Locale.ROOT) in directories }?.let {
             throw GamePatchException(TARGET_IS_DIRECTORY, it.file.path)
         }
-        val usable = root.usableSpace
-        if (usable > 0 && usable < totalBytes + FREE_SPACE_HEADROOM) {
-            throw GamePatchException(NOT_ENOUGH_SPACE, totalBytes.toString())
-        }
+            val usable = root.usableSpace
+            if (usable > 0 && usable < totalBytes + FREE_SPACE_HEADROOM) {
+                // detail 是「还差多少」，不是补丁总大小：文案写的是「至少还需要 %1$s」
+                throw GamePatchException(NOT_ENOUGH_SPACE, (totalBytes + FREE_SPACE_HEADROOM - usable).toString())
+            }
         // 深的在前：回滚与卸载时先删子目录再删父目录
         val dirs = createdDirs.keys.sortedByDescending { it.count { ch -> ch == '/' } }
         return Plan(source.name, planned, source.skipped, totalBytes, dirs)
@@ -251,9 +252,24 @@ internal class GamePatchOverlay(gameRoot: File) {
         }
     }
 
-    /** 移除安装记录但不碰游戏文件：原文件的备份已丢失、无法还原时的最后出路。 */
+    /**
+     * 移除安装记录但不碰游戏文件：原文件的备份已丢失、无法还原时的最后出路。
+     *
+     * 记录里 `original == true` 的 `.vanilla.bak` 一并删掉。否则它们会留在游戏目录里，之后任何覆盖
+     * 同名路径的补丁都会在预演阶段被 `BACKUP_EXISTS` 拒绝，而那时已没有记录，页面也就没有清理入口。
+     */
     fun forget() {
+        // 账本读不出来（损坏、被别的工具写坏）时正是最需要这条出路的时候：读失败按「没有可清理的记录」处理，
+        // 继续往下写空记录；真正的 IO 失败仍由下面的 write 抛出
+        val record = try {
+            read()
+        } catch (_: GamePatchException) {
+            null
+        }
         write(null)
+        record?.files?.filter { it.original }?.forEach { file ->
+            runCatching { deleteFile(safeBackupOf(safeFileAt(file.path), file.path)) }
+        }
         runCatching { deleteJournal() }
     }
 
@@ -517,8 +533,15 @@ internal class GamePatchOverlay(gameRoot: File) {
         if (journalFile.length() > MAX_JOURNAL_BYTES) {
             throw GamePatchException(RECOVERY_FAILED, related = "JOURNAL_TOO_LARGE")
         }
+        // 每行都以 \n 结尾（journalAppend 一次写完整行）。末行没有换行说明写入被截断：
+        // 那半行可能是一个真实路径的前缀，按半截路径去回滚会跳过真正要还原的文件，
+        // 最后记录被删、原文件只剩 .vanilla.bak。宁可报收不了尾，保留记录让用户处置
+        val raw = journalFile.readText()
+        if (raw.isNotEmpty() && !raw.endsWith('\n')) {
+            throw GamePatchException(RECOVERY_FAILED, related = "JOURNAL_TRUNCATED")
+        }
         val steps = LinkedHashMap<String, Char>()
-        journalFile.readLines().forEach { line ->
+        raw.lineSequence().forEach { line ->
             if (line.isEmpty()) return@forEach
             val (step, path) = if (line.length >= 3 && line[1] == ' ' &&
                 line[0].let { it == BACKUP_STEP || it == WRITE_STEP || it == RESTORE_STEP }) {

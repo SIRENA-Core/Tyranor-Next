@@ -130,6 +130,27 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun forgetAlsoDropsLeftoverBackupsSoTheSamePathsCanBePatchedAgain() {
+        // 记录被移除时若把 .vanilla.bak 留在原地，之后覆盖同名路径的补丁会在预演阶段被
+        // BACKUP_EXISTS 拒绝，而那时已经没有记录、页面也没有清理入口
+        File(game, "CHS.TBL.vanilla.bak").writeText("vanilla")
+        File(game, "CHS.TBL").writeText("patched")
+        writeLedger(
+            GamePatchState.INSTALLED,
+            listOf(GamePatchFile("CHS.TBL", original = true, size = 7)),
+            createdDirs = emptyList(),
+        )
+
+        overlay.forget()
+
+        assertNull(overlay.open().record)
+        assertFalse(File(game, "CHS.TBL.vanilla.bak").exists())
+        assertEquals("patched", File(game, "CHS.TBL").readText())
+        // 现在同一路径可以重新安装
+        assertTrue(overlay.plan(source("CHS.TBL" to "again")).files.isNotEmpty())
+    }
+
+    @Test
     fun planRefusesUnsafeAndRepeatedPaths() {
         assertCode(UNSAFE_PATH) { overlay.plan(source("../x.afa" to "x")) }
         assertCode(ARCHIVE_INVALID) { overlay.plan(source("CHS.TBL" to "a", "chs.tbl" to "b")) }
@@ -617,8 +638,10 @@ class GamePatchOverlayTest {
         // 记录里说「补丁新建了 Linked 这个目录」，但那个位置现在是指向游戏根之外的符号链接
         assumeTrue(createSymlink(outside, File(game, "Linked")))
 
-        // 删除「补丁新建的目录」不能顺着符号链接把外面的目录删掉
-        runCatching { overlay.uninstall() }
+        // 删除「补丁新建的目录」不能顺着符号链接把外面的目录删掉。
+        // 这一步是「跳过」而不是报错（removeCreatedDirs 对符号链接直接 return@forEach），
+        // 所以这里不收错误码，只要求卸载本身正常完成——用 runCatching 吞掉异常会让断言退化成恒真
+        assertEquals("x.ald", overlay.uninstall().files.single().path)
         assertTrue(outside.isDirectory)
         assertEquals("outside data", File(outside, "keep.txt").readText())
     }

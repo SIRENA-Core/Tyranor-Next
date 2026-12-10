@@ -6,10 +6,14 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.TRUNCATE_EXISTING
+import java.nio.file.StandardOpenOption.WRITE
 import java.security.MessageDigest
 
 /** 安装记录里的一个文件：[path] 是相对游戏根、已按磁盘真实大小写解析过的路径；[size] 为 -1 表示未知。 */
@@ -149,7 +153,7 @@ internal object GamePatchLedgerCodec {
         own.put("sizes", JSONArray(record.files.map { it.size }))
         val json = standard.dropLast(1) + ",\"tyranor\":$own}"
         // 超过 AliceHub 的上限就不写：装完却让它读不了记录，比提前拒绝更糟
-        if (json.toString().toByteArray(Charsets.UTF_8).size > MAX_LEDGER_BYTES) {
+        if (json.toByteArray(Charsets.UTF_8).size > MAX_LEDGER_BYTES) {
             throw GamePatchException(GamePatchErrorCode.PATCH_TOO_MANY_FILES, record.files.size.toString())
         }
         val parent = file.absoluteFile.parentFile ?: throw GamePatchException(GamePatchErrorCode.GAME_DIR_UNAVAILABLE)
@@ -160,11 +164,18 @@ internal object GamePatchLedgerCodec {
             throw GamePatchException(GamePatchErrorCode.IO, cause = failure)
         }
         try {
-            Files.newOutputStream(temp).use { output -> output.write(json.toString().toByteArray(Charsets.UTF_8)) }
+            // 记录是还原的唯一依据：写完必须 force 再改名，否则「rename 已生效、数据还在页缓存」
+            // 的崩溃窗口会留下 0 字节或半截账本，files[] 全丢、原文件再也还原不回去
+            FileChannel.open(temp, WRITE, TRUNCATE_EXISTING).use { channel ->
+                val bytes = ByteBuffer.wrap(json.toByteArray(Charsets.UTF_8))
+                while (bytes.hasRemaining()) channel.write(bytes)
+                channel.force(true)
+            }
             try {
                 Files.move(temp, file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
             } catch (_: AtomicMoveNotSupportedException) {
-                // 部分可移动存储 / FUSE 挂载不支持原子改名；退化成普通移动，记录本身仍是完整的
+                // 只有跨文件系统（EXDEV）才会走到这里；同目录改名在 FUSE 上也是 rename。
+                // 保留退化分支只为不把异常抛给调用方，记录本身仍是完整内容
                 Files.move(temp, file.toPath(), REPLACE_EXISTING)
             }
         } catch (failure: IOException) {
