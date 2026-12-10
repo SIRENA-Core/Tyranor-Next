@@ -10,7 +10,7 @@ import java.nio.file.Path
 /**
  * Ren'Py 外置模块的运行时环境管理：
  * 1. `configuration.json` 管理（策略 A）；
- * 2. `<游戏目录>/game/saves` 存档迁移至 `<游戏目录>/saves`、注入 `99-tyranor-next-renpy-saves-fix.rpy` 与 `README.txt` 提示。
+ * 2. 迁移 Ren'Py 存档、注入存档路径脚本并保留原目录备份。
  *
  * 插件读取路径（`PythonSDLActivity.loadConfig`）：
  * - 游戏目录在外部存储根下 → `<gameFolder>/configuration.json`
@@ -57,12 +57,14 @@ object RenPyRuntimeEnvironment {
     }
 
     const val SAVE_DIR_FIX_SCRIPT_NAME = "99-tyranor-next-renpy-saves-fix.rpy"
+    internal const val EARLY_SAVE_DIR_FIX_SCRIPT_NAME = "00-tyranor-next-renpy-saves-fix.rpy"
+    internal const val MIGRATION_BACKUP_NAME = "saves.bak"
     const val MIGRATION_README_NAME = "README.txt"
     const val MIGRATION_STATE_FILE_NAME = ".tyranor-renpy-saves.json"
 
     internal val SAVE_DIR_FIX_SCRIPT_CONTENT =
         """
-        init 999 python:
+        python early:
             import os
             _tyranor_basedir = getattr(config, "basedir", None)
             if _tyranor_basedir:
@@ -71,68 +73,67 @@ object RenPyRuntimeEnvironment {
                     config.savedir = _tyranor_savedir
         """.trimIndent() + "\n"
 
-    internal val MIGRATION_README_CONTENT =
-        """
-        [中文]
-        存档位置已经从当前目录（game/saves/）移动到游戏根目录下的 saves/ 文件夹。
-        Tyranor-Next 已自动将此处的存档复制到 ../saves/，并在 game/ 下生成了 99-tyranor-next-renpy-saves-fix.rpy，使移动端与桌面端统一读取 saves/。
-        请在进入游戏并确认存档加载成功后，安全删除本文件夹（game/saves/）。
-
-        [English]
-        Your save location has been moved from this folder (game/saves/) to the saves/ folder in the game root directory.
-        Tyranor-Next has automatically copied your saves to ../saves/ and created game/99-tyranor-next-renpy-saves-fix.rpy so both mobile and desktop versions read from saves/.
-        Once you launch the game and confirm your saves load properly, you may safely delete this folder (game/saves/).
-
-        [日本語]
-        セーブデータの保存先は現在のフォルダ（game/saves/）からゲームルート直下の saves/ フォルダへ移動しました。
-        Tyranor-Next はこのフォルダ内のセーブデータを ../saves/ に自動コピーし、モバイル版とPC版が共通して saves/ を参照するよう game/99-tyranor-next-renpy-saves-fix.rpy を作成しました。
-        ゲームを起動してセーブデータが正常に読み込めることを確認した後、このフォルダ（game/saves/）を削除して構いません。
-        """.trimIndent() + "\n"
-
     /**
      * 兼容将存档写入 `<游戏目录>/game/saves` 的 Ren'Py 游戏：
-     * 1. 若 `<游戏目录>/game/saves` 存在实际存档文件（排除仅 README.txt），则非破坏性复制到 `<游戏目录>/saves`；
-     * 2. 在 `<游戏目录>/game/` 下写入 `99-tyranor-next-renpy-saves-fix.rpy`，将游戏 `config.savedir` 覆写为 `<游戏目录>/saves`；
-     * 3. 在 `<游戏目录>/game/saves/README.txt` 写入多语言提示，告知用户确认加载成功后可删除该文件夹。
+     * 1. 若 `game/saves` 下至少有一个普通的 `.save` 文件，则准备根目录的 `saves` 并复制已有存档；
+     * 2. 写入 00 和 99 两份 `python early` 脚本，将 `config.savedir` 指向根目录的 `saves`；
+     * 3. 将原目录移动到 `game/saves.bak`，写入迁移说明，并在原路径创建空文件。
      */
-    fun migrateGameSavesToRootSaves(gameRoot: File): Int {
+    @Synchronized
+    fun migrateGameSavesToRootSaves(gameRoot: File, readmeContent: String): Int {
         if (!gameRoot.isDirectory) return 0
         val rootCanonical = runCatching { gameRoot.canonicalFile.toPath() }.getOrNull() ?: return 0
         val gameDir = File(gameRoot, "game")
-        val gameSavesDir = File(gameDir, "saves")
-        if (!gameDir.isDirectory || !gameSavesDir.isDirectory) return 0
-        if (isSymbolicLinkSafely(gameDir) || isSymbolicLinkSafely(gameSavesDir)) return 0
-
+        if (!gameDir.isDirectory || isSymbolicLinkSafely(gameDir)) return 0
         val gameCanonical = runCatching { gameDir.canonicalFile.toPath() }.getOrNull() ?: return 0
-        val sourcePath = runCatching { gameSavesDir.canonicalFile.toPath() }.getOrNull() ?: return 0
-        if (!gameCanonical.startsWith(rootCanonical) || !sourcePath.startsWith(gameCanonical)) return 0
+        if (!gameCanonical.startsWith(rootCanonical)) return 0
 
         val rootSavesDir = File(gameRoot, "saves")
         if (isSymbolicLinkSafely(rootSavesDir)) return 0
         if (rootSavesDir.exists() && !rootSavesDir.isDirectory) return 0
         val targetPath = runCatching { rootSavesDir.canonicalFile.toPath() }.getOrNull() ?: return 0
-        if (!targetPath.startsWith(rootCanonical) || sourcePath == targetPath) return 0
+        if (!targetPath.startsWith(rootCanonical)) return 0
 
-        val scriptFile = File(gameDir, SAVE_DIR_FIX_SCRIPT_NAME)
-        val readmeFile = File(gameSavesDir, MIGRATION_README_NAME)
+        val gameSavesDir = File(gameDir, "saves")
+        if (isSymbolicLinkSafely(gameSavesDir)) return 0
         val stateFile = File(gameDir, MIGRATION_STATE_FILE_NAME)
-        if (isMigrationCompleted(stateFile)) {
-            if (rootSavesDir.isDirectory) {
-                writeTextIdempotently(scriptFile, SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
+        val migrated = isMigrationCompleted(stateFile)
+        val scriptFile = File(gameDir, SAVE_DIR_FIX_SCRIPT_NAME)
+        if (!gameSavesDir.isDirectory) {
+            if (rootSavesDir.isDirectory &&
+                (migrated ||
+                    File(gameDir, EARLY_SAVE_DIR_FIX_SCRIPT_NAME).isFile ||
+                    (scriptFile.isFile && !isSymbolicLinkSafely(scriptFile))) &&
+                writeSaveDirFixScripts(gameDir, gameCanonical)
+            ) {
+                if (!gameSavesDir.exists()) {
+                    runCatching { gameSavesDir.createNewFile() }
+                }
             }
             return 0
         }
 
-        val hasMigratableSaves = hasMigratableSaveFiles(
-            gameSavesDir = gameSavesDir,
-            sourcePath = sourcePath,
-        )
-        if (!hasMigratableSaves) return 0
+        val sourcePath = runCatching { gameSavesDir.canonicalFile.toPath() }.getOrNull() ?: return 0
+        if (!sourcePath.startsWith(gameCanonical)) return 0
+
+        if (sourcePath == targetPath) return 0
+
+        val hasSaveSlot = gameSavesDir.walkTopDown()
+            .onEnter { !isSymbolicLinkSafely(it) }
+            .any { it.name.endsWith(".save") && !isSymbolicLinkSafely(it) && it.isFile }
+        if (!hasSaveSlot) return 0
+
+        if (!rootSavesDir.isDirectory && !rootSavesDir.mkdir()) return 0
 
         var copied = 0
         var anyCopyFailed = false
         gameSavesDir.walkTopDown()
-            .onEnter { dir -> !isSymbolicLinkSafely(dir) }
+            .onEnter { dir ->
+                val safe = !isSymbolicLinkSafely(dir)
+                if (!safe) anyCopyFailed = true
+                safe
+            }
+            .onFail { _, _ -> anyCopyFailed = true }
             .forEach { file ->
                 if (isSymbolicLinkSafely(file)) {
                     if (file != gameSavesDir) anyCopyFailed = true
@@ -169,20 +170,65 @@ object RenPyRuntimeEnvironment {
                 }
             }
 
-        if (rootSavesDir.isDirectory && (copied > 0 || !anyCopyFailed)) {
-            writeTextIdempotently(scriptFile, SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
-        }
-        if (rootSavesDir.isDirectory && !anyCopyFailed) {
-            writeTextIdempotently(readmeFile, MIGRATION_README_CONTENT, sourcePath)
-            val stateJson = JSONObject()
-                .put("version", 1)
-                .put("migrated", true)
-                .put("copied", copied)
-                .put("migratedAt", System.currentTimeMillis())
-                .toString()
-            writeTextIdempotently(stateFile, stateJson, gameCanonical)
+        if (!anyCopyFailed && rootSavesDir.isDirectory) {
+            completeMigration(
+                gameDir,
+                gameCanonical,
+                stateFile,
+                gameSavesDir,
+                readmeContent,
+                copied,
+            )
         }
         return copied
+    }
+
+    private fun writeSaveDirFixScripts(gameDir: File, gameCanonical: Path): Boolean =
+        writeTextIdempotently(File(gameDir, EARLY_SAVE_DIR_FIX_SCRIPT_NAME), SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical) &&
+            writeTextIdempotently(File(gameDir, SAVE_DIR_FIX_SCRIPT_NAME), SAVE_DIR_FIX_SCRIPT_CONTENT, gameCanonical)
+
+    private fun completeMigration(
+        gameDir: File,
+        gameCanonical: Path,
+        stateFile: File,
+        gameSavesDir: File,
+        readmeContent: String,
+        copied: Int,
+    ) {
+        if (!writeSaveDirFixScripts(gameDir, gameCanonical)) return
+        val stateJson = JSONObject()
+            .put("version", 1)
+            .put("migrated", true)
+            .put("copied", copied)
+            .put("migratedAt", System.currentTimeMillis())
+            .toString()
+        if (!writeTextIdempotently(stateFile, stateJson, gameCanonical)) return
+        backupGameSaves(gameSavesDir, gameDir, readmeContent, gameCanonical)
+    }
+
+    private fun backupGameSaves(
+        source: File,
+        gameDir: File,
+        readmeContent: String,
+        gameCanonical: Path,
+    ) {
+        val backup = nextBackupDirectory(gameDir) ?: return
+        if (runCatching { Files.move(source.toPath(), backup.toPath()) }.isFailure) return
+        runCatching { source.createNewFile() }
+        writeTextIdempotently(File(backup, MIGRATION_README_NAME), readmeContent, gameCanonical)
+    }
+
+    private fun nextBackupDirectory(gameDir: File): File? {
+        val primary = File(gameDir, MIGRATION_BACKUP_NAME)
+        if (!primary.exists() && !isSymbolicLinkSafely(primary)) return primary
+
+        var index = 1
+        while (index < Int.MAX_VALUE) {
+            val candidate = File(gameDir, "$MIGRATION_BACKUP_NAME.$index")
+            if (!candidate.exists() && !isSymbolicLinkSafely(candidate)) return candidate
+            index++
+        }
+        return null
     }
 
     private fun isMigrationCompleted(stateFile: File): Boolean {
@@ -190,24 +236,6 @@ object RenPyRuntimeEnvironment {
         if (stateFile.length() > 8192L) return false
         return runCatching { JSONObject(stateFile.readText()).optBoolean("migrated", false) }
             .getOrDefault(false)
-    }
-
-    private fun hasMigratableSaveFiles(
-        gameSavesDir: File,
-        sourcePath: Path,
-    ): Boolean {
-        var found = false
-        gameSavesDir.walkTopDown()
-            .onEnter { dir -> !isSymbolicLinkSafely(dir) }
-            .forEach { file ->
-                if (found || isSymbolicLinkSafely(file) || !file.isFile) return@forEach
-                val fileCanonical = runCatching { file.canonicalFile.toPath() }.getOrNull() ?: return@forEach
-                if (!fileCanonical.startsWith(sourcePath)) return@forEach
-                val relative = sourcePath.relativize(fileCanonical)
-                if (relative.nameCount == 1 && relative.toString() == MIGRATION_README_NAME) return@forEach
-                found = true
-            }
-        return found
     }
 
     private fun writeTextIdempotently(targetFile: File, content: String, allowedRoot: Path): Boolean {

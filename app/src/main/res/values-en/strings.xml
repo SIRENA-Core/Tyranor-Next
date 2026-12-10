@@ -1042,6 +1042,7 @@
     <string name="engine_settings_renpy86_virtual_keys">On-screen keys</string>
     <string name="engine_settings_renpy86_gamepad">JoiPlay virtual gamepad</string>
     <string name="engine_settings_renpy86_update_check">Check for runtime updates</string>
+    <string name="renpy_save_migration_readme">Existing saves have been copied to saves/ in the game root. Tyranor-Next created game/00-tyranor-next-renpy-saves-fix.rpy and game/99-tyranor-next-renpy-saves-fix.rpy to set the save path during script loading. The original game/saves/ directory was moved to game/saves.bak/. If that backup directory already exists, the new backup uses a numbered name such as saves.bak.1. game/saves is now an empty file to prevent the runtime from recreating that directory.</string>
 
     <string name="engine_settings_ruffle_card">Ruffle module</string>
     <string name="engine_settings_ruffle_module_status">Module status</string>

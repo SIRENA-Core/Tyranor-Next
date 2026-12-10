@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.core.engine.runtime.RuntimeModuleContract
 import com.tyranor.next.core.settings.EngineSettingsStore
 import org.json.JSONObject
@@ -20,7 +22,7 @@ import java.io.File
  * - settings 来自 Ren'Py 设置里单独的「Ren'Py 8.6 运行时」分区（[EngineSettingsStore.RenPy86]），按运行时的
  *   `{"version":1,"values":{...}}` 格式全量下发。JoiPlay 插件的 renpy_* 开关不下发：两者默认值不同
  *   （插件默认关闭自动存档与垂直同步，运行时默认跟随游戏）。
- * - 不同步 JoiPlay 的 configuration.json；存档由 Ren'Py 写到 `<游戏目录>/saves`（若 `<游戏目录>/game/saves` 已有存档则迁移至 `<游戏目录>/saves` 并写入 `99-tyranor-next-renpy-saves-fix.rpy` 统一路径）。
+ * - 不同步 JoiPlay 的 configuration.json；存档由 Ren'Py 写到 `<游戏目录>/saves`，沿用 [RenPyRuntimeEnvironment] 的存档迁移流程。
  * - 运行时自己检查更新，这里不声明 [updateSource]；安装入口打开发布页，由用户下载 APK（资产名带版本号）。
  * - versionCode 至少 8060003（8.6.0-r3）：这是第一个使用当前包名与启动协议的版本。
  */
@@ -43,7 +45,10 @@ object RenPy86ExternalEngineModule : ExternalEngineModule {
         if (folder.isNotBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // 兼容桌面版 / Winlator 写入 <游戏目录>/game/saves 的存档：迁移到 <游戏目录>/saves 并覆写脚本（仅 Android 11+，非致命）
             runCatching {
-                RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(File(folder))
+                RenPyRuntimeEnvironment.migrateGameSavesToRootSaves(
+                    File(folder),
+                    AppLocaleController.wrap(context).getString(R.string.renpy_save_migration_readme),
+                )
             }.onFailure { t ->
                 Log.w("RenPy86Module", "Failed to migrate game/saves for $folder", t)
             }

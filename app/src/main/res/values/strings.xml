@@ -1042,6 +1042,7 @@
     <string name="engine_settings_renpy86_virtual_keys">屏幕虚拟按键</string>
     <string name="engine_settings_renpy86_gamepad">JoiPlay 虚拟手柄</string>
     <string name="engine_settings_renpy86_update_check">检查运行时更新</string>
+    <string name="renpy_save_migration_readme">已有存档已复制到游戏根目录的 saves/。Tyranor-Next 已在 game/ 下创建 00-tyranor-next-renpy-saves-fix.rpy 和 99-tyranor-next-renpy-saves-fix.rpy，在脚本加载阶段设置存档位置。原 game/saves/ 目录已移至 game/saves.bak/；若该备份目录已存在，新备份会使用 saves.bak.1 等编号名称。game/saves 现在是空文件，用于避免运行时重新创建该目录。</string>
 
     <string name="engine_settings_ruffle_card">Ruffle 外置模块</string>
     <string name="engine_settings_ruffle_module_status">模块状态</string>

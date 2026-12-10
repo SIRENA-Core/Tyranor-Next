@@ -1042,6 +1042,7 @@
     <string name="engine_settings_renpy86_virtual_keys">画面上の仮想キー</string>
     <string name="engine_settings_renpy86_gamepad">JoiPlay 仮想ゲームパッド</string>
     <string name="engine_settings_renpy86_update_check">ランタイムの更新を確認</string>
+    <string name="renpy_save_migration_readme">既存のセーブデータはゲームルートの saves/ にコピーされました。Tyranor-Next はスクリプト読み込み時に保存先を設定するため、game/00-tyranor-next-renpy-saves-fix.rpy と game/99-tyranor-next-renpy-saves-fix.rpy を作成しました。元の game/saves/ フォルダは game/saves.bak/ に移動しました。バックアップが既にある場合、新しいバックアップには saves.bak.1 などの番号が付きます。game/saves はランタイムによるフォルダ再作成を防ぐ空ファイルになっています。</string>
 
     <string name="engine_settings_ruffle_card">Ruffle 外部モジュール</string>
     <string name="engine_settings_ruffle_module_status">モジュールの状態</string>
