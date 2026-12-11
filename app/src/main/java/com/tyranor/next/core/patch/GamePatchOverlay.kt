@@ -569,7 +569,21 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         val target = safeFileAt(file.path)
         // 提交被拒（日志有 `X`）说明这条落点从未被本次安装取得：无论是不是覆盖项，
         // 落点上的文件都可能是「复制耗时期间」别人放下的，回滚一律不碰它。
-        if (file.path in facts.abandoned) throw GamePatchException(TARGET_CHANGED, file.path)
+        if (file.path in facts.abandoned) {
+            // 用户按提示把后来文件移走后，落点可能已经空了：这时不该再永久卡住。
+            // 落点仍被占用才继续拒绝。
+            if (attributesOrNull(target) != null) throw GamePatchException(TARGET_CHANGED, file.path)
+            if (!file.original) return
+            // 覆盖项：落点已空，把备份安全还原回去（abandoned 只用于拒绝删除，不阻止还原）
+            val abandonedBackup = safeBackupOf(target, file.path)
+            val abandonedAttributes = attributesOrNull(abandonedBackup)
+            if (abandonedAttributes?.isRegularFile != true) throw GamePatchException(BACKUP_MISSING, file.path)
+            restoreFromBackup(
+                file, target, abandonedBackup, abandonedAttributes,
+                facts.targets, facts.targetFingerprints, facts.unreadableTargets, emptySet(), facts.restored,
+            )
+            return
+        }
         if (!file.original) {
             // 占位登记与开始写入都说明这条路径上的文件是本次安装建的（占位本身也是我们建的
             // 空文件），两种情况都要清掉，否则中断会留下一个 0 字节文件被下次预演当成原文件。
@@ -699,6 +713,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         targetFingerprints: Map<String, String>,
         unreadableTargets: Set<String>,
         abandonedTargets: Set<String>,
+        restoredIdentities: Map<String, Pair<Long, Long>> = emptyMap(),
     ) {
         // 还原是「先删目标、再把备份改名回来」。若在这两步之间中断，用户可能已经在空位放进
         // 自己的文件，而下次恢复只看「备份还在」就会把那个文件删掉——它没有自己的备份。
@@ -1175,7 +1190,11 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
                 bucket[parts[0]] = size to mtime
             }
             RecoveryFacts(restored, targets, targetFingerprints, unreadableTargets, abandoned)
-        }.getOrDefault(RecoveryFacts.EMPTY)
+        }.getOrElse { failure ->
+            // 日志存在却读不出来时不能退化成「没有登记」：那会让恢复把当前文件重新登记成
+            // 待删目标并删掉。给类型化错误，保留文件、备份与账本，交给用户处理。
+            throw GamePatchException(RECOVERY_FAILED, cause = failure)
+        }
     }
 
     /** 日志里是否有任何非空行（含 `T`/`F` 这类不带步骤语义的辅助行）。读不到按「没有内容」处理。 */

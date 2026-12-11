@@ -57,7 +57,9 @@ internal fun GamePatchException.toGamePatchMessage(context: Context): String {
         GamePatchErrorCode.PATCH_IS_GAME_DIR ->
             localized.getString(R.string.game_dir_patch_error_is_game_dir)
         GamePatchErrorCode.ARCHIVE_NAME_ENCODING ->
-            localized.getString(R.string.game_dir_patch_error_name_encoding)
+            // detail 里是那条条目的转义名（core 用 describeName 生成）：不传进去，
+            // 文案新增的 %1$s 就永远是空的，用户拿不到可用于定位的条目名。
+            localized.getString(R.string.game_dir_patch_error_name_encoding, path)
         GamePatchErrorCode.ARCHIVE_EMPTY ->
             localized.getString(R.string.game_dir_patch_error_archive_empty)
         GamePatchErrorCode.LEDGER_CORRUPT ->

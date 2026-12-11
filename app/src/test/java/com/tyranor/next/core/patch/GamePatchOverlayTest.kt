@@ -834,6 +834,8 @@ class GamePatchOverlayTest {
         File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
         File(game, "CHS.TBL").writeText("tbl")
         File(game, GamePatchPaths.JOURNAL_FILE).writeText("R Data/CG.afa\n")
+        // 真实现场是「原文件已被删、落点为空」：不删掉它，用例无法证明恢复能处理缺失的落点
+        assertTrue(File(game, "Data/CG.afa").delete())
 
         val overview = overlay.open()
 
