@@ -129,6 +129,13 @@ class GamePatchSourceTest {
     }
 
     @Test
+    fun refusesAnArchiveWhoseSegmentIsTooLongEvenForAnUnanchoredAsset() {
+        // 超长段会让路径解析失败；非锚点资源若按「无关文件」跳过，补丁会缺文件却报安装成功
+        val overlong = "Data/" + "a".repeat(256) + ".tbl"
+        assertCode(UNSAFE_PATH) { GamePatchSourceReader.read(zip(overlong to "x", "CHS.afa" to "a"), profile) }
+    }
+
+    @Test
     fun refusesEntriesThatEscapeTheArchiveWhateverTheyAre() {
         assertCode(UNSAFE_PATH) { GamePatchSourceReader.read(zip("../evil.afa" to "x"), profile) }
         assertCode(UNSAFE_PATH) { GamePatchSourceReader.read(zip("../notes.txt" to "x", "CHS.afa" to "a"), profile) }
@@ -223,7 +230,13 @@ class GamePatchSourceTest {
         return file
     }
 
-    private data class MixedZipEntry(val name: String, val text: String, val utf8: Boolean)
+    /** [forgedCrc] 用于构造「声明大小一致、CRC 不符」的损坏条目；为 null 时按真实内容计算。 */
+    private data class MixedZipEntry(
+        val name: String,
+        val text: String,
+        val utf8: Boolean,
+        val forgedCrc: Int? = null,
+    )
 
     private fun mixedFlagZip(entries: List<MixedZipEntry>): File {
         val file = File(temporary.newFolder(), "mixed-flags.zip")
@@ -233,7 +246,7 @@ class GamePatchSourceTest {
         entries.forEach { entry ->
             val name = entry.name.toByteArray(if (entry.utf8) Charsets.UTF_8 else Charsets.ISO_8859_1)
             val data = entry.text.toByteArray(Charsets.UTF_8)
-            val crc = java.util.zip.CRC32().apply { update(data) }.value.toInt()
+            val crc = entry.forgedCrc ?: java.util.zip.CRC32().apply { update(data) }.value.toInt()
             val flags = if (entry.utf8) 0x800 else 0
             offsets += local.size()
             DataOutputStream(local).apply {
@@ -245,7 +258,7 @@ class GamePatchSourceTest {
         entries.forEachIndexed { index, entry ->
             val name = entry.name.toByteArray(if (entry.utf8) Charsets.UTF_8 else Charsets.ISO_8859_1)
             val data = entry.text.toByteArray(Charsets.UTF_8)
-            val crc = java.util.zip.CRC32().apply { update(data) }.value.toInt()
+            val crc = entry.forgedCrc ?: java.util.zip.CRC32().apply { update(data) }.value.toInt()
             val flags = if (entry.utf8) 0x800 else 0
             DataOutputStream(central).apply {
                 writeIntLE(0x02014b50); writeShortLE(20); writeShortLE(20)

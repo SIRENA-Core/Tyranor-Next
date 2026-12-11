@@ -269,6 +269,19 @@ class GamePatchLedgerTest {
         }
     }
 
+    @Test
+    fun aCorruptCreatedDirsFieldIsNotTreatedAsAnExternalLedger() {
+        // 扩展里有 createdDirs 却不是数组时若读成 null，卸载会走 AliceHub 那一套清理（删空父目录），
+        // 把本应用记录过的、原本就存在的目录也删掉。
+        val file = ledger()
+        GamePatchLedgerCodec.write(file, record("patch.zip", "patch.zip"))
+        val rewritten = file.readText().replace("\"createdDirs\":[]", "\"createdDirs\":\"broken\"")
+        assertTrue(rewritten.contains("\"createdDirs\":\"broken\""))
+        file.writeText(rewritten)
+        val failure = assertThrows(GamePatchException::class.java) { GamePatchLedgerCodec.read(file) }
+        assertEquals(GamePatchErrorCode.LEDGER_CORRUPT, failure.code)
+    }
+
     private fun record(name: String, version: String) = GamePatchRecord(
         name = name,
         version = version,

@@ -45,6 +45,18 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun installRefusesAnEntryWhoseBytesDoNotMatchItsRecordedCrc() {
+        // 长度一致但内容被改过的条目：不比对 CRC 就会把损坏的资源写进游戏目录并报安装成功。
+        val before = snapshot()
+        val failure = assertThrows(GamePatchException::class.java) {
+            overlay.install(overlay.plan(forgedCrcSource("CHS.TBL", "tbl", forgedCrc = 0xDEADBEEFL)))
+        }
+        assertEquals(ARCHIVE_INVALID, failure.code)
+        assertEquals(before, snapshot())
+        assertNull(GamePatchLedgerCodec.read(ledgerFile))
+    }
+
+    @Test
     fun installReplacesAndAddsThenUninstallRestoresByteForByte() {
         val before = snapshot()
         val plan = overlay.plan(source("Data/CG.afa" to "patched", "CHS.TBL" to "tbl", "New/x.ald" to "xxx"))
@@ -175,6 +187,9 @@ class GamePatchOverlayTest {
     fun planRefusesUnsafeAndRepeatedPaths() {
         assertCode(UNSAFE_PATH) { overlay.plan(source("../x.afa" to "x")) }
         assertCode(ARCHIVE_INVALID) { overlay.plan(source("CHS.TBL" to "a", "chs.tbl" to "b")) }
+        // 只差 `ı`(U+0131) 与 `i` 的两个条目在磁盘解析里是同一个文件（matchExisting 用
+        // equals(ignoreCase = true)），预演必须按同一规则拒绝，不能等到安装阶段才冲突回滚。
+        assertCode(ARCHIVE_INVALID) { overlay.plan(source("I.afa" to "a", "\u0131.afa" to "b")) }
     }
 
     @Test
@@ -292,7 +307,13 @@ class GamePatchOverlayTest {
         File(game, "Rance10.ain.vanilla.bak").writeBytes(byteArrayOf(1, 2, 3, 4))
         // 第一次回滚把 CG.afa 还原完就把进程杀了：日志随之记到 R，备份已经改回原名
         File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\nW Data/CG.afa\nR Data/CG.afa\nB Rance10.ain\n")
-        File(game, "Data/CG.afa.vanilla.bak").renameTo(File(game, "Data/CG.afa"))
+        // 改名失败会让备份留在原地，随后的 open() 走普通还原分支也能通过最终断言，
+        // 这条用例就失去它声称覆盖的「日志为 R、备份已移回原名」分支。先把这几项断言死。
+        // 按 restore() 的真实顺序：先删掉落点上的补丁文件，再把备份改名回去
+        assertTrue(File(game, "Data/CG.afa").delete())
+        assertTrue(File(game, "Data/CG.afa.vanilla.bak").renameTo(File(game, "Data/CG.afa")))
+        assertFalse(File(game, "Data/CG.afa.vanilla.bak").exists())
+        assertEquals("original cg", File(game, "Data/CG.afa").readText())
 
         // 第二次回滚必须能继续把 Rance10.ain 也还原：不能把「R 且备份不在」当成外部删除
         val overview = overlay.open()
@@ -453,7 +474,10 @@ class GamePatchOverlayTest {
         GamePatchLedgerCodec.write(ledgerFile, record.copy(state = GamePatchState.REMOVING))
         File(game, GamePatchPaths.JOURNAL_FILE).writeText("R Data/CG.afa\n")
         // 第一次恢复把 CG.afa 还原完，然后再次被打断
-        File(game, "Data/CG.afa.vanilla.bak").renameTo(File(game, "Data/CG.afa"))
+        assertTrue(File(game, "Data/CG.afa").delete())
+        assertTrue(File(game, "Data/CG.afa.vanilla.bak").renameTo(File(game, "Data/CG.afa")))
+        // 断言改名确实生效：否则第二次恢复走的是普通还原分支，用例名不副实
+        assertFalse(File(game, "Data/CG.afa.vanilla.bak").exists())
 
         // 第二次恢复必须还能继续：日志里那一条不能被清掉
         val overview = overlay.open()
@@ -735,6 +759,13 @@ class GamePatchOverlayTest {
     )
 
     private fun entry(path: String, text: String) = GamePatchFileEntry(path, text.length.toLong()) { text.byteInputStream() }
+
+    /** 声明长度与内容一致、但 CRC 记录被改过的条目：只有比对校验值才能发现。 */
+    private fun forgedCrcSource(path: String, text: String, forgedCrc: Long) = GamePatchSource(
+        "patch.zip",
+        listOf(GamePatchFileEntry(path, text.length.toLong(), forgedCrc) { text.byteInputStream() }),
+        0,
+    )
 
     /** 游戏目录的全部内容：相对路径 → 每个字节的十进制串（字节数组本身按引用比较，不能直接断言）。 */
     private fun snapshot(): Map<String, String> = game.walkTopDown().filter { it.isFile }

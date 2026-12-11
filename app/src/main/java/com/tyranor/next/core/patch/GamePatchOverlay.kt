@@ -26,6 +26,7 @@ import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileSystemException
 import java.nio.file.Files
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
 import java.nio.file.StandardOpenOption.APPEND
@@ -145,7 +146,10 @@ internal class GamePatchOverlay(gameRoot: File) {
         for (entry in source.entries) {
             val parts = GamePatchPaths.segments(entry.path) ?: throw GamePatchException(UNSAFE_PATH, entry.path)
             val path = resolver.resolve(parts)
-            if (!seen.add(path.lowercase(Locale.ROOT))) throw GamePatchException(ARCHIVE_INVALID, path)
+            // 判重必须与磁盘解析同规则：`matchExisting` 用 `equals(ignoreCase = true)`，而
+            // `lowercase()` 不把 `ı`(U+0131) 折成 `i`，两份只差这类字符的条目会一起通过预演，
+            // 安装时第二项却被解析成同一个文件，报 TARGET_CHANGED 再回滚。
+            if (!seen.add(canonicalKey(path))) throw GamePatchException(ARCHIVE_INVALID, path)
             val original = inspect(path)
             // 备份是否残留与落点现状无关：安装中断后原文件可能已被改名成 `.vanilla.bak` 而落点变空，
             // 此时按「新增」处理会绕过备份检查，装完再卸载只会删掉补丁文件，原文件再也回不到原名。
@@ -175,7 +179,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         // 同一个包里出现「A」与「A/x.ald」这类文件/目录同名，写到一半才会失败；预演阶段就报出来
         // 用「文件集合 + 逐级回退查集合」判断，不物化每个祖先前缀串：深路径下后者能放大成千万级字符串。
         // 报错报在「那个既是文件又被当作目录」的路径上，与旧行为一致。
-        val filePaths = planned.mapTo(HashSet(planned.size)) { it.file.path.lowercase(Locale.ROOT) }
+        val filePaths = planned.mapTo(HashSet(planned.size)) { canonicalKey(it.file.path) }
         // 只在原路径上按 '/' 切分取祖先，再逐个转小写查表：`lowercase(Locale.ROOT)` 会把 `İ`
         // 变成两个 UTF-16 码元，用它算出的下标截取原路径会越界或截错。
         val clash = planned.firstNotNullOfOrNull { plannedFile ->
@@ -184,14 +188,20 @@ internal class GamePatchOverlay(gameRoot: File) {
             var hit: String? = null
             while (cut > 0) {
                 val ancestor = path.substring(0, cut)
-                if (ancestor.lowercase(Locale.ROOT) in filePaths) { hit = ancestor; break }
+                if (canonicalKey(ancestor) in filePaths) { hit = ancestor; break }
                 cut = path.lastIndexOf('/', cut - 1)
             }
             hit
         }
         clash?.let { throw GamePatchException(TARGET_IS_DIRECTORY, it) }
-        val usable = root.usableSpace
-        if (usable > 0 && usable < totalBytes + FREE_SPACE_HEADROOM) {
+        // 两种「未知」要分开：取不到文件系统信息时不做判断（≠ 空间不足），但能取到且为 0
+        // 必须按不足拒绝——否则用户确认后才在写盘阶段失败，违背「写盘前拒绝」。
+        val usable = try {
+            Files.getFileStore(root.toPath()).usableSpace
+        } catch (_: IOException) {
+            null
+        }
+        if (usable != null && usable < totalBytes + FREE_SPACE_HEADROOM) {
             // detail 是「还差多少」，不是补丁总大小：文案写的是「至少还需要 %1$s」
             throw GamePatchException(NOT_ENOUGH_SPACE, (totalBytes + FREE_SPACE_HEADROOM - usable).toString())
         }
@@ -275,10 +285,10 @@ internal class GamePatchOverlay(gameRoot: File) {
                 if (isCancelled()) throw CancellationException("Game patch install cancelled")
                 apply(planned) { createdDir ->
                     if (createdDir !in record.createdDirs.orEmpty()) {
-                        // mkdir 成功后立即把所有权写回 INSTALLING ledger：进程崩溃恢复只会删除
-                        // 明确记下的目录。若恰好在 mkdir 与 write 之间崩溃，会留下空目录，但绝不误删别人目录。
+                        // 先追加到进度日志：恢复只删除日志里明确记下的目录。追加是 O(1)，
+                        // 不必为每个新建目录重写并同步整份账本；最终目录列表在提交 INSTALLED 时一次写入。
                         record = record.copy(createdDirs = record.createdDirs.orEmpty() + createdDir)
-                        write(record)
+                        journalAppend(DIRECTORY_STEP, createdDir)
                     }
                 }
                 onProgress(index + 1, plan.files.size)
@@ -386,6 +396,9 @@ internal class GamePatchOverlay(gameRoot: File) {
         val staged = Files.createTempFile(parent.toPath(), TEMP_PREFIX, TEMP_SUFFIX)
         try {
             var written = 0L
+            // 长度相同的损坏条目只能靠 CRC 发现：ZIP 的 STORED 条目按原样返回字节，
+            // 不比对就会把改过的内容当成补丁写进游戏目录并报安装成功。
+            val crc = java.util.zip.CRC32()
             planned.entry.open().use { input ->
                 Files.newOutputStream(staged).use { output ->
                     val buffer = ByteArray(IO_BUFFER_SIZE)
@@ -394,12 +407,17 @@ internal class GamePatchOverlay(gameRoot: File) {
                         if (count < 0) break
                         output.write(buffer, 0, count)
                         written += count
+                        crc.update(buffer, 0, count)
                         // 条目声明的长度是上限：压缩包可以谎报一个小体积再解出天文数字，写到一半就停
                         if (file.size >= 0 && written > file.size) throw GamePatchException(ARCHIVE_INVALID, file.path)
                     }
                 }
             }
             if (file.size >= 0 && written != file.size) throw GamePatchException(ARCHIVE_INVALID, file.path)
+            if (planned.entry.crc32 >= 0 && crc.value != planned.entry.crc32) {
+                // 值不符即整轮回滚（现有路径），绝不用损坏的字节替换目标文件
+                throw GamePatchException(ARCHIVE_INVALID, file.path)
+            }
             if (file.original) {
                 // 记在落点提交之前：日志里出现 W 就意味着这个路径上可能已经有补丁内容，
                 // 回滚据此才敢删；反过来记在提交之后，改名与记日志之间断掉就会漏掉一个已写入的文件
@@ -425,11 +443,20 @@ internal class GamePatchOverlay(gameRoot: File) {
      */
     private fun rollbackInstall(record: GamePatchRecord) {
         val touched = readJournal()
+        // 临时文件清理只针对本次事务：记录里的 installedAt 是安装开始时刻，早于它的
+        // 同格式文件是用户自己的，不能因为名字像临时文件就删掉。
+        val transactionStartedAt = record.installedAt
         // 日志为空说明清单落盘之后、第一个文件之前就断了：游戏目录里的文件一个都没动过
         val files = record.files.associateBy { it.path }
         touched.entries.toList().asReversed().forEach { (path, step) ->
             val file = files[path] ?: return@forEach
             undoInstall(file, step)
+        }
+        // 日志里的目录记录也是本次安装的归属：崩溃只发生在 mkdir 之后、账本提交之前时，
+        // 账本里没有这些目录，但日志有——回滚要用它们补上，不能留下空目录。
+        val journalDirs = readJournalDirs()
+        if (journalDirs.isNotEmpty()) {
+            removeCreatedDirs((record.createdDirs.orEmpty() + journalDirs).distinct())
         }
         // 临时文件按记录里的父目录清：中断可能发生在建好目录、还没写进日志的时候
         (record.files.map { it.path.substringBeforeLast('/', "") } + touched.keys.map { it.substringBeforeLast('/', "") })
@@ -444,7 +471,7 @@ internal class GamePatchOverlay(gameRoot: File) {
                         return@forEach
                     }
                 }
-                if (directory.isDirectory) cleanTempLeftovers(directory)
+                if (directory.isDirectory) cleanOwnedTempLeftovers(directory, transactionStartedAt)
             }
         removeCreatedDirs(record.createdDirs)
         write(null)
@@ -609,10 +636,20 @@ internal class GamePatchOverlay(gameRoot: File) {
         return true
     }
 
-    private fun cleanTempLeftovers(dir: File) {
+    /**
+     * 只清理能确认属于本次安装的临时文件：除名字前缀后缀外，还要求它是普通文件、创建时间不早于
+     * 本次事务开始。用户原本就放在未处理目录里的同名格式文件不会被误删。
+     */
+    private fun cleanOwnedTempLeftovers(dir: File, since: Long) {
         val names = dir.list() ?: return
         names.filter { it.startsWith(TEMP_PREFIX) && it.endsWith(TEMP_SUFFIX) }
-            .forEach { File(dir, it).delete() }
+            .forEach { name ->
+                val candidate = File(dir, name)
+                val attributes = attributesOrNull(candidate) ?: return@forEach
+                if (!attributes.isRegularFile) return@forEach
+                if (attributes.creationTime().toMillis() < since) return@forEach
+                candidate.delete()
+            }
     }
 
     /** 删除补丁新建的空目录；被用户放了东西、或已经不是目录的保留。 */
@@ -673,6 +710,25 @@ internal class GamePatchOverlay(gameRoot: File) {
         Files.deleteIfExists(journalFile.toPath())
     }
 
+    /**
+     * 落点比较用的规范键：按 `String.equals(ignoreCase = true)` 的等价关系折叠大小写，
+     * 与 `GamePatchPaths.matchExisting` 判定「同一个文件」的口径一致。
+     *
+     * 不能用 `lowercase(Locale.ROOT)`：它只做 Unicode 小写映射，`ı`(U+0131)、`ſ`(U+017F) 等
+     * 不会被折成 `i`/`s`，而 `equals(ignoreCase = true)` 会——两边不一致时，预演放过互撞的条目，
+     * 安装阶段才发现两个条目落到同一个文件。
+     */
+    private fun canonicalKey(path: String): String {
+        val builder = StringBuilder(path.length)
+        for (ch in path) {
+            // 与 `String.equals(ignoreCase = true)` 的等价类保持一致：它按 `toLowerCase(toUpperCase(c))`
+            // 折叠。只做一次小写映射会漏掉 `I`/`ı`、`i`/`İ`、`s`/`ſ`、`k`/`K`(U+212A)、`µ`/`Μ`
+            // 这类只有往返折叠后才相等的字符对，于是预演放行、安装阶段才落到同一个文件。
+            builder.append(ch.uppercaseChar().lowercaseChar())
+        }
+        return builder.toString()
+    }
+
     private fun readJournal(): Map<String, Char> {
         rejectSymlink(journalFile)
         // 中间状态一定伴随一份日志：安装与卸载都是「先 journalReset() 建好空日志，再动文件」。
@@ -699,18 +755,37 @@ internal class GamePatchOverlay(gameRoot: File) {
         raw.lineSequence().forEach { line ->
             if (line.isEmpty()) return@forEach
             val (step, path) = if (line.length >= 3 && line[1] == ' ' &&
-                line[0].let { it == BACKUP_STEP || it == WRITE_STEP || it == RESTORE_STEP }) {
+                line[0].let {
+                    it == BACKUP_STEP || it == WRITE_STEP || it == RESTORE_STEP || it == DIRECTORY_STEP
+                }
+            ) {
                 line[0] to line.substring(2)
             } else {
                 // 不带步骤前缀的旧行按「卸载已开始还原」处理：那是它当年唯一的语义，
                 // 当成无关行丢掉会让续做变成全量还原
                 RESTORE_STEP to line
             }
+            // 目录记录不是文件步骤，不进入按路径的最远步骤表
+            if (step == DIRECTORY_STEP) return@forEach
             if (GamePatchPaths.segments(path) == null) return@forEach
             val previous = steps[path]
             if (previous == null || stepRank(step) > stepRank(previous)) steps[path] = step
         }
         return steps
+    }
+
+    /** 进度日志里记下的、本次安装新建的目录（按出现顺序去重）。 */
+    private fun readJournalDirs(): List<String> {
+        if (!journalFile.isFile) return emptyList()
+        if (journalFile.length() > MAX_JOURNAL_BYTES) return emptyList()
+        return runCatching {
+            journalFile.readText().lineSequence()
+                .filter { it.length > 2 && it[0] == DIRECTORY_STEP && it[1] == ' ' }
+                .map { it.substring(2) }
+                .filter { GamePatchPaths.segments(it) != null }
+                .distinct()
+                .toList()
+        }.getOrDefault(emptyList())
     }
 
     private fun journalAppend(step: Char, path: String) {
@@ -746,15 +821,6 @@ internal class GamePatchOverlay(gameRoot: File) {
     }
 
     /**
-     * 按 [path] 逐段落盘，每一级都必须真实存在且不是符号链接，中间某级不存在时余下各段也就不存在。
-     * 卸载、回滚与目录清理都走这里：只对最终一段做 NOFOLLOW 挡不住中间目录是符号链接、
-     * 把删除与改名带到游戏根之外。
-     *
-     * 已存在的每一段按磁盘上的真实大小写对齐（与安装时的 [Resolver] 同一套规则）：账本里记的是安装时
-     * 的写法，而记录可能来自另一台设备或另一个工具，直接按记录拼路径会在大小写不敏感的文件系统上
-     * 指向一个「看起来存在、其实打不开」的名字。
-     */
-    /**
      * 建目录并只记下「本次真的由我们建出来」的那几级（相对路径）。
      *
      * 不能用预演阶段算出的 createdDirs：预演到确认之间别的程序可能已经建了同名目录，
@@ -787,7 +853,15 @@ internal class GamePatchOverlay(gameRoot: File) {
         }
     }
 
-
+    /**
+     * 按 [path] 逐段落盘，每一级都必须真实存在且不是符号链接，中间某级不存在时余下各段也就不存在。
+     * 卸载、回滚与目录清理都走这里：只对最终一段做 NOFOLLOW 挡不住中间目录是符号链接、
+     * 把删除与改名带到游戏根之外。
+     *
+     * 已存在的每一段按磁盘上的真实大小写对齐（与安装时的 [Resolver] 同一套规则）：账本里记的是安装时
+     * 的写法，而记录可能来自另一台设备或另一个工具，直接按记录拼路径会在大小写不敏感的文件系统上
+     * 指向一个「看起来存在、其实打不开」的名字。
+     */
     private fun safeFileAt(path: String): File {
         val parts = path.split('/')
         var directory = root
@@ -945,9 +1019,14 @@ internal class GamePatchOverlay(gameRoot: File) {
         const val FREE_SPACE_HEADROOM = 256L * 1024 * 1024
 
         /** 进度日志里的步骤标记，见 [readJournal]。 */
-        const val BACKUP_STEP = 'B'
-        const val WRITE_STEP = 'W'
-        const val RESTORE_STEP = 'R'
+    const val BACKUP_STEP = 'B'
+    const val WRITE_STEP = 'W'
+    const val RESTORE_STEP = 'R'
+    /**
+     * 本次安装新建的一个目录（[step] 后跟相对路径）。记进进度日志后再写进账本，
+     * 避免「为了记一个目录就重写并同步整份清单」；中断恢复时用日志补齐归属。
+     */
+    const val DIRECTORY_STEP = 'D'
 
         /** 进度日志的体积上限：正常补丁包远小于它，超过说明文件被写坏。 */
         const val MAX_JOURNAL_BYTES = 8L * 1024 * 1024

@@ -145,7 +145,10 @@ internal object GamePatchLedgerCodec {
             val name = own.opt("state") as? String ?: throw corrupt()
             runCatching { GamePatchState.valueOf(name) }.getOrNull() ?: throw corrupt()
         }
-        val createdDirs = own?.optJSONArray("createdDirs")?.let { dirs ->
+        // 扩展里出现 `createdDirs` 时必须是合法数组：读成 null 会让卸载改用「按 AliceHub 记录清理」
+        // 那一套（删空父目录），把本应用记录过的、原本就存在的目录也一并删掉。
+        val createdDirs = own?.takeIf { it.has("createdDirs") }?.let { extension ->
+            val dirs = extension.optJSONArray("createdDirs") ?: throw corrupt()
             (0 until dirs.length()).map { dirs.optString(it) }.also { list ->
                 // 非法目录名说明记录已损坏：静默当成「AliceHub 记录」会改用另一套清理策略，反而更危险
                 if (list.any { GamePatchPaths.segments(it) == null }) throw corrupt()

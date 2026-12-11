@@ -52,6 +52,8 @@ class GamePatchOverlayDeviceTest {
     private lateinit var gameRoot: File
     private lateinit var staging: File
     private lateinit var sourceFixture: File
+    /** 本次运行是否显式指定了样本目录：决定了缺文件时该跳过还是该失败。 */
+    private var sourceSupplied = false
     /** 每个用例打开的补丁包都要在删 sandbox 之前关闭：FUSE 上删掉仍被 ZipFile 打开的文件会让 JVM cleaner 报 EIO。 */
     private val openSources = ArrayList<GamePatchSource>()
 
@@ -89,7 +91,8 @@ class GamePatchOverlayDeviceTest {
         gameRoot = File(sandbox, "game")
         staging = File(sandbox, "staging")
         val suppliedSource = arguments.getString(SOURCE_FIXTURE_ARGUMENT)?.trim().orEmpty()
-        if (suppliedSource.isEmpty()) {
+        sourceSupplied = suppliedSource.isNotEmpty()
+        if (!sourceSupplied) {
             sourceFixture = File(sandbox, "source")
             check(sourceFixture.mkdirs() || sourceFixture.isDirectory) { "cannot create $sourceFixture" }
         } else {
@@ -179,7 +182,15 @@ class GamePatchOverlayDeviceTest {
         val patchSource = File(sourceFixture, "patch")
         val missing = expectedBase.keys.filter { !File(baseSource, it).isFile }.map { "base/$it" } +
             expectedPatch.keys.filter { !File(patchSource, it).isFile }.map { "patch/$it" }
-        assumeTrue("Push hash-verified Rance 10 v0.491.A base/ and patch/ files: $missing", missing.isEmpty())
+        // 没显式传样本目录时跳过是合理的（默认夹具里没有真实文件）。显式传了却缺文件，
+        // 跳过会让 runner 汇总成 OK 而实际一项都没验——必须列出来判失败。
+        if (!sourceSupplied) {
+            assumeTrue("Push hash-verified Rance 10 v0.491.A base/ and patch/ files: $missing", missing.isEmpty())
+        } else {
+            check(missing.isEmpty()) {
+                "'$SOURCE_FIXTURE_ARGUMENT' is missing required files: ${missing.joinToString(", ")}"
+            }
+        }
         expectedBase.forEach { (relative, expectedSha256) ->
             assertEquals("base SHA-256: $relative", expectedSha256, sha256(File(baseSource, relative).readBytes()))
         }

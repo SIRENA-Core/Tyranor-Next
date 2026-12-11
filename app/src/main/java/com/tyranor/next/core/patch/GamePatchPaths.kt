@@ -71,6 +71,13 @@ internal object GamePatchPaths {
     }
 
     /**
+     * 单段名超出文件系统上限（255 字节）。与「无关文件」区分开：正常 `.tbl` 这类非锚点资源
+     * 一旦因为名字过长被静默跳过，补丁就会缺资源却报安装成功，确认页也只显示一个跳过数。
+     */
+    fun hasOverlongSegment(rawName: String): Boolean =
+        rawName.replace('\\', '/').split('/').any { it.toByteArray(Charsets.UTF_8).size > MAX_SEGMENT_BYTES }
+
+    /**
      * 无需写入游戏目录的条目：点开头的文件、macOS 打包残留、安装器与存档、本功能自己的备份与临时文件、
      * 引擎声明排除的名字。
      */

@@ -17,8 +17,17 @@ import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
-/** 补丁包里的一个待写入文件：[path] 为包内相对路径，[open] 每次调用返回一条新的输入流。 */
-internal class GamePatchFileEntry(val path: String, val size: Long, val open: () -> InputStream)
+/**
+ * 补丁包里的一个待写入文件：[path] 为包内相对路径，[size] 是条目声明的长度，
+ * [crc32] 是条目记录的校验值（长度相同但内容被改动的条目只能靠它发现，-1 表示来源没有校验值），
+ * [open] 每次调用返回一条新的输入流（保持最后一位，调用方可写尾随 lambda）。
+ */
+internal class GamePatchFileEntry(
+    val path: String,
+    val size: Long,
+    val crc32: Long = -1L,
+    val open: () -> InputStream,
+)
 
 /**
  * 读完的补丁包：只含会写进游戏目录的文件；[skipped] 是被忽略的条目数
@@ -51,6 +60,8 @@ internal object GamePatchSourceReader {
         val size: Long,
         val anchor: Boolean,
         val open: () -> InputStream,
+        /** 条目记录的 CRC32；目录来源没有校验值，用 -1 表示未知。 */
+        val crc32: Long,
     )
 
     private fun readZip(file: File, profile: GamePatchProfile, displayName: String?): GamePatchSource {
@@ -94,8 +105,11 @@ internal object GamePatchSourceReader {
             if (declared > MAX_TOTAL_BYTES) throw GamePatchException(NOT_ENOUGH_SPACE, declared.toString())
             val candidates = entries.map { entry ->
                 val name = decodeName(entry.name, utf8Flags[entry.name]?.removeFirstOrNull() ?: false)
+                // 名字太长与「无关文件」分开判：超长段会让 segments() 返回 null，若按未锚点跳过，
+                // 缺资源的补丁会报安装成功。这里直接归入 rejected，走整体拒绝。
+                val overlong = name != null && GamePatchPaths.hasOverlongSegment(name)
                 val rejected = name != null &&
-                    (GamePatchPaths.escapesRoot(name) || GamePatchPaths.exceedsDepth(name))
+                    (overlong || GamePatchPaths.escapesRoot(name) || GamePatchPaths.exceedsDepth(name))
                 Candidate(
                     name = name,
                     escape = rejected,
@@ -103,6 +117,7 @@ internal object GamePatchSourceReader {
                     size = entry.size,
                     // 扩展名是 ASCII，直接在原始字节上判断
                     anchor = GamePatchPaths.extension(entry.name) in profile.anchorExtensions,
+                    crc32 = entry.crc,
                     open = { zip.getInputStream(entry) ?: throw GamePatchException(ARCHIVE_INVALID, entry.name) },
                 )
             }
@@ -269,11 +284,20 @@ internal object GamePatchSourceReader {
             val readable = GamePatchPaths.REPLACEMENT !in name
             candidates += Candidate(
                 name = if (readable) name else null,
-                // 目录来源里出现超深路径同样整包拒绝，语义与 ZIP 一致。
-                escape = readable && GamePatchPaths.exceedsDepth(name),
-                parts = if (!readable || GamePatchPaths.exceedsDepth(name)) null else GamePatchPaths.segments(name),
+                // 目录来源里出现超深或超长路径同样整包拒绝，语义与 ZIP 一致。
+                escape = readable &&
+                    (GamePatchPaths.exceedsDepth(name) || GamePatchPaths.hasOverlongSegment(name)),
+                parts = if (!readable ||
+                    GamePatchPaths.exceedsDepth(name) ||
+                    GamePatchPaths.hasOverlongSegment(name)
+                ) {
+                    null
+                } else {
+                    GamePatchPaths.segments(name)
+                },
                 size = item.length(),
                 anchor = GamePatchPaths.extension(name) in profile.anchorExtensions,
+                crc32 = -1L,
                 open = { item.inputStream() },
             )
             }
@@ -316,7 +340,12 @@ internal object GamePatchSourceReader {
         val entries = kept
             .filter { (parts, _) -> parts.size > wrapper.size && parts.subList(0, wrapper.size) == wrapper }
             .map { (parts, candidate) ->
-                GamePatchFileEntry(parts.subList(wrapper.size, parts.size).joinToString("/"), candidate.size, candidate.open)
+                GamePatchFileEntry(
+                    parts.subList(wrapper.size, parts.size).joinToString("/"),
+                    candidate.size,
+                    candidate.crc32,
+                    candidate.open,
+                )
             }
         if (entries.isEmpty()) throw GamePatchException(ARCHIVE_EMPTY)
         return GamePatchSource(name, entries, skipped + (kept.size - entries.size), release)
