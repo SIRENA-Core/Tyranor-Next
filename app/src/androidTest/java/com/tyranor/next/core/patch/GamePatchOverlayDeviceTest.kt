@@ -41,7 +41,7 @@ import java.util.zip.ZipOutputStream
  * adb shell am instrument -w -r \
  *   -e patch_device_acceptance true \
  *   -e motion_target_package com.tyranor.next.patchtest \
- *   -e patch_source_root /sdcard/Download/tyn-alicesoft-acceptance/<unique>/source \
+ *   -e patch_source_root "/sdcard/Download/tyn-alicesoft-acceptance/<fixture-dir>/source" \
  *   -e class com.tyranor.next.core.patch.GamePatchOverlayDeviceTest \
  *   com.tyranor.next.patchtest.test/androidx.test.runner.AndroidJUnitRunner
  * ```
@@ -76,8 +76,10 @@ class GamePatchOverlayDeviceTest {
         check(Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a") {
             "Patch device acceptance requires arm64-v8a"
         }
+        // 该检查只排除模拟器指纹（generic/unknown），不能证明是物理设备：
+        // 「真机」是操作人员必须自行核实并记录在验收记录里的前提。
         check(!Build.FINGERPRINT.startsWith("generic") && Build.FINGERPRINT != "unknown") {
-            "Patch device acceptance requires a physical device"
+            "Patch device acceptance must not run on an emulator"
         }
         check(Environment.isExternalStorageManager()) {
             "Grant 'all files access' to the isolated test application"

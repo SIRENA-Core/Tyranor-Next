@@ -270,6 +270,19 @@ class GamePatchLedgerTest {
     }
 
     @Test
+    fun aManifestWhoseEntriesResolveToTheSameFileIsRefused() {
+        // `I.afa` 与 `ı.afa` 在落点解析（equals ignoreCase）里是同一个文件：
+        // 卸载会先还原原件、再按「新增」把刚还原的原件删掉。读取阶段就拒绝。
+        val file = ledger()
+        file.writeText(
+            """{"files":[{"path":"I.afa","original":true},""" +
+                """{"path":"\u0131.afa","original":false}],"version":"v","id":0,"base":0}""",
+        )
+        val failure = assertThrows(GamePatchException::class.java) { GamePatchLedgerCodec.read(file) }
+        assertEquals(GamePatchErrorCode.LEDGER_CORRUPT, failure.code)
+    }
+
+    @Test
     fun aCorruptCreatedDirsFieldIsNotTreatedAsAnExternalLedger() {
         // 扩展里有 createdDirs 却不是数组时若读成 null，卸载会走 AliceHub 那一套清理（删空父目录），
         // 把本应用记录过的、原本就存在的目录也删掉。

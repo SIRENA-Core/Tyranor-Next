@@ -57,6 +57,12 @@ internal class GamePatchOverlay(gameRoot: File) {
     private val ledgerFile: File
     private val journalFile: File
 
+    /**
+     * 本次收尾过程中「已把备份改名回原名」的路径 → (字节数, mtime)。
+     * 只在同一次 [open] 的收尾里有效，用作 [matchesOriginalFingerprint] 的证据。
+     */
+    private val restoreStamps = HashMap<String, Pair<Long, Long>>()
+
     init {
         root = try {
             gameRoot.canonicalFile
@@ -361,7 +367,19 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 那些分支里备份往往正是原文件的唯一副本，删掉等于永久销毁用户数据。
          * 备份保留在原位；残留备份会触发 [BACKUP_EXISTS]，由用户手动检查处理，绝不自动覆盖或删除。
      */
-    fun forget() {
+    fun forget(expect: GamePatchRecord? = null) {
+        // 确认框可能停留很久：另一个页面可能已经把 A 移除、又装了补丁 B。这里在锁内复核
+        // 用户确认的那份记录是否仍是当前记录，避免把用户没看到的 B 一并移除。
+        if (expect != null) {
+            val current = runCatching { read() }.getOrNull()
+            if (current != null &&
+                (current.name != expect.name ||
+                    current.installedAt != expect.installedAt ||
+                    current.files != expect.files)
+            ) {
+                throw GamePatchException(PATCH_CONFLICT, current.name)
+            }
+        }
         // 账本读不出来（损坏、被别的工具写坏）时正是最需要这条出路的时候：读失败按「没有可清理的记录」处理，
         // 继续往下写空记录；真正的 IO 失败仍由下面的 write 抛出
         write(null)
@@ -384,6 +402,13 @@ internal class GamePatchOverlay(gameRoot: File) {
             // 之后卸载又因「备份不是普通文件」失败，原件与补丁内容都回不去。这里按 NOFOLLOW 复检。
             val attributes = attributesOrNull(target)
             if (attributes == null || !attributes.isRegularFile) {
+                throw GamePatchException(TARGET_CHANGED, file.path)
+            }
+            // 全量复核发生在循环之前，前面几项写入可能耗时较久：这里再比一次预演记下的
+            // 长度与 mtime，识别「复核之后、备份之前」被换成另一个普通文件的情形。
+            if (attributes.size() != planned.originalLength ||
+                attributes.lastModifiedTime().toMillis() != planned.originalModifiedAt
+            ) {
                 throw GamePatchException(TARGET_CHANGED, file.path)
             }
             journalAppend(BACKUP_STEP, file.path)
@@ -428,6 +453,9 @@ internal class GamePatchOverlay(gameRoot: File) {
                 // 回滚会把别人刚放下的同名文件删掉。先独占占位（只建一个空文件），
                 // 占到之后这条路径才是我们的，此后再记 W 与提交。
                 reserveNewTarget(target)
+                // 占位成功后立刻在日志里登记归属：进程若在「占位完成、W 尚未写入」之间退出，
+                // 恢复仍能从日志认出这个空文件是本次占位留下的并清掉它，而不是把它当成原文件。
+                journalAppend(RESERVED_STEP, file.path)
                 journalAppend(WRITE_STEP, file.path)
                 commitReserved(staged, target)
             }
@@ -493,17 +521,39 @@ internal class GamePatchOverlay(gameRoot: File) {
     private fun undoInstall(file: GamePatchFile, step: Char) {
         val target = safeFileAt(file.path)
         if (!file.original) {
-            if (step == WRITE_STEP) deleteFile(target)
+            // 占位登记与开始写入都说明这条路径上的文件是本次安装建的（占位本身也是我们建的
+            // 空文件），两种情况都要清掉，否则中断会留下一个 0 字节文件被下次预演当成原文件。
+            if (step == WRITE_STEP || step == RESERVED_STEP) {
+                val attributes = attributesOrNull(target)
+                if (step == RESERVED_STEP && attributes != null && attributes.size() != 0L) {
+                    // 占位之后又发生过写入：只有仍是 0 字节才确定是我们留下的占位，
+                    // 否则可能已被别人改写，保留并报错交给用户处置
+                    throw GamePatchException(TARGET_CHANGED, file.path)
+                }
+                deleteFile(target)
+            }
             return
         }
         val backup = safeBackupOf(target, file.path)
+        // 备份必须仍是普通文件：中断期间它被换成目录时，先把目录搬到落点上再删账本，
+        // 会把原文件路径变成目录并谎报还原成功。先复检，再记 R 与删除目标。
+        val backupAttributes = attributesOrNull(backup)
+        val backupIsFile = backupAttributes != null && backupAttributes.isRegularFile
         if (!backup.exists()) {
-            // 只走到 B 说明改名可能还没发生：落点还在就是正常的「尚未备份」。
-            // 落点也不在了则原件已经丢失，不能当作撤销成功把记录删掉。
-            if (step == WRITE_STEP || attributesOrNull(target) == null) {
+            // 备份不在有两种情况必须分开：只走到 B 说明改名可能还没发生、原文件仍在原处；
+            // 走到 W 或 R 之后备份才不见，落点上留着的是补丁内容或被删掉的目标，
+            // 都不能当作撤销成功——否则会「记录删了、补丁还在」。
+            //
+            // R 的例外只对「备份确实曾改回原名」成立：日志记到 R 且备份不在、落点存在时，
+            // 只能说这一步大概率做完了。仅凭落点存在无法区分「已还原的原文」与「尚未删除的补丁」，
+            // 因此这里要求落点与记录的原始指纹一致才认账。
+            if (step == WRITE_STEP || attributesOrNull(target) == null || !matchesOriginalFingerprint(file, target)) {
                 throw GamePatchException(BACKUP_MISSING, file.path)
             }
             return
+        }
+        if (!backupIsFile) {
+            throw GamePatchException(BACKUP_MISSING, file.path)
         }
         // 与 restore 一致：先记日志再改名，此后「日志里有 R、备份已不在」就说明这个文件已经还原
         journalAppend(RESTORE_STEP, file.path)
@@ -551,7 +601,8 @@ internal class GamePatchOverlay(gameRoot: File) {
             return
         }
         val backup = safeBackupOf(target, file.path)
-        if (!backup.isFile) throw GamePatchException(BACKUP_MISSING, file.path)
+        // 按 NOFOLLOW 认普通文件：中间状态里备份可能是符号链接或目录
+        if (attributesOrNull(backup)?.isRegularFile != true) throw GamePatchException(BACKUP_MISSING, file.path)
         // 先记日志再改名：此后「日志里有、备份已不在」就说明这个文件已经还原
         journalAppend(RESTORE_STEP, file.path)
         deleteFile(target)
@@ -572,9 +623,11 @@ internal class GamePatchOverlay(gameRoot: File) {
             move(backup, target)
             return
         }
-        // 备份和落点都不在了：这不是「已经还原」，而是原文件丢了。报收不了尾、保留记录，
-        // 让用户还能看到有一条待处理的安装，而不是删掉记录当作成功
-        if (attributesOrNull(target) == null) throw GamePatchException(BACKUP_MISSING, file.path)
+        // 备份不在时不能仅凭「落点存在」判定已还原：尚未删除的补丁目标同样是普通文件。
+        // 只有落点与记录里的原始指纹一致，才认这一步确实做完了；否则保留记录报错。
+        if (attributesOrNull(target) == null || !matchesOriginalFingerprint(file, target)) {
+            throw GamePatchException(BACKUP_MISSING, file.path)
+        }
     }
 
     /**
@@ -711,6 +764,26 @@ internal class GamePatchOverlay(gameRoot: File) {
     }
 
     /**
+     * 落点是否是「刚被搬回来的原件」，而不是尚未删除的补丁目标。
+     *
+     * 只检查「落点是普通文件」不够——补丁目标同样是普通文件。这里要求落点带本次事务写下的
+     * 还原指纹（[restoreStamps]）：它由 [move] 在把备份改名回原名时记录，含原文件字节数与 mtime。
+     * 没有指纹（旧记录、外部账本、或本次进程在建立指纹前就退出）时返回 false，
+     * 走「保留记录并报无法恢复」，而不是把还在落点上的补丁当成已还原。
+     */
+    private fun matchesOriginalFingerprint(file: GamePatchFile, target: File): Boolean {
+        val attributes = attributesOrNull(target) ?: return false
+        if (!attributes.isRegularFile) return false
+        // 同一次收尾里搬回来的：有精确指纹，按指纹核验
+        restoreStamps[file.path]?.let { (size, mtime) ->
+            return attributes.size() == size && attributes.lastModifiedTime().toMillis() == mtime
+        }
+        // 跨进程：落点字节数与补丁条目声明的长度相同则无法区分「原文恰好等长」与
+        // 「补丁目标还没删」，按无法确认处理（保留记录、报收不了尾，用户可移除记录收场）。
+        return file.size < 0 || attributes.size() != file.size
+    }
+
+    /**
      * 落点比较用的规范键：按 `String.equals(ignoreCase = true)` 的等价关系折叠大小写，
      * 与 `GamePatchPaths.matchExisting` 判定「同一个文件」的口径一致。
      *
@@ -756,7 +829,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             if (line.isEmpty()) return@forEach
             val (step, path) = if (line.length >= 3 && line[1] == ' ' &&
                 line[0].let {
-                    it == BACKUP_STEP || it == WRITE_STEP || it == RESTORE_STEP || it == DIRECTORY_STEP
+                    it == BACKUP_STEP || it == WRITE_STEP || it == RESTORE_STEP || it == DIRECTORY_STEP || it == RESERVED_STEP
                 }
             ) {
                 line[0] to line.substring(2)
@@ -960,11 +1033,22 @@ internal class GamePatchOverlay(gameRoot: File) {
     private fun relative(file: File): String =
         if (withinRoot(file)) file.path.removePrefix(root.path).removePrefix(File.separator) else file.path
 
+    /**
+     * 同目录改名，并让「这份文件是从别处搬来的」留下可核验的痕迹：改名后把落点的 mtime
+     * 显式设回源文件的 mtime。还原判定据此区分「被搬回来的原件」与「尚未删除的补丁」——
+     * 只凭「落点是普通文件」无法区分，因为补丁目标同样是普通文件。
+     */
     private fun move(from: File, to: File) {
+        val sourceStamp = attributesOrNull(from)?.lastModifiedTime()?.toMillis()
         try {
             Files.move(from.toPath(), to.toPath(), ATOMIC_MOVE)
         } catch (_: AtomicMoveNotSupportedException) {
             Files.move(from.toPath(), to.toPath(), REPLACE_EXISTING)
+        }
+        if (sourceStamp != null) {
+            runCatching {
+                Files.setLastModifiedTime(to.toPath(), java.nio.file.attribute.FileTime.fromMillis(sourceStamp))
+            }
         }
     }
 
@@ -1027,6 +1111,8 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 避免「为了记一个目录就重写并同步整份清单」；中断恢复时用日志补齐归属。
      */
     const val DIRECTORY_STEP = 'D'
+    /** 新增文件已完成独占占位（此时落点上是我们刚建的 0 字节文件）。 */
+    const val RESERVED_STEP = 'P'
 
         /** 进度日志的体积上限：正常补丁包远小于它，超过说明文件被写坏。 */
         const val MAX_JOURNAL_BYTES = 8L * 1024 * 1024

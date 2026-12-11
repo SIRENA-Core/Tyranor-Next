@@ -93,6 +93,13 @@ internal object GamePatchSourceReader {
             }
             val utf8Flags = readUtf8Flags(file, allEntries)
             val entries = allEntries.filterNot { it.isDirectory }
+            // 同名 ZipEntry 必须整包拒绝：同一个 `ZipEntry.name` 可以对应两份不同字节的条目
+            // （UTF-8 标志与非标志各一份），而 `ZipFile.getInputStream` 按已解码名字定位，
+            // 延迟打开时两个流可能读到同一个条目的内容——装进游戏的字节就不是声明的那份了。
+            val seenNames = HashSet<String>(entries.size)
+            entries.forEach { entry ->
+                if (!seenNames.add(entry.name)) throw GamePatchException(ARCHIVE_INVALID, entry.name)
+            }
             var declared = 0L
             entries.forEach { entry ->
                 // size 为 -1 表示长度未知（规范上 CEN 恒已知）。未知长度会让写入阶段跳过所有边界检查，

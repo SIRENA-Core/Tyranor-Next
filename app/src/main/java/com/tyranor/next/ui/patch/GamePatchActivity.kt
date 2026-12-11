@@ -155,6 +155,8 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
     var showUninstallConfirm by remember { mutableStateOf(false) }
     // 用户点「卸载」那一刻看到的记录：确认框可能停留很久，期间别的页面可能换了补丁
     var uninstallTarget by remember { mutableStateOf<GamePatchRecord?>(null) }
+    /** 点「移除安装记录」那一刻的记录快照：确认框停留期间可能被别的页面换掉。 */
+    var forgetTarget by remember { mutableStateOf<GamePatchRecord?>(null) }
     var showForgetConfirm by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         onDispose {
@@ -435,7 +437,7 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                                 drawSurface = false,
                                 indication = null,
                                 titleColor = MaterialTheme.colorScheme.error,
-                                onClick = if (taskRunning || gameRunning) null else ({ showForgetConfirm = true }),
+                                onClick = if (taskRunning || gameRunning) null else ({ forgetTarget = record; showForgetConfirm = true }),
                             )
                         }
                     }
@@ -577,7 +579,7 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                     onClick = {
                         showForgetConfirm = false
                         runTask(label = "") {
-                            GamePatchService.forget(context, game)
+                            GamePatchService.forget(context, game, expect = forgetTarget)
                             recordRemovedNotice
                         }
                     },

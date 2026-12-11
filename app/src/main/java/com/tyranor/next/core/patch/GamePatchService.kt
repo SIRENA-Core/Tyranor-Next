@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
@@ -266,11 +267,12 @@ internal object GamePatchService {
     }
 
     /** 原文件的备份已丢失时放弃还原，只移除安装记录。 */
-    suspend fun forget(context: Context, game: ScanGame) = withContext(Dispatchers.IO) {
-        withDirectoryAdmission(context, game) {
-            mutex.withLock { GamePatchOverlay(rootOf(context, game)).forget() }
+    suspend fun forget(context: Context, game: ScanGame, expect: GamePatchRecord? = null) =
+        withContext(Dispatchers.IO) {
+            withDirectoryAdmission(context, game) {
+                mutex.withLock { GamePatchOverlay(rootOf(context, game)).forget(expect = expect) }
+            }
         }
-    }
 
     /**
      * 用户放弃确认时释放暂存。
@@ -326,12 +328,57 @@ internal object GamePatchService {
     }
 
     private fun isGameRunning(context: Context, game: ScanGame): Boolean = try {
-        SaveSyncRuntime.isGameRunning(context, game)
+        // 存档目录关联不够：`G` 与 `G/GAMEDATA` 可以各自是库里的 System35 条目（从 `G` 启动时宿主
+        // 实际读 `G/GAMEDATA`），而开启隔离存档后它们的存档目录不同，探测会误判为「无关、可以写」。
+        // 补丁改的是游戏资源本身，所以这里额外按资源目录是否重叠再判一次。
+        SaveSyncRuntime.isGameRunning(context, game) || resourcesBusy(context, game)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
         // 判定不了就按「在运行」处理：宁可暂时不能装，也不能在游戏读写文件时动游戏目录
         true
+    }
+
+    /**
+     * 是否有别的条目正在使用与 [game] 相同（或互为祖先/后代）的游戏资源目录。
+     *
+     * `G` 与 `G/GAMEDATA` 可以各自是库里的 System35 条目：从 `G` 启动时宿主实际读写的是
+     * `G/GAMEDATA`，两者存档目录却不同，只按存档关联探测会漏掉「同一个资源目录正在被读」。
+     * 这里按真实路径做祖先/后代判定，取不到路径时按「在运行」处理。
+     */
+    private fun resourcesBusy(context: Context, game: ScanGame): Boolean {
+        val mine = try {
+            resourceRootOf(context, game)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return true
+        } ?: return true
+        val library = RuntimeModuleBindings.loadLibraryWithBuiltInSystemNnn(context)
+        return library.any { other ->
+            if (other.uri == game.uri) return@any false
+            val theirs = try {
+                resourceRootOf(context, other)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@any true
+            } ?: return@any true
+            if (!pathsOverlap(mine, theirs)) return@any false
+            SaveSyncRuntime.isGameRunning(context, other)
+        }
+    }
+
+    /** 一条游戏条目实际会被补丁改写的资源目录（真实路径）；取不到返回 null。 */
+    private fun resourceRootOf(context: Context, game: ScanGame): File? =
+        rootOf(context, game).canonicalFile
+
+    /** 两个真实路径是否相同或互为祖先/后代（大小写折叠，与落点解析一致）。 */
+    private fun pathsOverlap(first: File, second: File): Boolean {
+        val a = first.path.trimEnd(File.separatorChar).lowercase(java.util.Locale.ROOT)
+        val b = second.path.trimEnd(File.separatorChar).lowercase(java.util.Locale.ROOT)
+        if (a == b) return true
+        return a.startsWith(b + File.separator) || b.startsWith(a + File.separator)
     }
 
     /** 用户选中的目录树的显示名（树 ID 里的最后一段）；取不到就退回暂存目录名。 */

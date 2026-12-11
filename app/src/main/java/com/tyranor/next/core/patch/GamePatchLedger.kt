@@ -114,7 +114,9 @@ internal object GamePatchLedgerCodec {
             // 反斜杠在别的工具写下时可能出现；按路径段的语义统一成正斜杠，避免在 Linux 上当成文件名里的字符
             val normalized = path.replace('\\', '/')
             if (GamePatchPaths.segments(normalized) == null) throw corrupt()
-            if (!seen.add(normalized.lowercase(Locale.ROOT))) throw corrupt()
+            // 与落点解析同规则：`matchExisting` 用 `equals(ignoreCase = true)`，只做 lowercase 会
+            // 放过 `I.afa` 与 `ı.afa` 这类「解析到同一个文件」的两个条目，卸载时会先还原再删掉原件。
+            if (!seen.add(ignoreCaseKey(normalized))) throw corrupt()
             // 旧记录（含 AliceHub 写的）没有 size，保持 -1 表示未知
             val size = sizes?.opt(index) as? Number
             files += GamePatchFile(normalized, original, size?.toLong() ?: (entry.opt("size") as? Number)?.toLong() ?: -1L)
@@ -122,7 +124,7 @@ internal object GamePatchLedgerCodec {
         // 清单内部不能互相踩：某个原文件的 `.vanilla.bak` 若同时被列为另一个补丁落点，
         // 卸载会先删掉这份备份再报 BACKUP_MISSING，原件就永久丢了。账本与进度日志本身也不能当落点，
         // 否则还原过程会覆盖自己的恢复依据。外部写的账本同样要过这一关。
-        val normalizedPaths = files.mapTo(HashSet(files.size)) { it.path.lowercase(Locale.ROOT) }
+        val normalizedPaths = files.mapTo(HashSet(files.size)) { ignoreCaseKey(it.path) }
         val reserved = setOf(
             GamePatchPaths.LEDGER_FILE.lowercase(Locale.ROOT),
             GamePatchPaths.JOURNAL_FILE.lowercase(Locale.ROOT),
@@ -242,6 +244,13 @@ internal object GamePatchLedgerCodec {
         // 每个文件的大小是本应用自己的信息，放在不会影响 AliceHub 读取的扩展键里，与 files 同序
         own.put("sizes", JSONArray(record.files.map { it.size }))
         return standard.dropLast(1) + ",\"tyranor\":$own}"
+    }
+
+    /** 与 `String.equals(ignoreCase = true)` 同一等价类的键（先大写再小写往返折叠）。 */
+    private fun ignoreCaseKey(path: String): String {
+        val builder = StringBuilder(path.length)
+        for (ch in path) builder.append(ch.uppercaseChar().lowercaseChar())
+        return builder.toString()
     }
 
     private fun corrupt(): Nothing = throw GamePatchException(GamePatchErrorCode.LEDGER_CORRUPT)

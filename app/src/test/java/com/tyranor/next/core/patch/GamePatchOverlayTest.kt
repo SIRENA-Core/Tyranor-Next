@@ -45,6 +45,25 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun anInterruptedReservationIsCleanedUpInsteadOfBeingTakenAsAnOriginal() {
+        // 进程在「独占占位完成、W 尚未写入」之间退出：落点会留下一个 0 字节文件。
+        // 靠日志里的占位登记认出它是本次留下的，回滚要清掉，不能留给下次预演当成原文件。
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("CHS.TBL", false, 0)),
+            createdDirs = emptyList(),
+        )
+        File(game, "CHS.TBL").writeText("")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("P CHS.TBL\n")
+
+        val overview = overlay.open()
+
+        assertTrue(overview.recovered)
+        assertNull(overview.record)
+        assertFalse(File(game, "CHS.TBL").exists())
+    }
+
+    @Test
     fun installRefusesAnEntryWhoseBytesDoNotMatchItsRecordedCrc() {
         // 长度一致但内容被改过的条目：不比对 CRC 就会把损坏的资源写进游戏目录并报安装成功。
         val before = snapshot()

@@ -694,8 +694,8 @@
     <string name="game_dir_patch_installed_at">Installed %1$s</string>
     <string name="game_dir_patch_file_summary">%1$d replaced · %2$d added</string>
     <string name="game_dir_patch_size">%1$s total</string>
-    <string name="game_dir_patch_recovered">Finished the interrupted install or removal from last time</string>
-    <string name="game_dir_patch_pending_recovery">The last install or removal did not finish. Quit the game and open this page again to finish it</string>
+    <string name="game_dir_patch_recovered">Handled the interrupted operation from last time (installs are rolled back, removals are resumed)</string>
+    <string name="game_dir_patch_pending_recovery">The last install or removal did not finish. Quit the game and open this page again to handle it automatically</string>
     <string name="game_dir_patch_status_reading">Reading the patch…</string>
     <string name="game_dir_patch_status_writing">Installing %1$d/%2$d</string>
     <string name="game_dir_patch_status_restoring">Restoring %1$d/%2$d</string>
@@ -736,7 +736,7 @@
     <string name="game_dir_patch_error_name_encoding">Cannot detect the encoding of file names in the patch</string>
     <string name="game_dir_patch_error_archive_empty">The patch contains no installable files</string>
     <string name="game_dir_patch_error_ledger_corrupt">The install record is damaged</string>
-    <string name="game_dir_patch_error_too_many_files">Too many files in the patch (%1$s). The install record would exceed the compatible limit, so split the patch</string>
+    <string name="game_dir_patch_error_too_many_files">Too many files in the patch (%1$s). The install record would exceed the compatible limit. Installing a complete patch above that limit is not supported, so reduce the patch to the parts you need</string>
     <string name="game_dir_patch_error_recovery_failed">Could not finish the interrupted patch operation: %1$s</string>
     <string name="game_dir_patch_error_backup_missing">The original backup is missing, so it cannot be restored: %1$s</string>
     <string name="game_dir_patch_error_no_space">Not enough free space. %1$s more is required</string>

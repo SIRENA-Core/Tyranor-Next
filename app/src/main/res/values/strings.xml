@@ -694,8 +694,8 @@
     <string name="game_dir_patch_installed_at">安装于 %1$s</string>
     <string name="game_dir_patch_file_summary">覆盖 %1$d 个文件 · 新增 %2$d 个文件</string>
     <string name="game_dir_patch_size">共 %1$s</string>
-    <string name="game_dir_patch_recovered">已收尾上次未完成的安装或卸载</string>
-    <string name="game_dir_patch_pending_recovery">上次的安装或卸载没有做完，退出游戏后重新进入本页即自动收尾</string>
+    <string name="game_dir_patch_recovered">已处理上次中断的操作（安装会被回滚，卸载会被续做）</string>
+    <string name="game_dir_patch_pending_recovery">上次的安装或卸载没有做完，退出游戏后重新进入本页会自动处理</string>
     <string name="game_dir_patch_status_reading">正在读取补丁包……</string>
     <string name="game_dir_patch_status_writing">正在安装 %1$d/%2$d</string>
     <string name="game_dir_patch_status_restoring">正在还原 %1$d/%2$d</string>
@@ -736,7 +736,7 @@
     <string name="game_dir_patch_error_name_encoding">补丁包里的文件名无法识别编码</string>
     <string name="game_dir_patch_error_archive_empty">补丁包里没有可安装的文件</string>
     <string name="game_dir_patch_error_ledger_corrupt">安装记录已损坏</string>
-    <string name="game_dir_patch_error_too_many_files">补丁包文件过多（%1$s 个），安装记录超过兼容上限，请拆分补丁包</string>
+    <string name="game_dir_patch_error_too_many_files">补丁包文件过多（%1$s 个），安装记录会超过兼容上限。当前不支持安装超过该上限的完整补丁，请减少补丁包中不需要的内容</string>
     <string name="game_dir_patch_error_recovery_failed">上次中断的补丁操作无法自动完成：%1$s</string>
     <string name="game_dir_patch_error_backup_missing">缺少原文件备份，无法还原：%1$s</string>
     <string name="game_dir_patch_error_no_space">存储空间不足，至少还需要 %1$s</string>
