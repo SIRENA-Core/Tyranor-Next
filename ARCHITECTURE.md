@@ -95,7 +95,9 @@ Schema 导出到 `app/schemas/`。v1→v2 及降级仍允许破坏性恢复并�
 
 [AgeGameCatalog](app/src/main/java/com/tyranor/next/core/game/scan/AgeGameCatalog.kt) 优先从已安装的 AGE 外置宿主 APK 只读加载 `tyn/profiles.json`（宿主未安装时回退内置 13 部作品身份表），配合根目录 `SYS4INI.BIN`（264 字节 `S4IC` 魔数与 CP932 标题）及伴生数据文件完成通用识别，并与内置 `XSYS4` 保持完全隔离。[AgeExternalEngineModule](app/src/main/java/com/tyranor/next/core/engine/external/AgeExternalEngineModule.kt) 通过 `com.tyranor.next.action.LAUNCH_AGE` 显式启动 `com.tyranor.next.age.AgeLaunchActivity`，并将 `AgeSettings` 与按 `SHA-256("<profileOrTarget>\n<canonicalDir>")` 计算的 `GAME_KEY` 下发给宿主。
 
-外置 APK 引擎模块可声明 `updateSource` 接入 [ExternalEngineUpdateChecker](app/src/main/java/com/tyranor/next/core/engine/external/ExternalEngineUpdateChecker.kt)，MAGES.、EasyRPG、ShiinaRio、AGE 与 YU-RIS 使用这条链路。检查器使用已安装 APK 的版本名和 GitHub 正式发布标签判断更新，按发布源在进程内共享结果并合并并发查询。游戏操作抽屉和引擎页消费同一个类型化结果，使用 `ExternalEngineLauncher.openInstallPage` 打开项目的 Releases 页面。
+[MinoriPazProbe](app/src/main/java/com/tyranor/next/core/game/scan/MinoriPazProbe.kt) 通过根目录 `scr.paz` + 至少 2 个伴生核心 `.paz`（`bg/sys/bgm/voice/se/mov/st.paz`，忽略大小写）及 PAZ（v1+ / v0）XOR 头部结构通用识别 Minori 引擎（无需已安装宿主，且排在既有引擎之后避免抢占）。[MinoriExternalEngineModule](app/src/main/java/com/tyranor/next/core/engine/external/MinoriExternalEngineModule.kt) 不维护作品清单，通过 `com.tyranor.next.minori.action.RUN` 显式拉起 `com.tyranor.next.minori.MinoriLaunchActivity`，按 [Minori 宿主启动协议](docs/Minori宿主启动协议.md)下发规范化目录、显示名、界面语言与设置 JSON（全局与单游戏合并后的 `MinoriSettings`）；作品身份、`GAME_KEY` 与运行能力由宿主判定，存档保存在宿主内部私有目录。
+
+外置 APK 引擎模块可声明 `updateSource` 接入 [ExternalEngineUpdateChecker](app/src/main/java/com/tyranor/next/core/engine/external/ExternalEngineUpdateChecker.kt)，MAGES.、EasyRPG、ShiinaRio、AGE、Minori 与 YU-RIS 使用这条链路。检查器使用已安装 APK 的版本名和 GitHub 正式发布标签判断更新，按发布源在进程内共享结果并合并并发查询。游戏操作抽屉和引擎页消费同一个类型化结果，使用 `ExternalEngineLauncher.openInstallPage` 打开项目的 Releases 页面。
 
 [RenPy86ExternalEngineModule](app/src/main/java/com/tyranor/next/core/engine/external/RenPy86ExternalEngineModule.kt) 是登记在内置注册表里的 Ren'Py 8.6 运行时。它的 APK 同时符合第三方 APK 运行时模块的发现条件，启动沿用 `RuntimeModuleContract` 的 v1 action 与 extras（限定包名，不走 `RuntimeModuleLauncher`），设置来自 `EngineSettingsResolver` 的 `renpy86` 分区。不声明 `updateSource`，更新由运行时自己检查。`ExternalEngineModuleRegistry.isRegisteredPackage` 让第三方模块发现排除这类包，同一个 APK 只有内置身份。版本路由由 `ExternalEngineModuleRegistry.resolveRenpyModule` 决定，`EngineLauncher` 启动前用 `RenPyVersionDetector.detectFromScriptVersion` 修正扫描记录。
 
@@ -168,6 +170,12 @@ System4 的 AIN 兼容性检查使用只读 `:xsys4audit` 进程与同一份 `li
 
 WebView 数据目录另行隔离：API 28+ 主进程用 `home` 后缀，`:tyrano` 保留历史默认目录，`:rpgmaker` 自设后缀。更改 profile 或本地 HTTP 端口会影响历史网页存储作用域，须同时评估存档兼容。
 
+### 诊断日志与退出归并
+
+应用与内置引擎统一由 `engine/com.core.diagnostics.Diagnostics` 接收类型化事件。`TyranorNextApplication` 在主进程分流之前安装采集，各进程持有有界队列，后台将事件提交为应用私有滚动分片。JVM 未捕获异常和即将结束进程的宿主使用独立槽。`app/core/diagnostics` 负责主进程系统退出归并、快照、清空与 SAF ZIP 导出，UI 只调用 core。 [公共采集方法](engine/src/main/java/com/core/diagnostics/Diagnostics.kt) · [主进程归并](app/src/main/java/com/tyranor/next/core/diagnostics/DiagnosticExits.kt)
+
+启动器在准备阶段分配诊断 ID，经 `LaunchContract` 传给内置宿主。会话缓存、回退或转发采用实际宿主归属。SystemNNN 的任务回调携带各自启动上下文，但其共享进程的崩溃身份只绑定引擎，不用最后创建的任务推断崩溃归属。Android 11+ 按进程实例摘要或有限本地证据关联系统退出。清空原子推进采集代际，普通写入与系统导入在提交时校验代际，崩溃槽由读取端同样校验。 [存储实现](engine/src/main/java/com/core/diagnostics/DiagnosticStore.kt)
+
 ## 6. 资源与原生构建链
 
 | 源头 | 生成/消费方式 |
@@ -178,10 +186,12 @@ WebView 数据目录另行隔离：API 28+ 主进程用 `home` 后缀，`:tyrano
 | `app/src/main/assets/` | App 自有资源，当前主要为 `rtp/`；不在此手工保存生成插件 zip |
 | `engine/src/main/jniLibs/arm64-v8a/` | 随 APK 分发的预编译运行库。FVP、Ethornell、krkrsdl3、CMVS、IJK、System35/4、SystemNNN 与 SoftPAL 的运行库包从这里取库。CMVS 另有 `libcmvs_loader.so` 留在 `lib/`，由 NativeActivity `lib_name` 加载并转发。 |
 | `build/siglus-runtime/` | Siglus 与 Framebuffer 共用的 `libsiglus.so` 和 `siglus-provenance.json`，由 CI 或本地构建生成，供 Gradle 生成 `assets/engine-runtime/siglus.zip.xz`。 |
-| `engine/src/main/cpp/` | CMake 现场编译 JNI/图形桥，动态连接既有运行库 |
+| `engine/src/main/cpp/` | CMake 4.1.2 与 NDK r30 现场编译 API 26 的 arm64-v8a JNI/图形桥，动态连接既有运行库 |
 | `engine/src/main/graphicsfilters/*.json`、`engine/patches/*.json` | 描述滤镜贡献与固定来源；buildSrc 生成目录并校验资源、许可与相关库哈希。滤镜资产按描述符声明顶左/底左行序契约（见 docs/graphics-filter-coordinates.md）；`asset: null` 的条目为纯重采样节点（Bilinear/Bicubic/Lanczos），不加载卷积着色器 |
 
 普通 Gradle 构建不会重编大部分引擎，也不会执行 Rust 构建：
+
+- JNI 桥与应用打包检查使用 NDK `30.0.16248370`。Siglus、Ethornell 的独立来源构建，Ethornell、SoftPAL 的来源与 ELF 复核，以及 Ethornell 设备探针的默认编译器仍使用各流程锁定的 `28.0.13004108`。两版 NDK 可在 SDK 内并行安装。 [构建配置](docs/standards/build-and-release.md#android-sdk-与原生工具链)
 
 - XP3 源码与固定依赖在 [engine/rust](engine/rust/Cargo.toml)；`build-archives.sh` 先运行宿主测试，再用 cargo-ndk 生成 `libarchive_xp3_core.so`。JNI panic 防护依赖 unwind，不改为 `panic=abort`。
 - System35/4 的固定来源构建脚本位于 `engine/xsystem35/scripts/`、`engine/xsystem4/scripts/`；共享 `libSDL2x.so` / `org.libsdl.app32`，与 ONS 的 `libSDL2.so` / `org.libsdl.app` 分开维护。

@@ -1368,6 +1368,8 @@ internal fun GameActions(
     val saveFormatConvertedFormat = stringResource(R.string.save_format_converted_count)
     val saveFormatConvertedWithFailuresFormat = stringResource(R.string.save_format_converted_with_failures)
     val saveFormatConvertFailedMessage = stringResource(R.string.save_format_convert_failed)
+    val saveFormatNothingToConvertMessage = stringResource(R.string.save_format_convert_noop)
+    val saveFormatConvertSkippedFormat = stringResource(R.string.save_format_convert_skipped)
     val saveBusyEngineRunningMessage = stringResource(R.string.save_busy_engine_running)
 
     val completion = systemNnnLaunch.completion?.takeIf { it.uri == game.uri }
@@ -1464,6 +1466,8 @@ internal fun GameActions(
                         saveFormatConvertedWithFailuresFormat,
                         saveFormatConvertFailedMessage,
                         saveBusyEngineRunningMessage,
+                        saveFormatConvertSkippedFormat,
+                        saveFormatNothingToConvertMessage,
                     )
                     AppNotice.makeText(context, message, Toast.LENGTH_LONG, AppNotice.Kind.Info).show()
                 }
@@ -3385,6 +3389,7 @@ internal fun EngineType.coverColor(): Color = when (this) {
     EngineType.EASYRPG -> Color(0xFF1B7A43)
     EngineType.SHIINARIO -> Color(0xFF5E477E)
     EngineType.AGE -> Color(0xFF4B5B9A)
+    EngineType.MINORI -> Color(0xFF396B8C)
     EngineType.RUNTIME_MODULE -> Color(0xFF5C6BC0)
     EngineType.PSP -> Color(0xFF6D4C9F)
     EngineType.NINTENDO_SWITCH -> Color(0xFFD32F2F)

@@ -1,5 +1,7 @@
 package com.tyranor.next.core.settings
 
+import com.tyranor.next.core.diagnostics.AppDiagnosticOperation
+import com.tyranor.next.core.diagnostics.AppDiagnostics
 import android.content.Context
 import com.core.engine.EnginePrefs
 import com.tyranor.next.core.game.storage.GameOverridePartitions
@@ -277,7 +279,11 @@ object PerGameSettingsStore {
     fun load(context: Context, gameId: String): JSONObject {
         if (gameId.isBlank()) return JSONObject()
         val row = GameOverridesRepository.loadRowBlocking(context, gameId) ?: return JSONObject()
-        return runCatching { GameOverridePartitions.assemble(row) }.getOrDefault(JSONObject())
+        return runCatching { GameOverridePartitions.assemble(row) }.getOrElse { failure ->
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            AppDiagnostics.record(AppDiagnosticOperation.SETTINGS, "READ_GAME_OVERRIDE", error = failure, warning = true)
+            JSONObject()
+        }
     }
 
     /*
@@ -329,6 +335,16 @@ object PerGameSettingsStore {
         }
     }
 
+    fun toMinoriOverride(blob: JSONObject?): MinoriSettings =
+        MinoriSettings.fromJson(blob?.optJSONObject(GameOverridePartitions.KEY_MINORI_SETTINGS))
+
+    fun setMinoriOverride(context: Context, gameId: String, settings: MinoriSettings) {
+        val values = settings.toJson()
+        update(context, gameId) {
+            put(GameOverridePartitions.KEY_MINORI_SETTINGS, values.takeIf { it.length() > 0 })
+        }
+    }
+
     fun toAgeOverride(blob: JSONObject?): AgeSettings =
         AgeSettings.fromJson(blob?.optJSONObject(GameOverridePartitions.KEY_AGE_SETTINGS))
 
@@ -365,8 +381,10 @@ object PerGameSettingsStore {
         GameOverridesRepository.RuntimeSettingsWriteResult.ModuleDisabled -> RuntimeModuleSettingsSaveResult.ModuleDisabled
         GameOverridesRepository.RuntimeSettingsWriteResult.DescriptorChanged -> RuntimeModuleSettingsSaveResult.DescriptorChanged
         GameOverridesRepository.RuntimeSettingsWriteResult.InvalidValues -> RuntimeModuleSettingsSaveResult.InvalidValues
-        is GameOverridesRepository.RuntimeSettingsWriteResult.StorageFailure ->
+        is GameOverridesRepository.RuntimeSettingsWriteResult.StorageFailure -> {
+            AppDiagnostics.record(AppDiagnosticOperation.SETTINGS, "WRITE_RUNTIME_OVERRIDE")
             RuntimeModuleSettingsSaveResult.StorageFailure(result.detail)
+        }
     }
 
     suspend fun clearRuntimeModuleSettings(

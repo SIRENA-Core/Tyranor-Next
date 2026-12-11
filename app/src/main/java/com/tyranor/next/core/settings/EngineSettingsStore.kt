@@ -1,5 +1,7 @@
 package com.tyranor.next.core.settings
 
+import com.tyranor.next.core.diagnostics.AppDiagnosticOperation
+import com.tyranor.next.core.diagnostics.AppDiagnostics
 import android.content.Context
 import android.content.SharedPreferences
 import com.core.engine.EnginePrefs
@@ -884,7 +886,10 @@ object EngineSettingsStore {
             o.sharpness = j.optBoolean("sharpness", o.sharpness)
             o.sharpnessValue = j.optString("sharpness_value", o.sharpnessValue)
             o.encoding = normalizeEncoding(j.optString("encoding", o.encoding))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
+            AppDiagnostics.record(AppDiagnosticOperation.SETTINGS, "READ_ONS", error = t, warning = true)
             // 解析失败用默认值
         }
         return o
@@ -1636,6 +1641,16 @@ object EngineSettingsStore {
 
     fun saveGodot(context: Context, engine: EngineType, settings: GodotSettings) {
         prefs(context).edit().putString(godotSettingsKey(engine), settings.toJson().toString()).apply()
+    }
+
+    private const val KEY_MINORI_SETTINGS = "minori_settings"
+
+    fun loadMinori(context: Context): MinoriSettings =
+        MinoriSettings.fromStoredJson(prefs(context).getString(KEY_MINORI_SETTINGS, null))
+            .withFallback(MinoriSettings.Defaults)
+
+    fun saveMinori(context: Context, settings: MinoriSettings) {
+        prefs(context).edit().putString(KEY_MINORI_SETTINGS, settings.toJson().toString()).apply()
     }
 
     private const val KEY_SHIINARIO_SETTINGS = "shiinario_settings"

@@ -77,6 +77,10 @@ _Avoid_: 把 OpenShiina 当作引擎名
 Eushully（エウシュリー）的 System4 / AGE 引擎系列（根目录含 `SYS4INI.BIN` `S4IC` 目录与 `.ALF` 封包）；由独立外置宿主 APK `com.tyranor.next.age`（`SIRENA-Core/Tyranor-Next-AGE` 承载 `OpenMaidEngine`）运行，并与内置 AliceSoft 的 `System4`（`EngineType.XSYS4`）完全独立。
 _Avoid_: 与 AliceSoft System4（`XSYS4`）混淆、把 OpenMaidEngine 直接当作终端显示名
 
+**Minori 引擎（EngineType.MINORI）**:
+minori（Musica / PAZ）视觉小说引擎，扫描层按根目录 `scr.paz` + 至少 2 个伴生核心 `.paz` 封包与 PAZ（v1+ / v0）头部结构通用识别；由独立外置宿主 APK `com.tyranor.next.minori`（`SIRENA-Core/Tyranor-Next-Minori` 承载 ReMinori）运行，主 App 不维护作品清单，按[启动协议](docs/Minori宿主启动协议.md)启动，能否运行由宿主判定。
+_Avoid_: 把 ReMinori 直接当作终端显示名、在主 App 按作品名单限制启动
+
 **第三方 APK 运行时模块（Third-party APK Runtime Module）**:
 用户自行安装、以 `com.tyranor.runtime.` 包名前缀并声明 `com.tyranor.runtime.action.LAUNCH` 的独立 APK，接收游戏文件夹路径自行运行游戏。主 App 负责发现、启用、扫描与交棒，并按模块可选声明提供单游戏配置及游戏目录内的统一存档管理。
 _Avoid_: 插件、外置引擎（指 JoiPlay 时）、外置 APK 引擎模块（指 JoiPlay 注册表体系时）
@@ -346,7 +350,7 @@ _Avoid_: 玻璃（单独出现时指本档）
 _Avoid_: 乳白玻璃（旧显示名）、Milk glass（旧英文名）
 
 **工具页（Tools Page）**:
-主导航中的一级页面，集中提供 Kirikiroid2 原生界面、解包/封包、WebDAV 存档同步、输入与手柄、引擎模块管理及隐私管理设置入口。
+主导航中的一级页面，集中提供 Kirikiroid2 原生界面、解包/封包、WebDAV 存档同步、输入与手柄、引擎模块管理、隐私管理设置及日志诊断工具入口。
 _Avoid_: 妙妙工具侧边栏、工具抽屉
 
 **平板侧栏（Side Rail）**:
@@ -432,15 +436,15 @@ _Avoid_: SD 卡存档互通、自动迁移、ZIP 存档镜像
 _Avoid_: 备份
 
 **标准存档格式 / Tyranor 存档格式（RPG Maker MV/MZ）**:
-同一份存档内容的两种文件名形态：标准格式（JoiPlay/PC 兼容，`global|config|fileN` + `.rpgsave`/`.rmmzsave`）与 Tyranor 格式。MV 的 Tyranor 格式为引擎确定性哈希名 `key_<sha256(键)>.bin`（键如 `RPG File3`）；legacy 名 `RPG FileN.bin` 引擎读取时优先但仍兼容。MZ 的键为纯 ASCII（`fileN`），引擎固定读写 `fileN.bin`，**不能**用哈希名。二者内容字节级一致、仅文件名不同；哈希名键空间有限，导出可反解回标准名。
+同一份存档内容的两种文件名形态：标准格式（JoiPlay/PC 兼容，`global|config|fileN` + `.rpgsave`/`.rmmzsave`）与 Tyranor 格式。MV 的 Tyranor 格式为引擎确定性哈希名 `key_<sha256(键)>.bin`（键如 `RPG File3`）；legacy 名 `RPG FileN.bin` 引擎读取时优先但仍兼容。MZ 的键为纯 ASCII（`fileN`），引擎固定读写 `fileN.bin`，**不能**用哈希名。二者在 MV 下内容字节级一致、仅文件名不同；MZ 的标准侧是 deflate 流而引擎侧是明文 JSON（启动转化时解压，导出标准格式 ZIP 时反向编码为 deflate）。哈希名键空间有限，导出可反解回标准名。同一槽位的副本名（`file1_1.rpgsave` 等 `_N` 后缀，由转化/同步留底产生）仍属该槽位，不是新的存档位。
 _Avoid_: 编码
 
 **存档格式转化（RPG Maker MV/MZ）**:
-启动 MV/MZ 时若在**引擎生效的存档目录**（独立存档关闭为 `<游戏根>/savedata`，开启为应用外部目录，与 engine 宿主 resolveSaveDirectory 同源；另兼容历史 `Savedata/`）检测到标准格式存档，询问用户后按文件名映射纯改名（不重编码）为 Tyranor 格式并写回生效目录；目标已存在则跳过不覆盖，源文件移入其所在目录的 `original/` 留底，不可反解的哈希存档保留原名。仅在应用层实现（engine 存档读写不变）。
+启动 MV/MZ 时若在**引擎生效的存档目录**（独立存档关闭为 `<游戏根>/savedata`，开启为应用外部目录，与 engine 宿主 resolveSaveDirectory 同源；另兼容历史 `Savedata/`）检测到标准格式存档，询问用户后按文件名映射转化为 Tyranor 格式并写回生效目录：MV 纯改名，MZ 解压为明文 JSON；目标已存在且引擎可读则跳过不覆盖，不可读目标（0 字节、MZ deflate/截断明文、超过引擎 8 MiB、0 字节 legacy 目标）先留底再重写，源文件移入其所在目录的 `original/` 留底，不可反解的哈希存档保留原名。同一槽位存在规范名与 `_N` 副本时按槽位整体处理：规范名优先（PC/JoiPlay 只读它），只有副本时取修改时间较新者作代表，其余副本一并移入 `original/` 并保持 `_1`/`_2` 连续编号。仅在应用层实现（engine 存档读写不变）。
 _Avoid_: 转码、迁移（迁移专指目录位置变更）、写死 `<游戏根>/savedata`（独立存档默认开启，写死会让功能在默认配置下失效）
 
 **存档互通（Save Interop）**:
-开启后 MV/MZ 的存档在「标准侧 `<内容根>/save`」与「Tyranor 侧生效存档目录」（独立存档开关决定，检测/转化/同步三处同源）间双向自动同步：启动前与回到前台各同步一次（退出后 500ms 强杀进程、无回调，故以前台兜底并等待会话进程退出）。标准侧兼容 `save` / `Save` 两种拼写（同槽位内容一致视为等价副本，不一致把未选中副本隔离进 `deleted/`）；导入压缩包会剥掉外层文件夹包装。逐槽位较新者胜，mtime 相同须内容哈希一致才跳过；Tyranor 侧已删除的槽位把标准侧对应文件移入 `<标准侧>/deleted/`；标准侧缺失则重新导出。以应用私有同步清单区分「新建」与「已删除」，清单损坏即中止同步（不做任何文件改动）。由全局/单游戏开关控制，默认关。
+开启后 MV/MZ 的存档在「标准侧 `<内容根>/save`」与「Tyranor 侧生效存档目录」（独立存档开关决定，检测/转化/同步三处同源）间双向自动同步：启动前与回到前台各同步一次（退出后 500ms 强杀进程、无回调，故以前台兜底并等待会话进程退出）。标准侧兼容 `save` / `Save` 两种拼写（同槽位内容一致视为等价副本；跨目录的两个规范名内容不一致时把未选中那份隔离进 `deleted/`）；`_N` 副本按同槽位识别，代表文件取规范名优先、无规范名时取较新副本，同步后会在标准侧补一份规范名（PC/JoiPlay 只按规范名读档）；常规双向同步下同目录内内容不同的副本保留原位、不当作跨目录冲突隔离（手动选择版本时对齐仍会覆盖并留底），Tyranor 侧删除槽位时标准侧该槽位的全部副本归入 `deleted/`。导入压缩包会剥掉外层文件夹包装。逐槽位较新者胜，mtime 相同须内容哈希一致才跳过；Tyranor 侧已删除的槽位把标准侧该槽位全部副本移入 `<标准侧>/deleted/`；标准侧缺失则重新导出。以应用私有同步清单区分「新建」与「已删除」，清单损坏即中止同步（不做任何文件改动）；清单同时记录生效存档目录，独立存档开关切换后按新目录首次同步（导入而非删除）。同步不转码：MZ 从标准侧写入引擎的 deflate 目标需再走一次转化才可读，引擎明文导出到标准侧的 `.rmmzsave` 也需「导出标准格式 ZIP」才能被 PC 读取。由全局/单游戏开关控制，默认关。
 _Avoid_: 备份（与存档镜像不同）
 
 **存档版本（Save Version）**:
