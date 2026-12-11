@@ -292,23 +292,13 @@ internal object GamePatchService {
      * 才能被它挡住。
      */
     private suspend fun <T> withDirectoryAdmission(context: Context, game: ScanGame, block: suspend () -> T): T {
-        val key = try {
-            SaveSyncRuntime.activeKey(context, game)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // 取不到目录身份时退回全局独占：宁可让补丁与所有启动互斥，也不能无锁写盘。
-            // 这条回退同样要复核运行态，否则「采样时未运行、拿到许可前被启动」会漏过去。
-            return SaveSyncLocks.mutation {
-                requireIdle(context, game)
-                block()
-            }
-        }
-        return SaveSyncLocks.active(key) {
-            SaveSyncLocks.mutation(key) {
-                requireIdle(context, game)
-                block()
-            }
+        // 补丁写盘改的是游戏资源本身，不是某个存档目录：准入不能挂在「存档目录身份」上。
+        // 那个 key 会因用户在别的设置页切换「隔离存档目录」而变化，切换后新旧 key 互不排斥，
+        // 启动可以正好落在「原文件已移走、补丁文件还没提交」的窗口里。
+        // 这里统一用全局独占许可：它与任何启动（含解析不出目录的启动）互斥，并在许可内复核运行态。
+        return SaveSyncLocks.mutation {
+            requireIdle(context, game)
+            block()
         }
     }
     private fun rootOf(context: Context, game: ScanGame): File {
