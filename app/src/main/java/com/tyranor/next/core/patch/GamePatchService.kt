@@ -112,7 +112,7 @@ internal object GamePatchService {
                 try {
                     // 游戏在运行时只读记录、不做收尾：收尾要改游戏目录，而游戏正在读写这些文件。
                     // 未完成的安装 / 卸载原样留着，页面提示「退出后自动收尾」
-                    val overview = GamePatchOverlay(rootOf(context, game)).open(recover = recover)
+                    val overview = overlayOf(context, game).open(recover = recover)
                     Snapshot(overview.record, gameRunning, overview.recovered, overview.recoveryError)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -147,10 +147,10 @@ internal object GamePatchService {
         try {
             val result = withContext(Dispatchers.IO) {
                 mutex.withLock {
-                    val profile = GamePatchProfiles.forEngine(game.engine)
-                        ?: throw GamePatchException(UNSUPPORTED_ENGINE)
-                    val gameRoot = rootOf(context, game)
-                    val overlay = GamePatchOverlay(gameRoot)
+                    // 走同一条构造路径：资格判定与档案绑定都在 overlayOf 里，不在这里重复
+                    val overlay = overlayOf(context, game)
+                    val gameRoot = overlay.root
+                    val profile = overlay.profile
                     requireIdle(context, game)
                     // 选中的文件夹就是游戏目录（或它的上级）时，整份游戏会被当成补丁重新写一遍、磁盘翻倍
                     if (directory) {
@@ -249,7 +249,7 @@ internal object GamePatchService {
                     mutex.withLock {
                         requireIdle(context, game)
                         val coroutine = currentCoroutineContext()
-                        GamePatchOverlay(rootOf(context, game))
+                        overlayOf(context, game)
                             .install(prepared.plan, isCancelled = { !coroutine.isActive }, onProgress = onProgress)
                     }
                 }
@@ -270,7 +270,7 @@ internal object GamePatchService {
         withDirectoryAdmission(context, game) {
             mutex.withLock {
                 requireIdle(context, game)
-                GamePatchOverlay(rootOf(context, game)).uninstall(expect = expect, onProgress = onProgress)
+                overlayOf(context, game).uninstall(expect = expect, onProgress = onProgress)
             }
         }
     }
@@ -279,7 +279,7 @@ internal object GamePatchService {
     suspend fun forget(context: Context, game: ScanGame, expect: GamePatchRecord? = null, expectCorrupt: Boolean = false) =
         withContext(Dispatchers.IO) {
             withDirectoryAdmission(context, game) {
-                mutex.withLock { GamePatchOverlay(rootOf(context, game)).forget(expect = expect, expectCorrupt = expectCorrupt) }
+                mutex.withLock { overlayOf(context, game).forget(expect = expect, expectCorrupt = expectCorrupt) }
             }
         }
 
@@ -313,11 +313,24 @@ internal object GamePatchService {
         }
     }
     private fun rootOf(context: Context, game: ScanGame): File {
-        GamePatchProfiles.forEngine(game.engine) ?: throw GamePatchException(UNSUPPORTED_ENGINE)
+        // 只解析路径：引擎是否有补丁资格由 [overlayOf] 统一判定，避免同一条规则散落在多处。
         // 与启动一致：System35 / 4 的游戏目录必须是真实目录
         val path = GamePathUtils.resolveLocalDirectory(context, game.uri, allowSafOnly = false)
             ?: throw GamePatchException(GAME_DIR_UNAVAILABLE)
         return File(path)
+    }
+
+    /**
+     * 按游戏构造覆盖层，并把该引擎的补丁档案一并带上。
+     *
+     * 档案不只是「能不能装」的资格判断：它还是「哪些路径受保护」的规则来源——预演要按它复查
+     * 磁盘解析后的真实落点，卸载要按它拒绝账本里被标成「新增」的存档。所以它必须跟着实例走，
+     * 不能只在入口查一次。
+     */
+    private fun overlayOf(context: Context, game: ScanGame): GamePatchOverlay {
+        val profile = GamePatchProfiles.forEngine(game.engine)
+            ?: throw GamePatchException(UNSUPPORTED_ENGINE)
+        return GamePatchOverlay(rootOf(context, game), profile)
     }
 
     /**

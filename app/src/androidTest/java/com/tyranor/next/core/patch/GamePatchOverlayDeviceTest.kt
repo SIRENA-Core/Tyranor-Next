@@ -137,7 +137,7 @@ class GamePatchOverlayDeviceTest {
             ".hidden" to "NEVER",
         ))
 
-        val overlay = GamePatchOverlay(gameRoot)
+        val overlay = GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT)
         val plan = overlay.plan(source)
         assertEquals(2, plan.files.size)
         assertEquals(1, plan.replacedCount)
@@ -210,7 +210,7 @@ class GamePatchOverlayDeviceTest {
             *expectedPatch.keys.map { relative -> relative to File(patchSource, relative).readBytes() }.toTypedArray(),
         )
 
-        val overlay = GamePatchOverlay(gameCopy)
+        val overlay = GamePatchOverlay(gameCopy, GamePatchProfiles.ALICE_SOFT)
         // Plan entries open their stream lazily during install, so the source must stay open until install
         // returns. Closing it earlier fails with "zip file closed"; leaving it open until teardown makes the
         // JVM ZipFile cleaner hit EIO on the deleted FUSE file.
@@ -259,7 +259,7 @@ class GamePatchOverlayDeviceTest {
         assertFalse("precondition: original path is vacant", File(gameRoot, "Data/base.dat").exists())
         assertTrue("precondition: original is in backup", File(gameRoot, "Data/base.dat.vanilla.bak").isFile)
 
-        val overview = GamePatchOverlay(gameRoot).open(recover = true)
+        val overview = GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT).open(recover = true)
         assertTrue("open() must report the recovery", overview.recovered)
         assertNull(overview.recoveryError)
         assertNull("record is consumed by the rollback", overview.record)
@@ -270,7 +270,7 @@ class GamePatchOverlayDeviceTest {
     fun anInterruptedUninstallIsFinishedWhenThePageOpensAgain() {
         val before = snapshot(gameRoot)
         val source = read(buildZip("patch-uninstall.zip", "Data/base.dat" to "BASE-PATCHED"))
-        val overlay = GamePatchOverlay(gameRoot)
+        val overlay = GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT)
         overlay.install(overlay.plan(source))
 
         // 模拟「卸载写到一半被杀」：状态已落 REMOVING、日志已有 R 行，但改名还没发生
@@ -281,7 +281,7 @@ class GamePatchOverlayDeviceTest {
         )
         File(gameRoot, ".tyranor-patch-journal").writeText("R Data/base.dat\n")
 
-        val overview = GamePatchOverlay(gameRoot).open(recover = true)
+        val overview = GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT).open(recover = true)
         assertTrue(overview.recovered)
         assertNull(overview.recoveryError)
         assertEquals("interrupted uninstall must finish on the next open", before, snapshot(gameRoot))
@@ -299,7 +299,7 @@ class GamePatchOverlayDeviceTest {
             return
         }
         val source = read(buildZip("patch-symlink.zip", "Data/Linked/victim.dat" to "PATCHED-THROUGH-LINK"))
-        val overlay = GamePatchOverlay(gameRoot)
+        val overlay = GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT)
         val conflict = assertThrows(GamePatchException::class.java) { overlay.plan(source) }
         assertEquals(GamePatchErrorCode.UNSAFE_PATH, conflict.code)
         val outsideText = File(outside, "victim.dat").readText()
@@ -309,7 +309,7 @@ class GamePatchOverlayDeviceTest {
 
     @Test
     fun aPatchEntryThatEscapesTheGameRootIsRefused() {
-        val overlay = GamePatchOverlay(gameRoot)
+        val overlay = GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT)
         val escape = assertThrows(GamePatchException::class.java) {
             read(buildZip("escape.zip", "../escaped.dat" to "NOPE"))
         }
@@ -340,9 +340,9 @@ class GamePatchOverlayDeviceTest {
                 + """{"path":"Data/hub-new/hub-added.dat","original":false}]}""",
         )
 
-        val overview = GamePatchOverlay(gameRoot).open()
+        val overview = GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT).open()
         assertEquals(GamePatchState.INSTALLED, overview.record?.state)
-        GamePatchOverlay(gameRoot).uninstall()
+        GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT).uninstall()
         assertEquals(before, snapshot(gameRoot))
         assertFalse("AliceHub-added folder is pruned when empty", File(gameRoot, "Data/hub-new").exists())
     }
@@ -350,10 +350,10 @@ class GamePatchOverlayDeviceTest {
     @Test
     fun aStaleJournalLeftAfterASuccessfulInstallDoesNotBlockTheNextOne() {
         val source = read(buildZip("patch-journal.zip", "Data/base.dat" to "BASE-PATCHED"))
-        val overlay = GamePatchOverlay(gameRoot)
+        val overlay = GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT)
         overlay.install(overlay.plan(source))
         File(gameRoot, ".tyranor-patch-journal").writeText("W Data/base.dat\n")
-        assertEquals(GamePatchState.INSTALLED, GamePatchOverlay(gameRoot).open().record?.state)
+        assertEquals(GamePatchState.INSTALLED, GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT).open().record?.state)
         assertFalse("a settled ledger drops the stray journal", File(gameRoot, ".tyranor-patch-journal").exists())
         overlay.uninstall()
         assertEquals("BASE-ORIGINAL", File(gameRoot, "Data/base.dat").readText())
@@ -367,7 +367,7 @@ class GamePatchOverlayDeviceTest {
         val before = snapshot(gameRoot)
         val replacement = ByteArray(64 * 1024) { ((it + 7) % 251).toByte() }
         val source = read(buildZipBytes("patch-big.zip", "Data/big.dat" to replacement))
-        val overlay = GamePatchOverlay(gameRoot)
+        val overlay = GamePatchOverlay(gameRoot, GamePatchProfiles.ALICE_SOFT)
         overlay.install(overlay.plan(source))
         assertTrue(File(gameRoot, "Data/big.dat").readBytes().contentEquals(replacement))
         assertTrue(

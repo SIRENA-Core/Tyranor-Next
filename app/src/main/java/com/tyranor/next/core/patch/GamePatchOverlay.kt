@@ -8,6 +8,7 @@ import com.tyranor.next.core.patch.GamePatchErrorCode.GAME_DIR_UNAVAILABLE
 import com.tyranor.next.core.patch.GamePatchErrorCode.IO
 import com.tyranor.next.core.patch.GamePatchErrorCode.NOT_ENOUGH_SPACE
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_CONFLICT
+import com.tyranor.next.core.patch.GamePatchErrorCode.PROTECTED_TARGET
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_NOT_FOUND
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATH_BLOCKED
 import com.tyranor.next.core.patch.GamePatchErrorCode.RECOVERY_FAILED
@@ -41,7 +42,11 @@ import java.util.Locale
 /**
  * 游戏目录的文件覆盖层：把补丁包里的文件写进游戏目录，被覆盖的原文件就地改名备份并写入安装记录；
  * 卸载按安装记录还原到逐字节一致。落盘协议与 AliceHub 相同（见 [GamePatchLedgerCodec]），
- * 一个游戏同一时刻只有一份覆盖。只做文件操作、不依赖 Android，全流程可在 JVM 单测里用临时目录验证。
+ * 一个游戏同一时刻只有一份覆盖。不依赖 Android，全流程可在 JVM 单测里用临时目录验证。
+ *
+ * [profile] 是这台游戏所用引擎的补丁档案，随实例固定：它不只决定「能不能装」，还决定
+ * 「哪些路径受保护」——预演要按它复查磁盘解析后的真实落点，卸载要按它拒绝账本里被标成
+ * 「新增」的存档，所以必须跟着实例走，不能只在入口查一次。
  *
  * 中断恢复：安装先把完整文件清单写进安装记录并标记 [GamePatchState.INSTALLING]，中途断开则整体回滚；
  * 卸载标记 [GamePatchState.REMOVING]，并把已处理的文件逐条记入进度日志，恢复时从日志续做。
@@ -49,9 +54,11 @@ import java.util.Locale
  * 进度日志（journal）是回滚的唯一依据：只有日志里出现过的路径才会被删除或还原，记录里列着、
  * 但这次根本没走到文件就中断的条目一律不碰，避免把用户后来放进游戏目录的同名文件当成补丁内容删掉。
  * 每个路径记的是它「最远走到哪一步」——`B` 原文件已改名备份、`W` 补丁内容已开始写入、`R` 卸载时已开始还原。
+ * 另有四类辅助行不参与「最远步骤」判定：`D` 本次新建的目录、`P` 新增文件的独占占位、
+ * `F` 已搬回原名的原件身份、`T` 即将删除的目标身份（后两者带制表符分隔的字节数与 mtime）。
  */
-internal class GamePatchOverlay(gameRoot: File) {
-    private val root: File
+internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchProfile) {
+    internal val root: File
     // 一次安装/卸载会反复解析同一批父目录：缓存列举结果，避免每个文件都重新 list()
     private val listingCache = HashMap<String, List<String>?>()
     private val ledgerFile: File
@@ -152,9 +159,13 @@ internal class GamePatchOverlay(gameRoot: File) {
         for (entry in source.entries) {
             val parts = GamePatchPaths.segments(entry.path) ?: throw GamePatchException(UNSAFE_PATH, entry.path)
             val path = resolver.resolve(parts)
-            // 来源名上的排除清单不够：磁盘解析会按真实大小写对齐已存在的文件，别名可能把
-            // 一个点文件解析成落点。这里对「实际落点」再判一次，避免补丁借别名覆盖本应排除的项。
-            if (path.split('/').any { it.startsWith(".") }) throw GamePatchException(UNSAFE_PATH, path)
+            // 来源名上的排除清单不够：它按包内相对路径判定，而落点会先按磁盘真实大小写对齐，
+            // 两者不是同一套 Unicode 等价规则。这里用**同一份排除清单**对实际落点再判一次，
+            // 否则补丁可以借别名把落点指向本该保护的存档（点文件、`.sav`、安装器等）。
+            val resolvedParts = path.split('/')
+            if (GamePatchPaths.isSkipped(resolvedParts, profile)) {
+                throw GamePatchException(UNSAFE_PATH, path)
+            }
             // 判重必须与磁盘解析同规则：`matchExisting` 用 `equals(ignoreCase = true)`，而
             // `lowercase()` 不把 `ı`(U+0131) 折成 `i`，两份只差这类字符的条目会一起通过预演，
             // 安装时第二项却被解析成同一个文件，报 TARGET_CHANGED 再回滚。
@@ -342,6 +353,16 @@ internal class GamePatchOverlay(gameRoot: File) {
         // 中途状态一律拒绝：续做只在进入页面时发生，卸载自己不顺手收别人的尾
         if (record.state != GamePatchState.INSTALLED) {
             throw GamePatchException(RECOVERY_FAILED, related = record.state.name)
+        }
+        // 受保护路径复查：外部账本可能把存档、点文件或安装器标成「补丁新增」，
+        // 用户确认卸载后就会把它们删掉 —— 这类条目没有备份可退，删掉即永久丢失。
+        //
+        // 只查 `original = false`：`original = true` 的动作是「删补丁内容、把备份改回原名」，
+        // 拒绝它并不会保护任何东西，反而会把用户原件永久留在 `.vanilla.bak` 下。
+        // 判定必须跑在**磁盘解析后的真实路径**上：账本里的写法与磁盘名可能只差 Unicode
+        // 等价类（`ſavedata` 与 `savedata`），按账本原文比较会被绕过。
+        record.files.firstOrNull { !it.original && isProtectedOnDisk(it.path) }?.let {
+            throw GamePatchException(PROTECTED_TARGET, it.path)
         }
         // 预检：任何一个原文件的备份缺失、或落点被同名目录占住，都不动游戏目录，补丁保持原样可继续使用
         record.files.firstOrNull { it.original && !safeBackupOf(safeFileAt(it.path), it.path).isFile }?.let {
@@ -590,7 +611,10 @@ internal class GamePatchOverlay(gameRoot: File) {
         // 先读表再重置：顺序反过来时，`started` 为空的分支读到的一定是刚被截断的空日志。
         // 本轮恢复只解析一次原件身份表（逐条重读会让工作量随条目数 × 日志长度增长）。
         val facts = readRecoveryFacts()
-        if (started.isEmpty()) journalReset()
+        // 只有「确实没有任何日志内容」才是首次卸载，才需要初始化日志。
+        // 步骤表为空但日志里有 `T` 时不能重置：那些行是上一轮还原的身份保护证据，
+        // 清掉就等于放弃了「不删后来者」的判据。
+        if (started.isEmpty() && !journalHasAnyLine()) journalReset()
         // 每次恢复都从干净的内存指纹表开始，避免上一次事务留下的 (size, mtime) 被当成证据
         restoreStamps.clear()
         val total = record.files.size
@@ -645,24 +669,45 @@ internal class GamePatchOverlay(gameRoot: File) {
     ) {
         // 还原是「先删目标、再把备份改名回来」。若在这两步之间中断，用户可能已经在空位放进
         // 自己的文件，而下次恢复只看「备份还在」就会把那个文件删掉——它没有自己的备份。
-        // 因此先把待删目标的身份记进日志：再恢复时用它区分「仍是同一个旧目标」与「后来者」。
+        //
+        // 所以先把「目标当时是什么」写进日志：有目标就记它的身份，没有目标就显式记「不存在」。
+        // 少了「不存在」这一种，恢复时无法区分「首次还原」与「中断后目标已被我们删掉」，
+        // 也就无法拒绝在此期间冒出来的占位文件。
         val recorded = targetIdentities[file.path]
         val current = attributesOrNull(target)
-        if (recorded != null && current != null) {
-            if (current.size() != recorded.first ||
+        when {
+            recorded == null -> {
+                val payload = if (current == null) {
+                    "${file.path}\t$TARGET_ABSENT\t$TARGET_ABSENT"
+                } else {
+                    "${file.path}\t${current.size()}\t${current.lastModifiedTime().toMillis()}"
+                }
+                journalAppend(TARGET_STEP, payload)
+            }
+            // 记录说「当时没有目标」，现在却有文件：那是中断期间别人放进去的，不能删。
+            recorded == TARGET_ABSENT_MARKER -> if (current != null) {
+                throw GamePatchException(TARGET_CHANGED, file.path)
+            }
+            // 记录过身份：目标还在就必须身份一致；已被我们删掉则继续走改名。
+            current != null -> if (current.size() != recorded.first ||
                 current.lastModifiedTime().toMillis() != recorded.second
             ) {
                 throw GamePatchException(TARGET_CHANGED, file.path)
             }
-        } else if (recorded == null && current != null) {
-            journalAppend(TARGET_STEP, "${file.path}\t${current.size()}\t${current.lastModifiedTime().toMillis()}")
         }
         val size = backupAttributes.size()
         val modifiedAt = backupAttributes.lastModifiedTime().toMillis()
         journalAppend(RESTORED_STEP, "${file.path}\t$size\t$modifiedAt")
         journalAppend(RESTORE_STEP, file.path)
         deleteFile(target)
-        move(backup, target)
+        try {
+            move(backup, target)
+        } catch (failure: IOException) {
+            // 备份在「查过是普通文件」与「改名」之间消失：这是备份丢失，不是通用 IO 失败。
+            // 用准确的错误码收场，用户看到「缺少原文件备份」而不是一句「读写失败」。
+            if (!backup.exists()) throw GamePatchException(BACKUP_MISSING, file.path)
+            throw GamePatchException(IO, cause = failure)
+        }
         restoreStamps[file.path] = size to modifiedAt
     }
 
@@ -847,6 +892,30 @@ internal class GamePatchOverlay(gameRoot: File) {
     }
 
     /**
+     * 账本里的落点在被删除前是否属于受保护路径（存档、点文件、安装器等）。
+     *
+     * 必须按磁盘解析后的真实名判定：账本写法与磁盘名可能只差 Unicode 等价类
+     * （`ſavedata` 与 `savedata` 在 `equals(ignoreCase = true)` 下相同），按原文比较会被绕过。
+     * 路径解析失败时按「受保护」处理（fail-closed），不让不可解析的账本条目进入删除流程。
+     */
+    private fun isProtectedOnDisk(path: String): Boolean {
+        val resolved = try {
+            relative(safeFileAt(path))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: GamePatchException) {
+            // 祖先被换成符号链接/落点被占这类问题有自己的错误码（UNSAFE_PATH / PATH_BLOCKED），
+            // 比「受保护路径」更精确，原样上抛，不要吞成 PROTECTED_TARGET。
+            throw failure
+        } catch (_: Throwable) {
+            return true
+        }
+        // `relative()` 用平台分隔符，清单按 `/` 分段：不归一会在 Windows 上把整段当成一个名字
+        return GamePatchPaths.isSkipped(resolved.replace(File.separatorChar, '/').split('/'), profile)
+    }
+
+
+    /**
      * 落点比较用的规范键：按 `String.equals(ignoreCase = true)` 的等价关系折叠大小写，
      * 与 `GamePatchPaths.matchExisting` 判定「同一个文件」的口径一致。
      *
@@ -893,7 +962,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             val (step, path) = if (line.length >= 3 && line[1] == ' ' &&
                 line[0].let {
                     it == BACKUP_STEP || it == WRITE_STEP || it == RESTORE_STEP || it == DIRECTORY_STEP ||
-                    it == RESERVED_STEP || it == RESTORED_STEP
+                    it == RESERVED_STEP || it == RESTORED_STEP || it == TARGET_STEP
                 }
             ) {
                 line[0] to line.substring(2)
@@ -902,8 +971,10 @@ internal class GamePatchOverlay(gameRoot: File) {
                 // 当成无关行丢掉会让续做变成全量还原
                 RESTORE_STEP to line
             }
-            // 目录记录与原件身份记录都不是文件步骤，不进入按路径的最远步骤表
-            if (step == DIRECTORY_STEP || step == RESTORED_STEP) return@forEach
+            // 目录、原件身份与待删目标身份都不是文件步骤，不进入按路径的最远步骤表。
+            // 必须显式排除 `T`：它的载荷含制表符，今天靠「路径段校验失败」侥幸被丢掉，
+            // 一旦载荷格式变化就会以 rank 3 覆盖同路径的 `W`/`R`，让回滚走错分支。
+            if (step == DIRECTORY_STEP || step == RESTORED_STEP || step == TARGET_STEP) return@forEach
             if (GamePatchPaths.segments(path) == null) return@forEach
             val previous = steps[path]
             if (previous == null || stepRank(step) > stepRank(previous)) steps[path] = step
@@ -937,15 +1008,27 @@ internal class GamePatchOverlay(gameRoot: File) {
                 if (step != RESTORED_STEP && step != TARGET_STEP) return@forEach
                 val parts = line.substring(2).split('\t')
                 if (parts.size != 3) return@forEach
-                val size = parts[1].toLongOrNull() ?: return@forEach
-                val mtime = parts[2].toLongOrNull() ?: return@forEach
                 if (GamePatchPaths.segments(parts[0]) == null) return@forEach
                 val bucket = if (step == RESTORED_STEP) restored else targets
+                // 「当时没有落点」是一条有效记录，不能因为不是数字就丢掉
+                if (step == TARGET_STEP && parts[1] == TARGET_ABSENT && parts[2] == TARGET_ABSENT) {
+                    bucket[parts[0]] = TARGET_ABSENT_MARKER
+                    return@forEach
+                }
+                val size = parts[1].toLongOrNull() ?: return@forEach
+                val mtime = parts[2].toLongOrNull() ?: return@forEach
                 // 同一路径多次出现时取最后一条：它描述的是最近一次落盘时的现场
                 bucket[parts[0]] = size to mtime
             }
             RecoveryFacts(restored, targets)
         }.getOrDefault(RecoveryFacts.EMPTY)
+    }
+
+    /** 日志里是否有任何非空行（含 `T`/`F` 这类不带步骤语义的辅助行）。读不到按「没有内容」处理。 */
+    private fun journalHasAnyLine(): Boolean {
+        if (!journalFile.isFile) return false
+        if (journalFile.length() > MAX_JOURNAL_BYTES) return true
+        return runCatching { journalFile.readText().any { it != '\n' } }.getOrDefault(true)
     }
 
     /** 进度日志里记下的、本次安装新建的目录（按出现顺序去重）。 */
@@ -1230,6 +1313,14 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 不会因为备份仍在就把后者删掉。
      */
     const val TARGET_STEP = 'T'
+    /**
+     * `T` 行里表示「还原开始时这个落点上没有文件」。
+     *
+     * 与真实身份区分开：只有记下「不存在」，恢复才能发现中断期间冒出来的占位文件并拒绝删除它。
+     */
+    const val TARGET_ABSENT = "-"
+    /** `TARGET_ABSENT` 在内存表里的表示；`restoreFromBackup` 用它区分「没有记录」与「记录为不存在」。 */
+    private val TARGET_ABSENT_MARKER = Long.MIN_VALUE to Long.MIN_VALUE
 
         /** 进度日志的体积上限：正常补丁包远小于它，超过说明文件被写坏。 */
         const val MAX_JOURNAL_BYTES = 8L * 1024 * 1024

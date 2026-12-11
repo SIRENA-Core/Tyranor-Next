@@ -727,6 +727,7 @@
     <string name="game_dir_patch_error_target_changed">游戏目录在确认期间被改动，请重新选择补丁包：%1$s</string>
     <string name="game_dir_patch_error_not_found">没有找到安装记录</string>
     <string name="game_dir_patch_error_unsafe_path">补丁包里的路径不安全：%1$s</string>
+  <string name="game_dir_patch_error_protected_target">安装记录里的路径属于受保护文件（存档、点文件或安装器），不能按记录删除：%1$s</string>
     <string name="game_dir_patch_error_ambiguous">游戏目录里有仅大小写不同的同名文件，无法确定落点：%1$s</string>
     <string name="game_dir_patch_error_path_blocked">路径被同名文件占住：%1$s</string>
     <string name="game_dir_patch_error_target_is_directory">落点是同名文件夹：%1$s</string>

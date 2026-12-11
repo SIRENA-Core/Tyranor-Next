@@ -29,6 +29,13 @@ enum class GamePatchErrorCode {
     PATCH_TOO_MANY_FILES,
     RECOVERY_FAILED,
     BACKUP_MISSING,
+    /**
+     * 安装记录里的目标属于受保护路径（存档、点文件、安装器等），拒绝按它删除。
+     *
+     * 与 [UNSAFE_PATH] 分开：那个说的是「补丁包里的路径不安全」，而这条发生在卸载已有记录时，
+     * 用户手上可能根本没有补丁包（记录来自旧版本或外部工具）。
+     */
+    PROTECTED_TARGET,
     NOT_ENOUGH_SPACE,
     IO,
 }

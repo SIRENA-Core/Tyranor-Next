@@ -30,8 +30,10 @@ internal fun GamePatchException.toGamePatchMessage(context: Context): String {
             localized.getString(R.string.game_dir_patch_error_target_changed, path)
         GamePatchErrorCode.PATCH_NOT_FOUND ->
             localized.getString(R.string.game_dir_patch_error_not_found)
-        GamePatchErrorCode.UNSAFE_PATH ->
-            localized.getString(R.string.game_dir_patch_error_unsafe_path, path)
+    GamePatchErrorCode.UNSAFE_PATH ->
+        localized.getString(R.string.game_dir_patch_error_unsafe_path, path)
+    GamePatchErrorCode.PROTECTED_TARGET ->
+        localized.getString(R.string.game_dir_patch_error_protected_target, path)
         GamePatchErrorCode.AMBIGUOUS_TARGET ->
             localized.getString(R.string.game_dir_patch_error_ambiguous, path)
         GamePatchErrorCode.PATH_BLOCKED ->
@@ -84,6 +86,9 @@ internal fun GamePatchException.leavesOnlyForgetting(): Boolean = when (code) {
     // 落点歧义（仅大小写不同的同名文件）不在此列——改名就能解决，不该让用户丢掉记录
     GamePatchErrorCode.UNSAFE_PATH,
     GamePatchErrorCode.PATH_BLOCKED,
+    // 安装记录指向受保护路径（存档/点文件/安装器）：用户改不回来，也不能按记录删，
+    // 只能「移除安装记录」收场。
+    GamePatchErrorCode.PROTECTED_TARGET,
     -> true
     else -> false
 }

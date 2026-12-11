@@ -2,11 +2,13 @@ package com.tyranor.next.core.patch
 
 import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_INVALID
 import com.tyranor.next.core.patch.GamePatchErrorCode.BACKUP_EXISTS
+import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.patch.GamePatchErrorCode.BACKUP_MISSING
 import com.tyranor.next.core.patch.GamePatchErrorCode.IO
 import com.tyranor.next.core.patch.GamePatchErrorCode.LEDGER_CORRUPT
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_CONFLICT
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATH_BLOCKED
+import com.tyranor.next.core.patch.GamePatchErrorCode.PROTECTED_TARGET
 import com.tyranor.next.core.patch.GamePatchErrorCode.RECOVERY_FAILED
 import com.tyranor.next.core.patch.GamePatchErrorCode.TARGET_IS_DIRECTORY
 import com.tyranor.next.core.patch.GamePatchErrorCode.TARGET_CHANGED
@@ -34,6 +36,8 @@ class GamePatchOverlayTest {
     private lateinit var game: File
     private lateinit var overlay: GamePatchOverlay
     private val ledgerFile get() = File(game, GamePatchPaths.LEDGER_FILE)
+    /** 与 Service 传入的一致：System35 档案。落点复查与受保护路径规则都依赖它。 */
+    private val profile = GamePatchProfiles.forEngine(EngineType.XSYS35)!!
 
     @Before
     fun setUp() {
@@ -41,7 +45,124 @@ class GamePatchOverlayTest {
         File(game, "Data").mkdirs()
         File(game, "Data/CG.afa").writeText("original cg")
         File(game, "Rance10.ain").writeBytes(byteArrayOf(1, 2, 3, 4))
-        overlay = GamePatchOverlay(game)
+        overlay = GamePatchOverlay(game, profile)
+    }
+
+    @Test
+    fun anExternalLedgerCannotDodgeTheProtectedCheckWithAUnicodeAlias() {
+        // `ſavedata`（U+017F 开头）在 `equals(ignoreCase = true)` 下等于 `savedata`，
+        // 磁盘解析会把它对齐到真实目录。按账本原文小写比较会被绕过，必须按解析后的路径判定。
+        File(game, "savedata").mkdirs()
+        File(game, "savedata/x.ald").writeText("user data")
+        writeLedger(
+            GamePatchState.INSTALLED,
+            listOf(GamePatchFile("\u017Favedata/x.ald", false, 9)),
+            createdDirs = emptyList(),
+        )
+
+        // detail 用账本里的写法：用户在记录里看到的就是它
+        assertEquals("\u017Favedata/x.ald", assertCode(PROTECTED_TARGET) { overlay.uninstall() }.detail)
+        assertEquals("user data", File(game, "savedata/x.ald").readText())
+    }
+
+    @Test
+    fun aProtectedPathRecordedAsAnOverwrittenOriginalIsStillRestorable() {
+        // `original = true` 的动作是「删补丁内容、把备份改回原名」，拒绝它只会把用户原件
+        // 永久留在 `.vanilla.bak` 下。受保护复查只针对「新增」条目。
+        writeLedger(
+            GamePatchState.INSTALLED,
+            listOf(GamePatchFile("Data/game.sav", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/game.sav.vanilla.bak").writeText("original save")
+        File(game, "Data/game.sav").writeText("patched")
+
+        overlay.uninstall()
+
+        assertEquals("original save", File(game, "Data/game.sav").readText())
+        assertFalse(File(game, "Data/game.sav.vanilla.bak").exists())
+        assertNull(GamePatchLedgerCodec.read(ledgerFile))
+    }
+
+    @Test
+    fun anchorResourcesUnderADataDirectoryStillInstall() {
+        // 受保护复查不能误伤正常资源：`.bgi`/`.wai`/`.fnl` 都是 anchor，且不在排除清单里。
+        val plan = overlay.plan(source("Data/x.bgi" to "a", "Data/y.wai" to "b", "Data/z.fnl" to "c"))
+        assertEquals(3, plan.files.size)
+    }
+
+    @Test
+    fun aTargetIdentityLineDoesNotBecomeTheFilesFarthestStep() {
+        // `T` 行的载荷带制表符；它必须被显式排除，不能靠「路径段校验失败」侥幸丢掉。
+        // 一旦进入步骤表，它会以更高 rank 覆盖 `W`，让回滚走错分支。
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("CHS.TBL", false, 3)),
+            createdDirs = emptyList(),
+        )
+        File(game, "CHS.TBL").writeText("tbl")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText(
+            "P CHS.TBL\nW CHS.TBL\nT CHS.TBL\t-\t-\n",
+        )
+
+        val overview = overlay.open()
+
+        // `W` 分支会把新增文件删掉；若被 `T` 覆盖成非 P/W 步骤，这里会保留文件
+        assertTrue(overview.recovered)
+        assertFalse(File(game, "CHS.TBL").exists())
+        assertNull(GamePatchLedgerCodec.read(ledgerFile))
+    }
+
+    @Test
+    fun aResolvedTargetThatHitsTheProtectedListIsRefusedBeforeConfirmation() {
+        // 来源名过滤按包内相对路径判定，磁盘解析会按真实大小写/Unicode 等价类对齐。
+        // 解析后的落点若落进受保护清单（这里是 `.sav` 与 `savedata/`），必须预演阶段就拒绝，
+        // 不能等到写盘时才备份并覆盖用户存档。
+        assertCode(UNSAFE_PATH) { overlay.plan(source("SaveData/game.sav" to "x")) }
+        assertCode(UNSAFE_PATH) { overlay.plan(source("SaveData/extra.ald" to "x")) }
+        // 对照：同样在数据目录下、但不在排除清单里的资源仍然可以装（`data/` 只是外壳剥离用的目录名）
+        assertTrue(overlay.plan(source("Data/extra.ald" to "x")).files.isNotEmpty())
+    }
+
+    @Test
+    fun anExternalLedgerListingAProtectedTargetIsRefusedOnUninstall() {
+        // AliceHub 写的账本没有 tyranor 扩展，读取层只校验结构，不排除存档。
+        // 显式卸载必须自己再跑一遍受保护路径规则，否则会把标成「新增」的存档删掉。
+        File(game, "Data/save.sav").writeText("user save")
+        writeLedger(
+            GamePatchState.INSTALLED,
+            listOf(GamePatchFile("Data/save.sav", false, 9), GamePatchFile("saveData/x.ald", false, 1)),
+            createdDirs = emptyList(),
+        )
+
+        assertCode(PROTECTED_TARGET) { overlay.uninstall() }
+        // 拒绝发生在动文件之前：存档原样保留，账本仍在
+        assertEquals("user save", File(game, "Data/save.sav").readText())
+        assertEquals(GamePatchState.INSTALLED, GamePatchLedgerCodec.read(ledgerFile)!!.state)
+    }
+
+    @Test
+    fun aPlaceholderThatAppearedAfterTheTargetWasDeletedIsLeftAloneAcrossTwoOpens() {
+        // 日志只有 T（还原开始时该落点没有文件），随后中断。用户在原位放了东西：
+        // 两次进入管理页都必须拒绝删除它，并保留账本与日志。
+        writeLedger(
+            GamePatchState.REMOVING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("T Data/CG.afa\t-\t-\nR Data/CG.afa\n")
+        File(game, "Data/CG.afa").writeText("later file")
+
+        repeat(2) { attempt ->
+            val overview = overlay.open()
+            assertFalse("attempt $attempt", overview.recovered)
+            assertEquals("attempt $attempt", TARGET_CHANGED, overview.recoveryError!!.code)
+            assertEquals("attempt $attempt", "later file", File(game, "Data/CG.afa").readText())
+            assertEquals("attempt $attempt", GamePatchState.REMOVING, GamePatchLedgerCodec.read(ledgerFile)!!.state)
+            assertTrue("attempt $attempt", File(game, GamePatchPaths.JOURNAL_FILE).isFile)
+            assertTrue("attempt $attempt", File(game, "Data/CG.afa.vanilla.bak").isFile)
+        }
     }
 
     @Test
