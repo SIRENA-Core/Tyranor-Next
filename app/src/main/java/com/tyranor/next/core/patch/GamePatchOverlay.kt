@@ -50,6 +50,8 @@ import java.util.Locale
  */
 internal class GamePatchOverlay(gameRoot: File) {
     private val root: File
+    // 一次安装/卸载会反复解析同一批父目录：缓存列举结果，避免每个文件都重新 list()
+    private val listingCache = HashMap<String, List<String>?>()
     private val ledgerFile: File
     private val journalFile: File
 
@@ -149,15 +151,22 @@ internal class GamePatchOverlay(gameRoot: File) {
         // 预演时用 usableSpace 粗判一次：它可能不计可回收空间而偏保守，这里宁可提前拒绝也不写满存储。
         // 真正的空间不足仍在写入时由 IOException 报出，不会写坏已有的游戏文件。
         // 同一个包里出现「A」与「A/x.ald」这类文件/目录同名，写到一半才会失败；预演阶段就报出来
-        val directories = HashSet<String>()
-        for (planned in planned) {
-            val parts = planned.file.path.split('/')
-            for (count in 1 until parts.size) directories += parts.subList(0, count).joinToString("/").lowercase(Locale.ROOT)
+        // 用「文件集合 + 逐级回退查集合」判断，不物化每个祖先前缀串：深路径下后者能放大成千万级字符串。
+        // 报错报在「那个既是文件又被当作目录」的路径上，与旧行为一致。
+        val filePaths = planned.mapTo(HashSet(planned.size)) { it.file.path.lowercase(Locale.ROOT) }
+        val clash = planned.firstNotNullOfOrNull { plannedFile ->
+            val path = plannedFile.file.path
+            val lower = path.lowercase(Locale.ROOT)
+            var cut = lower.lastIndexOf('/')
+            var hit: String? = null
+            while (cut > 0) {
+                if (lower.substring(0, cut) in filePaths) { hit = path.substring(0, cut); break }
+                cut = lower.lastIndexOf('/', cut - 1)
+            }
+            hit
         }
-        planned.firstOrNull { it.file.path.lowercase(Locale.ROOT) in directories }?.let {
-            throw GamePatchException(TARGET_IS_DIRECTORY, it.file.path)
-        }
-            val usable = root.usableSpace
+        clash?.let { throw GamePatchException(TARGET_IS_DIRECTORY, it) }
+        val usable = root.usableSpace
             if (usable > 0 && usable < totalBytes + FREE_SPACE_HEADROOM) {
                 // detail 是「还差多少」，不是补丁总大小：文案写的是「至少还需要 %1$s」
                 throw GamePatchException(NOT_ENOUGH_SPACE, (totalBytes + FREE_SPACE_HEADROOM - usable).toString())
@@ -188,7 +197,9 @@ internal class GamePatchOverlay(gameRoot: File) {
                 throw GamePatchException(BACKUP_EXISTS, planned.file.path)
             }
         }
-        val record = GamePatchRecord(
+        // createdDirs 必须在真正建目录的那一刻采集：预演到确认之间，别的程序可能已经建好了
+        // 同名目录；沿用预演结果会在卸载时把别人建的目录当成补丁的、一并删掉。
+        var record = GamePatchRecord(
             name = plan.name,
             version = plan.name,
             id = 0,
@@ -196,24 +207,32 @@ internal class GamePatchOverlay(gameRoot: File) {
             installedAt = System.currentTimeMillis(),
             state = GamePatchState.INSTALLING,
             files = plan.files.map { it.file },
-            createdDirs = plan.createdDirs,
+            createdDirs = emptyList(),
             totalBytes = plan.totalBytes,
         )
         // 清单先落盘再动文件：此后任何时刻中断，恢复流程都知道该回滚哪些文件
         // 进度日志同步清空：上一次卸载留下的条目会把回滚带到与这次安装无关的路径上
         journalReset()
         write(record)
-        val installed = record.copy(state = GamePatchState.INSTALLED)
+        lateinit var installed: GamePatchRecord
         try {
             plan.files.forEachIndexed { index, planned ->
                 if (isCancelled()) throw CancellationException("Game patch install cancelled")
-                apply(planned)
+                apply(planned) { createdDir ->
+                    if (createdDir !in record.createdDirs.orEmpty()) {
+                        // mkdir 成功后立即把所有权写回 INSTALLING ledger：进程崩溃恢复只会删除
+                        // 明确记下的目录。若恰好在 mkdir 与 write 之间崩溃，会留下空目录，但绝不误删别人目录。
+                        record = record.copy(createdDirs = record.createdDirs.orEmpty() + createdDir)
+                        write(record)
+                    }
+                }
                 onProgress(index + 1, plan.files.size)
             }
             // 最后一个文件写完到提交之间也可能被取消：此时不落 INSTALLED，按取消回滚，
             // 否则调用方以为撤回了、记录却说装好了
             if (isCancelled()) throw CancellationException("Game patch install cancelled")
-            // 收尾的记录写不进去同样回滚：记不下来的补丁等于没装
+            // 收尾的记录写不进去同样回滚：记不下来的补丁等于没装。
+            installed = record.copy(state = GamePatchState.INSTALLED)
             write(installed)
             runCatching { deleteJournal() }
         } catch (failure: Throwable) {
@@ -260,29 +279,24 @@ internal class GamePatchOverlay(gameRoot: File) {
     /**
      * 移除安装记录但不碰游戏文件：原文件的备份已丢失、无法还原时的最后出路。
      *
-     * 记录里 `original == true` 的 `.vanilla.bak` 一并删掉。否则它们会留在游戏目录里，之后任何覆盖
-     * 同名路径的补丁都会在预演阶段被 `BACKUP_EXISTS` 拒绝，而那时已没有记录，页面也就没有清理入口。
+     * 不删 `.vanilla.bak`：`forget` 只在备份不可用、落点被占或路径不安全时开放，
+     * 那些分支里备份往往正是原文件的唯一副本，删掉等于永久销毁用户数据。
+         * 备份保留在原位；残留备份会触发 [BACKUP_EXISTS]，由用户手动检查处理，绝不自动覆盖或删除。
      */
     fun forget() {
         // 账本读不出来（损坏、被别的工具写坏）时正是最需要这条出路的时候：读失败按「没有可清理的记录」处理，
         // 继续往下写空记录；真正的 IO 失败仍由下面的 write 抛出
-        val record = try {
-            read()
-        } catch (_: GamePatchException) {
-            null
-        }
         write(null)
-        record?.files?.filter { it.original }?.forEach { file ->
-            runCatching { deleteFile(safeBackupOf(safeFileAt(file.path), file.path)) }
-        }
         runCatching { deleteJournal() }
     }
 
-    private fun apply(planned: PlannedFile) {
+    private fun apply(planned: PlannedFile, onDirectoryCreated: (String) -> Unit) {
+        // 每个文件写入前先作废它父目录的缓存：前面的写入可能刚改了同一目录
+        safeFileAt(planned.file.path).parentFile?.let { invalidateListing(it) }
         val file = planned.file
         val target = safeFileAt(file.path)
         val parent = target.parentFile ?: throw GamePatchException(UNSAFE_PATH, file.path)
-        Files.createDirectories(parent.toPath())
+        createDirectoriesRecording(parent, onDirectoryCreated)
         if (file.original) {
             // 预演到逐项写入之间隔了确认弹窗与前面若干文件，备份位置可能已经被占住；
             // rename 在 Linux 上是静默覆盖，这里必须逐项复检，不能只依赖预演与循环前那一次
@@ -627,13 +641,51 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 的写法，而记录可能来自另一台设备或另一个工具，直接按记录拼路径会在大小写不敏感的文件系统上
      * 指向一个「看起来存在、其实打不开」的名字。
      */
+    /**
+     * 建目录并只记下「本次真的由我们建出来」的那几级（相对路径）。
+     *
+     * 不能用预演阶段算出的 createdDirs：预演到确认之间别的程序可能已经建了同名目录，
+     * 那样卸载时会把别人的空目录当补丁的删掉。逐级判断存在性，只记录自己建的。
+     */
+    private fun createDirectoriesRecording(target: File, onDirectoryCreated: (String) -> Unit) {
+        // 自游戏根往下逐级判断：哪一级原本不存在、由这次创建，才记哪一级
+        val relative = target.relativeToOrNull(root)
+        if (relative == null) {
+            Files.createDirectories(target.toPath())
+            return
+        }
+        var cursor = root
+        for (segment in relative.path.split(File.separatorChar).filter { it.isNotEmpty() }) {
+            val next = File(cursor, segment)
+            if (!next.exists()) {
+                try {
+                    Files.createDirectory(next.toPath())
+                } catch (exists: FileAlreadyExistsException) {
+                    // 预检查后由别的进程建了目录：它不是本补丁创建的，绝不记入 createdDirs。
+                    if (!next.isDirectory) throw exists
+                    cursor = next
+                    continue
+                }
+                // 父目录多了一个孩子，缓存里的旧列举结果会让后续 realNameIn 判错
+                invalidateListing(cursor)
+                onDirectoryCreated(next.relativeTo(root).path.replace(File.separatorChar, '/'))
+            }
+            cursor = next
+        }
+    }
+
+
     private fun safeFileAt(path: String): File {
         val parts = path.split('/')
         var directory = root
         for (index in 0 until parts.size - 1) {
             val name = realNameIn(directory, parts[index], path)
             directory = File(directory, name)
-            val attributes = attributesOrNull(directory) ?: return File(root, path)
+            // 这一段在磁盘上还不存在：从已解析到的大小写前缀继续拼剩余段，不要退回原始写法。
+            // 退回原始 path 会丢掉前几段解析出的真实名字，在同一棵树上造出大小写不同的两个父目录，
+            // 卸载时 realNameIn 就会因此报 AMBIGUOUS_TARGET。
+            val attributes = attributesOrNull(directory)
+                ?: return File(directory, parts.subList(index + 1, parts.size).joinToString("/"))
             if (attributes.isSymbolicLink) throw GamePatchException(UNSAFE_PATH, path)
             if (!attributes.isDirectory) throw GamePatchException(PATH_BLOCKED, path)
         }
@@ -648,8 +700,29 @@ internal class GamePatchOverlay(gameRoot: File) {
      * [directory] 里与 [segment] 同名（大小写不敏感）的条目在磁盘上的真实名字；不存在时原样返回 [segment]。
      * 命中多个说明落点有歧义，此时不能猜一个继续——卸载会删错文件。
      */
+    /**
+     * 一次操作内复用目录列举结果。新建目录会改变父目录的内容，所以建目录前先 [invalidateListing]。
+     * null 也要缓存：读不出来的目录不该被反复尝试列举。
+     */
+    private fun cachedListing(directory: File): List<String>? {
+        val key = directory.path
+        if (listingCache.containsKey(key)) return listingCache[key]
+        val listing = try {
+            directory.list()?.toList()
+        } catch (_: Exception) {
+            null
+        }
+        listingCache[key] = listing
+        return listing
+    }
+
+    /** 目录内容变化后作废对应条目（只影响一次操作内的缓存）。 */
+    private fun invalidateListing(directory: File) {
+        listingCache.remove(directory.path)
+    }
+
     private fun realNameIn(directory: File, segment: String, path: String): String =
-        when (val match = GamePatchPaths.matchExisting(directory.list()?.toList(), segment)) {
+        when (val match = GamePatchPaths.matchExisting(cachedListing(directory), segment)) {
             is GamePatchPaths.Existing.Found -> match.name
             GamePatchPaths.Existing.Missing -> segment
             GamePatchPaths.Existing.Ambiguous -> throw GamePatchException(AMBIGUOUS_TARGET, path)

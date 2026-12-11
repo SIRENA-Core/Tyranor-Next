@@ -11,6 +11,7 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.RandomAccessFile
 import java.nio.charset.Charset
 import java.nio.file.Files
 import java.util.zip.ZipEntry
@@ -68,18 +69,19 @@ internal object GamePatchSourceReader {
         try {
             // 恶意 / 异常补丁包可以让条目数无限膨胀：边枚举边计数，超限立刻停，
             // 不能先 toList() 再判——那时内存已经被吃掉了
-            val entries = ArrayList<ZipEntry>()
+            val allEntries = ArrayList<ZipEntry>()
             try {
                 for (entry in zip.entries()) {
-                    if (entry.isDirectory) continue
-                    entries += entry
-                    if (entries.size > MAX_ENTRIES) throw GamePatchException(ARCHIVE_INVALID, entries.size.toString())
+                    allEntries += entry
+                    if (allEntries.size > MAX_ENTRIES) throw GamePatchException(ARCHIVE_INVALID, allEntries.size.toString())
                 }
             } catch (failure: IOException) {
                 // 中央目录自相矛盾 / 条目头损坏会在枚举中途抛 ZipException：那是 IOException，
                 // 不包成 GamePatchException 就会绕过 core→ui 的错误码协议，退化成一句通用 IO
                 throw GamePatchException(ARCHIVE_INVALID, cause = failure)
             }
+            val utf8Flags = readUtf8Flags(file, allEntries)
+            val entries = allEntries.filterNot { it.isDirectory }
             var declared = 0L
             entries.forEach { entry ->
                 // size 为 -1 表示长度未知（规范上 CEN 恒已知）。未知长度会让写入阶段跳过所有边界检查，
@@ -91,7 +93,7 @@ internal object GamePatchSourceReader {
             }
             if (declared > MAX_TOTAL_BYTES) throw GamePatchException(NOT_ENOUGH_SPACE, declared.toString())
             val candidates = entries.map { entry ->
-                val name = decodeName(entry.name)
+                val name = decodeName(entry.name, utf8Flags[entry.name]?.removeFirstOrNull() ?: false)
                 Candidate(
                     name = name,
                     escape = name != null && GamePatchPaths.escapesRoot(name),
@@ -119,7 +121,8 @@ internal object GamePatchSourceReader {
      * 是已经解好的名字（后者只能来自打了 UTF-8 标记的条目）；其余把 0x80..0xFF 的字符当原始字节，
      * 同一串字节按 UTF-8 / Shift-JIS（含 NEC / IBM 扩展，即 CP932）/ GBK / Windows-1252 各解一遍交给 [GamePatchPaths.decodeName]。
      */
-    private fun decodeName(name: String): String? {
+    private fun decodeName(name: String, utf8Confirmed: Boolean): String? {
+        if (utf8Confirmed) return name
         if (name.none { it.code in 0x80..0xFF } || name.any { it.code > 0xFF }) return name
         val bytes = name.toByteArray(Charsets.ISO_8859_1)
         return GamePatchPaths.decodeName(
@@ -130,6 +133,96 @@ internal object GamePatchSourceReader {
             cp1252 = String(bytes, CP1252),
         )
     }
+
+    /**
+     * `ZipEntry` 不公开通用标志位。从中央目录逐条读取 EFS(0x800)，按文件名队列保留重复名顺序；
+     * 目录项也进入名称队列；文件候选按名称消费时不会造成序号错位。结构异常、伪 EOCD、超大 CEN
+     * 与 ZIP64 sentinel 一律 fail closed。
+     */
+    private fun readUtf8Flags(file: File, entries: List<ZipEntry>): Map<String, ArrayDeque<Boolean>> {
+        val flags = LinkedHashMap<String, ArrayDeque<Boolean>>(entries.size)
+        try {
+            RandomAccessFile(file, "r").use { channel ->
+                val length = channel.length()
+                val tailSize = minOf(length, EOCD_SCAN_BYTES.toLong()).toInt()
+                if (tailSize < EOCD_SIZE) throw GamePatchException(ARCHIVE_INVALID)
+                val tail = ByteArray(tailSize)
+                channel.seek(length - tailSize)
+                channel.readFully(tail)
+                var eocd = -1
+                var pos = tailSize - EOCD_SIZE
+                while (pos >= 0) {
+                    if (readIntLE(tail, pos) == EOCD_SIGNATURE) {
+                        val commentSize = readShortLE(tail, pos + 20)
+                        if (pos + EOCD_SIZE + commentSize == tailSize) { eocd = pos; break }
+                    }
+                    pos--
+                }
+                if (eocd < 0) throw GamePatchException(ARCHIVE_INVALID)
+                val cenSize = readIntLE(tail, eocd + 12).toLong() and 0xFFFFFFFFL
+                val cenOffset = readIntLE(tail, eocd + 16).toLong() and 0xFFFFFFFFL
+                val diskNumber = readShortLE(tail, eocd + 4)
+                val cenDisk = readShortLE(tail, eocd + 6)
+                val diskEntries = readShortLE(tail, eocd + 8)
+                val entryCount = readShortLE(tail, eocd + 10)
+                if (diskNumber != 0 || cenDisk != 0 || diskEntries != entryCount ||
+                    cenSize == ZIP32_SENTINEL || cenOffset == ZIP32_SENTINEL || entryCount == ZIP16_SENTINEL ||
+                    cenSize <= 0 || cenSize > MAX_CEN_BYTES || cenOffset + cenSize > length
+                ) throw GamePatchException(ARCHIVE_INVALID)
+
+                channel.seek(cenOffset)
+                val header = ByteArray(CEN_HEADER_SIZE)
+                var consumed = 0L
+                repeat(entryCount) {
+                    if (consumed + CEN_HEADER_SIZE > cenSize) throw GamePatchException(ARCHIVE_INVALID)
+                    channel.readFully(header)
+                    if (readIntLE(header, 0) != CEN_SIGNATURE) throw GamePatchException(ARCHIVE_INVALID)
+                    val generalPurpose = readShortLE(header, 8)
+                    val nameSize = readShortLE(header, 28)
+                    val extraSize = readShortLE(header, 30)
+                    val commentSize = readShortLE(header, 32)
+                    val variableSize = nameSize + extraSize + commentSize
+                    consumed += CEN_HEADER_SIZE + variableSize
+                    if (consumed > cenSize) throw GamePatchException(ARCHIVE_INVALID)
+                    val nameBytes = ByteArray(nameSize)
+                    channel.readFully(nameBytes)
+                    val name = if (generalPurpose and UTF8_FLAG != 0) {
+                        String(nameBytes, Charsets.UTF_8)
+                    } else {
+                        String(nameBytes, Charsets.ISO_8859_1)
+                    }
+                    flags.getOrPut(name) { ArrayDeque() }.addLast(generalPurpose and UTF8_FLAG != 0)
+                    skipFully(channel, extraSize + commentSize)
+                }
+                if (consumed != cenSize || entries.any { flags[it.name].isNullOrEmpty() }) {
+                    throw GamePatchException(ARCHIVE_INVALID)
+                }
+            }
+        } catch (failure: GamePatchException) {
+            throw failure
+        } catch (failure: IOException) {
+            throw GamePatchException(ARCHIVE_INVALID, cause = failure)
+        }
+        return flags
+    }
+
+    private fun skipFully(file: RandomAccessFile, count: Int) {
+        var remaining = count.toLong()
+        while (remaining > 0) {
+            val skipped = file.skipBytes(minOf(remaining, Int.MAX_VALUE.toLong()).toInt())
+            if (skipped <= 0) throw GamePatchException(ARCHIVE_INVALID)
+            remaining -= skipped
+        }
+    }
+
+    private fun readIntLE(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+
+    private fun readShortLE(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
 
     private fun readDirectory(dir: File, profile: GamePatchProfile, displayName: String?): GamePatchSource {
         val root = dir.toPath()
@@ -215,6 +308,17 @@ internal object GamePatchSourceReader {
 
     /** 条目数上限：远超正常补丁包的规模。 */
     private const val MAX_ENTRIES = 20_000
+
+    /** ZIP32 中央目录扫描上限：拒绝攻击包触发大块分配，扫描按 header 流式进行。 */
+    private const val MAX_CEN_BYTES = 16L * 1024 * 1024
+    private const val EOCD_SCAN_BYTES = 65_535 + 22
+    private const val EOCD_SIZE = 22
+    private const val CEN_HEADER_SIZE = 46
+    private const val EOCD_SIGNATURE = 0x06054B50
+    private const val CEN_SIGNATURE = 0x02014B50
+    private const val ZIP16_SENTINEL = 0xFFFF
+    private const val ZIP32_SENTINEL = 0xFFFFFFFFL
+    private const val UTF8_FLAG = 0x0800
 
     /** 单个条目的解压后上限：单个游戏资源极少超过 2 GiB。 */
     private const val MAX_ENTRY_BYTES = 2L * 1024 * 1024 * 1024

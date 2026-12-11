@@ -104,11 +104,20 @@ class GamePatchOverlayTest {
     }
 
     @Test
-    fun planRefusesLeftoverBackupsDirectoriesAndBlockedPaths() {
+    fun forgetKeepsTheOnlyBackupAndPlanFailsClosedOnLeftover() {
         File(game, "Data/extra.afa").writeText("patched by someone")
         File(game, "Data/extra.afa.vanilla.bak").writeText("leftover")
-        assertEquals("Data/extra.afa", assertCode(BACKUP_EXISTS) { overlay.plan(source("Data/extra.afa" to "x")) }.detail)
-        File(game, "Data/extra.afa.vanilla.bak").delete()
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("Data/extra.afa", original = true, size = 7)),
+            createdDirs = emptyList(),
+        )
+        overlay.forget()
+        // forget 只清账本，不删可能是唯一原件的备份；之后若有残留备份，安装明确 fail closed。
+        assertTrue(File(game, "Data/extra.afa.vanilla.bak").exists())
+        assertEquals("Data/extra.afa", assertCode(BACKUP_EXISTS) {
+            overlay.plan(source("Data/extra.afa" to "x"))
+        }.detail)
 
         File(game, "CHS.TBL").mkdir()
         assertEquals("CHS.TBL", assertCode(TARGET_IS_DIRECTORY) { overlay.plan(source("CHS.TBL" to "x")) }.detail)
@@ -132,26 +141,6 @@ class GamePatchOverlayTest {
         assertFalse(File(game, "CHS.TBL").exists())
     }
 
-    @Test
-    fun forgetAlsoDropsLeftoverBackupsSoTheSamePathsCanBePatchedAgain() {
-        // 记录被移除时若把 .vanilla.bak 留在原地，之后覆盖同名路径的补丁会在预演阶段被
-        // BACKUP_EXISTS 拒绝，而那时已经没有记录、页面也没有清理入口
-        File(game, "CHS.TBL.vanilla.bak").writeText("vanilla")
-        File(game, "CHS.TBL").writeText("patched")
-        writeLedger(
-            GamePatchState.INSTALLED,
-            listOf(GamePatchFile("CHS.TBL", original = true, size = 7)),
-            createdDirs = emptyList(),
-        )
-
-        overlay.forget()
-
-        assertNull(overlay.open().record)
-        assertFalse(File(game, "CHS.TBL.vanilla.bak").exists())
-        assertEquals("patched", File(game, "CHS.TBL").readText())
-        // 现在同一路径可以重新安装
-        assertTrue(overlay.plan(source("CHS.TBL" to "again")).files.isNotEmpty())
-    }
 
     @Test
     fun planRefusesUnsafeAndRepeatedPaths() {

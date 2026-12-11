@@ -241,8 +241,10 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
     val blockingError = snapshot?.error
     // 游戏目录不可用、记录损坏、上次的中断操作收不了尾时不能安装或卸载
     val canAct = snapshot != null && !taskRunning && !gameRunning && blockingError == null
+    // 只让本次快照的错误决定恢复入口：上一轮失败的原因在用户收拾好之后已经失效，
+    // 继续拿它配新快照会留着「移除安装记录」这类已经不成立的入口。
     val shownFailure = failure ?: blockingError
-    val showForget = shownFailure?.let { error ->
+    val showForget = blockingError?.let { error ->
         error.code == GamePatchErrorCode.LEDGER_CORRUPT ||
             (record != null && error.leavesOnlyForgetting())
     } == true
@@ -472,6 +474,9 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
         val plan = staged.plan
         AppAlertDialog(
             onDismissRequest = { discardPending() },
+            // 正文是纯文本列（摘要 + 落点 + 跳过说明），大字号或横屏下会被高度上限截住，
+            // 而它正是「覆盖 N / 新增 M」的确认依据，必须能滚到底。
+            textScrollEnabled = true,
             title = { Text(stringResource(R.string.game_dir_patch_install_title), style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

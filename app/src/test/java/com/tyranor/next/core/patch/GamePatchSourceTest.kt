@@ -10,6 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.nio.charset.Charset
 import java.util.zip.ZipEntry
@@ -74,6 +76,40 @@ class GamePatchSourceTest {
         )
         try {
             assertEquals(listOf("Don’t Read.ain"), source.entries.map { it.path })
+        } finally {
+            source.close()
+        }
+    }
+
+    /**
+     * 包内已声明 UTF-8 的条目名，其码点可能全部落在 0x80..0xFF（Ä、Æ、é 等）。
+     * 这些名字不能被 ISO-8859-1 拆回字节重猜，否则会装到与包内声明不同的落点上。
+     */
+    @Test
+    fun keepsUtf8DeclaredNamesWhoseCodePointsAreAllInLatin1Range() {
+        val source = GamePatchSourceReader.read(
+            zip("folder/" to "", "folder/\u00C4a.afa" to "a", "folder/\u00C6.ain" to "b", "folder/Caf\u00E9.ald" to "c"),
+            profile,
+        )
+        try {
+            assertEquals(listOf("Caf\u00E9.ald", "\u00C4a.afa", "\u00C6.ain"), source.entries.map { it.path }.sorted())
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test
+    fun alignsUtf8FlagsAcrossDirectoryEntriesAndDuplicateNames() {
+        val file = mixedFlagZip(
+            listOf(
+                MixedZipEntry("wrapper/", "", utf8 = false),
+                MixedZipEntry("wrapper/\u00C4a.afa", "one", utf8 = true),
+                MixedZipEntry("wrapper/legacy.afa", "two", utf8 = false),
+            ),
+        )
+        val source = GamePatchSourceReader.read(file, profile)
+        try {
+            assertEquals(listOf("\u00C4a.afa", "legacy.afa"), source.entries.map { it.path })
         } finally {
             source.close()
         }
@@ -172,6 +208,59 @@ class GamePatchSourceTest {
             }
         }
         return file
+    }
+
+    private data class MixedZipEntry(val name: String, val text: String, val utf8: Boolean)
+
+    private fun mixedFlagZip(entries: List<MixedZipEntry>): File {
+        val file = File(temporary.newFolder(), "mixed-flags.zip")
+        val local = ByteArrayOutputStream()
+        val central = ByteArrayOutputStream()
+        val offsets = ArrayList<Int>()
+        entries.forEach { entry ->
+            val name = entry.name.toByteArray(if (entry.utf8) Charsets.UTF_8 else Charsets.ISO_8859_1)
+            val data = entry.text.toByteArray(Charsets.UTF_8)
+            val crc = java.util.zip.CRC32().apply { update(data) }.value.toInt()
+            val flags = if (entry.utf8) 0x800 else 0
+            offsets += local.size()
+            DataOutputStream(local).apply {
+                writeIntLE(0x04034b50); writeShortLE(20); writeShortLE(flags); writeShortLE(0)
+                writeShortLE(0); writeShortLE(0); writeIntLE(crc); writeIntLE(data.size); writeIntLE(data.size)
+                writeShortLE(name.size); writeShortLE(0); write(name); write(data)
+            }
+        }
+        entries.forEachIndexed { index, entry ->
+            val name = entry.name.toByteArray(if (entry.utf8) Charsets.UTF_8 else Charsets.ISO_8859_1)
+            val data = entry.text.toByteArray(Charsets.UTF_8)
+            val crc = java.util.zip.CRC32().apply { update(data) }.value.toInt()
+            val flags = if (entry.utf8) 0x800 else 0
+            DataOutputStream(central).apply {
+                writeIntLE(0x02014b50); writeShortLE(20); writeShortLE(20)
+                writeShortLE(flags); writeShortLE(0); writeShortLE(0); writeShortLE(0)
+                writeIntLE(crc); writeIntLE(data.size); writeIntLE(data.size)
+                writeShortLE(name.size); writeShortLE(0); writeShortLE(0)
+                writeShortLE(0); writeShortLE(0); writeIntLE(0); writeIntLE(offsets[index]); write(name)
+            }
+        }
+        val cenOffset = local.size()
+        val bytes = ByteArrayOutputStream().apply {
+            write(local.toByteArray()); write(central.toByteArray())
+            DataOutputStream(this).apply {
+                writeIntLE(0x06054b50); writeShortLE(0); writeShortLE(0)
+                writeShortLE(entries.size); writeShortLE(entries.size)
+                writeIntLE(central.size()); writeIntLE(cenOffset); writeShortLE(0)
+            }
+        }.toByteArray()
+        file.writeBytes(bytes)
+        return file
+    }
+
+    private fun DataOutputStream.writeShortLE(value: Int) {
+        writeByte(value and 0xFF); writeByte((value ushr 8) and 0xFF)
+    }
+
+    private fun DataOutputStream.writeIntLE(value: Int) {
+        writeShortLE(value and 0xFFFF); writeShortLE(value ushr 16)
     }
 
     @Test

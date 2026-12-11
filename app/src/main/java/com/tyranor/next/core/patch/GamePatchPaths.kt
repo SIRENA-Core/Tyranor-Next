@@ -45,9 +45,14 @@ internal object GamePatchPaths {
         val name = rawName.replace('\\', '/')
         if (name.isEmpty() || name.startsWith('/') || name.endsWith('/')) return null
         val parts = name.split('/')
+        // 段数上限：深度无上限时，预演里每个祖先前缀都会被物化成短字符串，深路径能把条目数放大成 OOM
+        if (parts.size > MAX_PATH_DEPTH) return null
         if (parts.any { !isValidSegment(it) || it == "." || it == ".." }) return null
         return parts
     }
+
+    /** 单条路径的最大段数；超过按非法路径拒绝（与空段、`..` 同一出口）。 */
+    private const val MAX_PATH_DEPTH = 32
 
     /** 条目名想跳出补丁包自己的目录：绝对路径、盘符或 `..` 段。出现在任何条目上都整体拒绝，不当无关文件忽略。 */
     fun escapesRoot(rawName: String): Boolean {
