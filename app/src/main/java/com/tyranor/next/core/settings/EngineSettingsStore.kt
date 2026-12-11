@@ -1,14 +1,14 @@
 package com.tyranor.next.core.settings
 
+import com.tyranor.next.core.diagnostics.AppDiagnosticOperation
+import com.tyranor.next.core.diagnostics.AppDiagnostics
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Log
 import com.core.engine.EnginePrefs
 import com.core.engine.LaunchContract
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.engine.external.WinlatorContract
 import com.tyranor.runtime.systemnnn.SystemNnnHost
-import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 /**
@@ -556,9 +556,10 @@ object EngineSettingsStore {
     )
 
     // System4 文本编码（sjis = 日文版默认，gbk = 中文版）
+    const val XSYS4_ENCODING_AUTO = "auto"
     const val XSYS4_ENCODING_SJIS = "sjis"
     const val XSYS4_ENCODING_GBK = "gbk"
-    val XSYS4_ENCODING_VALUES: Set<String> = linkedSetOf(XSYS4_ENCODING_SJIS, XSYS4_ENCODING_GBK)
+    val XSYS4_ENCODING_VALUES: Set<String> = linkedSetOf(XSYS4_ENCODING_AUTO, XSYS4_ENCODING_SJIS, XSYS4_ENCODING_GBK)
 
     // System4 手柄取值（auto 不传 --joypad，交由引擎默认）
     const val XSYS4_JOYPAD_AUTO = "auto"
@@ -689,6 +690,17 @@ object EngineSettingsStore {
 
     private fun onsPrefs(context: Context) =
         context.applicationContext.getSharedPreferences("onsyuri", Context.MODE_PRIVATE)
+
+    /**
+     * 后台预热独立 prefs 文件（只触发 `getSharedPreferences` 的异步加载，不读写内容）。
+     *
+     * `onsyuri` 在进程内第一次被访问时，第一个读它的线程要等整份 XML 解析完成；而引擎设置页
+     * 在组合期同步读 `gameargs`（`loadOns`），首访就会在首帧上付这笔磁盘 + 解析成本。
+     * 启动的后台初始化提前触发同一份加载后，页面首帧那次读取只是内存查表，取值与加载时机无关。
+     */
+    fun prewarmLazyPreferences(context: Context) {
+        onsPrefs(context)
+    }
 
     // ---------- KRKR ----------
     fun getKrEngineVersion(c: Context): String =
@@ -874,7 +886,10 @@ object EngineSettingsStore {
             o.sharpness = j.optBoolean("sharpness", o.sharpness)
             o.sharpnessValue = j.optString("sharpness_value", o.sharpnessValue)
             o.encoding = normalizeEncoding(j.optString("encoding", o.encoding))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
+            AppDiagnostics.record(AppDiagnosticOperation.SETTINGS, "READ_ONS", error = t, warning = true)
             // 解析失败用默认值
         }
         return o
@@ -1090,11 +1105,11 @@ object EngineSettingsStore {
     fun setXs4ScopedSaveDir(c: Context, b: Boolean) =
         prefs(c).edit().putBoolean(KEY_XSYS4_SCOPED_SAVE_DIR, b).apply()
     fun getXs4Encoding(c: Context): String =
-        normalizeXs4Encoding(prefs(c).getString(KEY_XSYS4_ENCODING, XSYS4_ENCODING_SJIS))
+        normalizeXs4Encoding(prefs(c).getString(KEY_XSYS4_ENCODING, XSYS4_ENCODING_AUTO))
     fun setXs4Encoding(c: Context, v: String) =
         prefs(c).edit().putString(KEY_XSYS4_ENCODING, normalizeXs4Encoding(v)).apply()
     fun normalizeXs4Encoding(v: String?): String =
-        v?.trim()?.lowercase()?.takeIf { it in XSYS4_ENCODING_VALUES } ?: XSYS4_ENCODING_SJIS
+        v?.trim()?.lowercase()?.takeIf { it in XSYS4_ENCODING_VALUES } ?: XSYS4_ENCODING_AUTO
     fun getXs4FontGothicPath(c: Context): String =
         normalizeXs4FontPath(prefs(c).getString(KEY_XSYS4_FONT_GOTHIC_PATH, ""))
     fun setXs4FontGothicPath(c: Context, v: String?) =
@@ -1136,14 +1151,7 @@ object EngineSettingsStore {
     )
 
     fun loadWinlator(c: Context): Winlator = withWinlatorPrefs(c) { p ->
-        try {
-            cleanupLegacyWinlatorKeys(p)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            runCatching { Log.w("EngineSettingsStore", "Failed to clean up legacy Winlator settings", e) }
-        }
-        // 清理失败时使用容器默认值，避免设置草稿重新保存同名旧值。
+        // 组合期间只读。首次保存前，同名旧键按容器默认值解析，避免把旧值写回新配置。
         val legacyPending = p.getInt(KEY_WINLATOR_LEGACY_CLEANED, 0) < WINLATOR_LEGACY_CLEAN_VERSION
         val d = Winlator()
         Winlator(
@@ -1165,22 +1173,11 @@ object EngineSettingsStore {
         )
     }
 
-    fun cleanupLegacyWinlatorKeys(c: Context) = withWinlatorPrefs(c) { p ->
-        cleanupLegacyWinlatorKeys(p)
-    }
-
-    /** 标记与旧键在同一次编辑中更新；首次读取、保存和显式清理使用同一把锁。 */
+    /** 读取和保存使用同一把锁，迁移与首次保存一起提交。 */
     private inline fun <T> withWinlatorPrefs(c: Context, access: (SharedPreferences) -> T): T =
         synchronized(winlatorPrefsLock) {
             access(prefs(c))
         }
-
-    private fun cleanupLegacyWinlatorKeys(p: SharedPreferences) {
-        if (p.getInt(KEY_WINLATOR_LEGACY_CLEANED, 0) >= WINLATOR_LEGACY_CLEAN_VERSION) return
-        val editor = p.edit()
-        removeLegacyWinlatorKeys(editor)
-        editor.apply()
-    }
 
     private fun removeLegacyWinlatorKeys(editor: SharedPreferences.Editor) {
         WINLATOR_LEGACY_KEYS.forEach(editor::remove)
@@ -1646,6 +1643,16 @@ object EngineSettingsStore {
         prefs(context).edit().putString(godotSettingsKey(engine), settings.toJson().toString()).apply()
     }
 
+    private const val KEY_MINORI_SETTINGS = "minori_settings"
+
+    fun loadMinori(context: Context): MinoriSettings =
+        MinoriSettings.fromStoredJson(prefs(context).getString(KEY_MINORI_SETTINGS, null))
+            .withFallback(MinoriSettings.Defaults)
+
+    fun saveMinori(context: Context, settings: MinoriSettings) {
+        prefs(context).edit().putString(KEY_MINORI_SETTINGS, settings.toJson().toString()).apply()
+    }
+
     private const val KEY_SHIINARIO_SETTINGS = "shiinario_settings"
 
     fun loadShiinaRio(context: Context): ShiinaRioSettings =
@@ -1654,6 +1661,16 @@ object EngineSettingsStore {
 
     fun saveShiinaRio(context: Context, settings: ShiinaRioSettings) {
         prefs(context).edit().putString(KEY_SHIINARIO_SETTINGS, settings.toJson().toString()).apply()
+    }
+
+    private const val KEY_AGE_SETTINGS = "age_settings"
+
+    fun loadAge(context: Context): AgeSettings =
+        AgeSettings.fromStoredJson(prefs(context).getString(KEY_AGE_SETTINGS, null))
+            .withFallback(AgeSettings.Defaults)
+
+    fun saveAge(context: Context, settings: AgeSettings) {
+        prefs(context).edit().putString(KEY_AGE_SETTINGS, settings.toJson().toString()).apply()
     }
 
     // ---------- MAGES.（impacto）外置宿主 ----------

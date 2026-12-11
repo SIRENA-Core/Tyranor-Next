@@ -34,7 +34,8 @@ flowchart TD
 - [TyranorNextApplication.kt](app/src/main/java/com/tyranor/next/TyranorNextApplication.kt) 在主进程偏好迁移之前经 `AppSettingsStore` 初始化首次引导标记；标记写入失败不阻断启动，而由 `OnboardingPreferences` 保留本次安装判定的内存快照，并写入不参与存量安装判断的应用私有重试快照，后续启动或完成引导时继续重试落盘，避免迁移标记或空数据库改变首次判定。随后迁移共享 prefs 名称、配置 WebView profile，并在应用进入后台时安排更新检查；前后台切换同时驱动存档同步（WebDAV）的打开拉取与会话兜底（`core/game/save/sync/SaveSyncRuntime`）。主进程游戏库在启动阶段通过幂等入口触发预热，通常早于首帧组合但不保证初始化已完成，保证真实主页教练层及保存后的 Activity 重建都能复用同一入口。
 - [MainActivity.kt](app/src/main/java/com/tyranor/next/MainActivity.kt) 在语言、主题与背景内门控首次引导；未完成时仍创建真实主导航，在其上叠加 `OnboardingCoachOverlay` 的聚焦框、连接线与气泡，并通过 `coachPage` 驱动游戏/引擎/设置页面切换。各真实控件在对应页面处于前台时通过 `onGloballyPositioned` 上报 root 坐标；首页首帧尚未测量时允许 `coachFallbackRect` 做比例回退，其余步骤等待真实锚点后再绘制，避免把暂时不可用的坐标误当作真实位置。完成标记落盘后仅移除覆盖层并请求通知权限，复用同一主导航组合，不重建主导航或重置页面状态。覆盖层使用独立的模态无障碍语义组，外围拦截区消费误触，真实高亮控件仍保留语义与触摸入口。完成标记由 core 的 `AppSettingsStore` / `OnboardingPreferences` 管理；`ui/common/OnboardingCoachAnchor.kt` 提供跨页面共享的锚点映射与测量修饰符；[MainScreen.kt](app/src/main/java/com/tyranor/next/ui/main/MainScreen.kt) 组合首页、游戏、引擎、工具、设置五页；首页可在应用设置关闭，关闭后为游戏 / 引擎 / 工具 / 设置四页。可见页常驻，切换用水平位移与 alpha，避免重建列表。工具页承接原“妙妙工具”侧边栏的五个功能入口；主界面不再挂载侧边栏、左缘唤出手势或系统手势排除区，系统返回沿用根任务离开规则。
 - [MainLibraryViewModel.kt](app/src/main/java/com/tyranor/next/ui/main/MainLibraryViewModel.kt) 通过 `StateFlow<MainLibraryUiState>` 发布游戏库快照，Channel 串行处理扫描/删除/刷新等命令；搜索防抖并拒绝过期结果。
-- 二级页通常复用 [AppScreen.kt](app/src/main/java/com/tyranor/next/ui/common/AppScreen.kt) 中的 `AppScreenActivity` / `AppScreenScaffold`，统一语言、主题、系统栏、背景与转场；正文由 `setAppScreenContent` 提供，主题包裹依次经过 `ProvideAppLocale`、`TyranorNextTheme` 与 `GlassBackground`。全屏按键编辑器保留明文例外。
+- 二级页通常复用 [AppScreen.kt](app/src/main/java/com/tyranor/next/ui/common/AppScreen.kt) 中的 `AppScreenActivity` / `AppScreenScaffold`，统一语言、主题、系统栏、背景与转场；正文由 `setAppScreenContent` 提供，主题包裹依次经过 `ProvideAppLocale`、`TyranorNextTheme` 与 `GlassBackground`。全屏按键编辑器保留明文例外。`AppScreenScaffold` 拆为环境壳（语言 / 主题 / 动效宿主 / 应用锁门）与页面壳 `AppScreenPage`（景深、入场翻折、入场闸门、抽屉 backdrop、根背景），两条宿主路径共用同一个页面壳。
+- 已迁移的二级页在 [MainActivity.kt](app/src/main/java/com/tyranor/next/MainActivity.kt) 的同一窗口内推入 / 返回，宿主在 `ui/common/page/`：`AppPage`（页面标识 + 正文 + Intent 的唯一来源）、`PageStackLogic`（纯逻辑栈，决定每层的生命周期目标与是否绘制）、`PageStackHost`（组合、z 序、返回、可见性、触摸、保存状态）。每层有自己的 `LifecycleRegistry`、`ViewModelStore` 与 `rememberSaveable` 状态，基座（主界面）也有一份与 `Activity` 状态取最小的生命周期；侧推由 `ui/common/motion/PageSlideMotion.kt` 的 `Choreographer` 帧时钟在绘制阶段图层里复刻原窗口动画。目前 `SameWindowPages` 收录「关于应用」和「应用设置」。独立二级页沿用原来的 Activity 入口。
 
 主线程负责 UI。扫描、持久化和启动准备通常转入 IO；现有同步兼容门面仍可能阻塞，不能将本仓库描述为完全没有主线程 I/O。
 
@@ -42,7 +43,7 @@ flowchart TD
 
 页面提供状态、稳定身份和业务动作。共享效果由 `ui/common/motion/` 或公共控件实现；只有单一领域理解的效果由该领域持有，例如引擎容量环和归档步骤。动效只有一套，没有档位设置；Activity 根部通过 `ProvideMotionEnvironment` 提供越界回弹、触觉与提示条宿主。系统关闭动画时由每个效果自己瞬间完成，不另建简化版页面。
 
-- 常驻主标签与引擎分类共享 `TabPageMotion` 规格和 `tabPageTransform`；各自保留交互时钟。整页位移、缩放和翻折在绘制阶段应用，显隐、命中测试与无障碍由页面宿主控制。独立 Activity 的窗口转场由 `PageTransitions` 和 `AppScreenActivity` 管理，Compose 只处理内容层的景深与遮罩。
+- 常驻主标签与引擎分类共享 `TabPageMotion` 规格和 `tabPageTransform`；各自保留交互时钟。整页位移、缩放和翻折在绘制阶段应用，显隐、命中测试与无障碍由页面宿主控制。独立 Activity 的窗口转场由 `PageTransitions` 和 `AppScreenActivity` 管理，Compose 只处理内容层的景深与遮罩；同窗口二级页的侧推由 `PageStackHost` + `PageSlideMotion` 在窗口内绘制，并复用 `PageTransitions` 的推入 / 收回记账（`beginWindowPush` / `deferPush` / `notifyPushStarted` / `registerPop` / `notifyPopStarted`），使下层的压暗、翻折与收回时序与窗口路径一致。
 - `MotionSheetController` 管理抽屉的拖动、收起与重入；`SheetBackdrop` 汇总浮层进度，多个来源不在页面上反复叠加缩放。稳定 key 的懒列表、网格和瀑布流共享 `listItemMotion`，逐项入场、删除消散和滚动形变仍是独立效果。
 - `AppNotice` 是提示入口。`NoticeCenter` 持有身份、队列和驻留截止时间；各窗口的 `NoticeHost` 按生命周期登记，由当前绘制者更新动画进度。旧窗口的动画完成回调不能关掉或改写新提示；抽屉等没有可绘制宿主的场景保留 Toast 回退。
 
@@ -78,6 +79,8 @@ Schema 导出到 `app/schemas/`。v1→v2 及降级仍允许破坏性恢复并�
 
 书架路径补充了手工指定的类级规则：单排书架入口纳入启动预编译，翻开的书和藏书阁作为启动后的交互路径。规则不是设备采集的结果，不代表已测得首帧或滚动性能收益。
 
+**2026-12 设备采集补充（二级页进出专项）**：在既有类级规则之上追加 692 条、删除已不存在的 `EngineSettingsMenuActivity` 相关 14 条，类级规则的格式与来源不变，只是补上运行时热点里缺失的类。采集身份：Git `462e6916` 加工作区里本轮性能改动（未提交）；隔离包名 `com.tyranor.next.perf` 的 release APK，SHA-256 `19f9d3083cced508e8a58a2b31e6f046f32c49aec4d492be372ab100811c49da`；MuMu 模拟器 Android 15，`ro.build.fingerprint` 为 `HUAWEI/Nicole/Nicole:15/V417IR/1203:user/release-keys`。路线：冷启动 → 主界面四个标签 → 游戏抽屉 → 单游戏引擎设置 / 存档管理 → 设置标签 → 应用设置 / 关于 → 引擎页抽屉 → 全局引擎设置，各路径反复进出并返回。方法：`cmd package dump-profiles --dump-classes-and-methods` 导出运行时方法清单（原件 SHA-256 `319d47c6d9d4315a75a06b26ed1b954d40bc11d69757ffbc095de721bfe32c1b`，混淆名），与同一次构建的 `r8_art_profile` 产物比对，找出「运行时热但构建产物没覆盖」的 833 个方法，经同一次构建的 R8 `mapping.txt` 还原到原始类（含合并 / 内联来源），去重排序后生成类级规则（SHA-256 `540ed5824994545bdbf6ba88f840c4bd03fec5573bba68f0bcdcf904633db5b2`），追加在文件末尾。补上的类包括每帧都跑的翻折图层（`DrawPhaseNode` 等）、本轮新增的共享矢量光栅与可暂停循环、通知与下拉组件等。混淆原件依赖对应的 APK 与 mapping，不随仓库保存。实测（同一模拟器、APK + `.dm` 安装即按基线配置编译，模拟应用商店安装后的首日）：五条进出路径动画期的超预算帧合计 50 → 14，「关于」进入首帧 18.2 → 13.6ms；稳态（speed-profile）不受影响。
+
 修改或删除类时同步清理失效规则。本轮移除了已删除 `MiuixPopupMotion` 的规则，并在 Android CI 增加 `:app:compileReleaseArtProfile`，让 AGP 结合 release/R8 的实际产物扩展和编译规则。此检查验证构建可用性，不替代真实操作覆盖和性能对照。
 
 ## 4. 扫描与启动编排
@@ -90,13 +93,17 @@ Schema 导出到 `app/schemas/`。v1→v2 及降级仍允许破坏性恢复并�
 
 [ShiinaRioGameCatalog](app/src/main/java/com/tyranor/next/core/game/scan/ShiinaRioGameCatalog.kt) 从宿主 APK 只读加载 `tyn/games.json` 中的入口映射。扫描会话共用目录表快照，WARC 文件头与 `RIO.INI` 提供独立的目录识别依据。[ShiinaRioExternalEngineModule](app/src/main/java/com/tyranor/next/core/engine/external/ShiinaRioExternalEngineModule.kt) 通过固定组件交接给 OpenShiina 宿主。宿主计算游戏键、管理运行配置与私有存档。引擎运行库由独立宿主仓库构建和发布。
 
-外置 APK 引擎模块可声明 `updateSource` 接入 [ExternalEngineUpdateChecker](app/src/main/java/com/tyranor/next/core/engine/external/ExternalEngineUpdateChecker.kt)，MAGES.、EasyRPG、ShiinaRio 与 YU-RIS 使用这条链路。检查器使用已安装 APK 的版本名和 GitHub 正式发布标签判断更新，按发布源在进程内共享结果并合并并发查询。游戏操作抽屉和引擎页消费同一个类型化结果，使用 `ExternalEngineLauncher.openInstallPage` 打开项目的 Releases 页面。
+[AgeGameCatalog](app/src/main/java/com/tyranor/next/core/game/scan/AgeGameCatalog.kt) 优先从已安装的 AGE 外置宿主 APK 只读加载 `tyn/profiles.json`（宿主未安装时回退内置 13 部作品身份表），配合根目录 `SYS4INI.BIN`（264 字节 `S4IC` 魔数与 CP932 标题）及伴生数据文件完成通用识别，并与内置 `XSYS4` 保持完全隔离。[AgeExternalEngineModule](app/src/main/java/com/tyranor/next/core/engine/external/AgeExternalEngineModule.kt) 通过 `com.tyranor.next.action.LAUNCH_AGE` 显式启动 `com.tyranor.next.age.AgeLaunchActivity`，并将 `AgeSettings` 与按 `SHA-256("<profileOrTarget>\n<canonicalDir>")` 计算的 `GAME_KEY` 下发给宿主。
+
+[MinoriPazProbe](app/src/main/java/com/tyranor/next/core/game/scan/MinoriPazProbe.kt) 通过根目录 `scr.paz` + 至少 2 个伴生核心 `.paz`（`bg/sys/bgm/voice/se/mov/st.paz`，忽略大小写）及 PAZ（v1+ / v0）XOR 头部结构通用识别 Minori 引擎（无需已安装宿主，且排在既有引擎之后避免抢占）。[MinoriExternalEngineModule](app/src/main/java/com/tyranor/next/core/engine/external/MinoriExternalEngineModule.kt) 不维护作品清单，通过 `com.tyranor.next.minori.action.RUN` 显式拉起 `com.tyranor.next.minori.MinoriLaunchActivity`，按 [Minori 宿主启动协议](docs/Minori宿主启动协议.md)下发规范化目录、显示名、界面语言与设置 JSON（全局与单游戏合并后的 `MinoriSettings`）；作品身份、`GAME_KEY` 与运行能力由宿主判定，存档保存在宿主内部私有目录。
+
+外置 APK 引擎模块可声明 `updateSource` 接入 [ExternalEngineUpdateChecker](app/src/main/java/com/tyranor/next/core/engine/external/ExternalEngineUpdateChecker.kt)，MAGES.、EasyRPG、ShiinaRio、AGE、Minori 与 YU-RIS 使用这条链路。检查器使用已安装 APK 的版本名和 GitHub 正式发布标签判断更新，按发布源在进程内共享结果并合并并发查询。游戏操作抽屉和引擎页消费同一个类型化结果，使用 `ExternalEngineLauncher.openInstallPage` 打开项目的 Releases 页面。
 
 [RenPy86ExternalEngineModule](app/src/main/java/com/tyranor/next/core/engine/external/RenPy86ExternalEngineModule.kt) 是登记在内置注册表里的 Ren'Py 8.6 运行时。它的 APK 同时符合第三方 APK 运行时模块的发现条件，启动沿用 `RuntimeModuleContract` 的 v1 action 与 extras（限定包名，不走 `RuntimeModuleLauncher`），设置来自 `EngineSettingsResolver` 的 `renpy86` 分区。不声明 `updateSource`，更新由运行时自己检查。`ExternalEngineModuleRegistry.isRegisteredPackage` 让第三方模块发现排除这类包，同一个 APK 只有内置身份。版本路由由 `ExternalEngineModuleRegistry.resolveRenpyModule` 决定，`EngineLauncher` 启动前用 `RenPyVersionDetector.detectFromScriptVersion` 修正扫描记录。
 
 大体积引擎运行库（`libsiglus.so`、`librfvp.so`、`libethornell.so`、`libkrkrsdl3.so`、`libcmvs_android.so`、IJK 三件套、System35/4 与 `libSDL2x.so`、`libsystemnnn.so`、`libsena.so`）不随 `lib/` 在安装期解压：构建期打成 `assets/engine-runtime/<pack>.zip.xz`，`EngineLauncher` 在拉起对应引擎前于 IO 线程调用 `NativeRuntimePack.ensure` 解压到 `files/engine_runtime/<pack>/`（以 APK `lastUpdateTime:versionName` 判定是否重新解压），宿主进程再按绝对路径 `dlopen`；除 IJK 仅服务视频覆盖层、解压失败只记日志继续启动外，其余分片失败返回 `LaunchResult.Failure.EngineLibraryPackFailed`。`libSDL3.so`、`libSDL2_mixer_xs35.so` 仍留在 `lib/` 作为依赖；CMVS 另在 `lib/` 保留 `libcmvs_loader.so`（NativeActivity `android.app.lib_name`），由 loader 从 `files/engine_runtime/cmvs/` dlopen 真实库并转发 `ANativeActivity_onCreate`。这与 native plugin（Kirikiroid2 / ONS / Artemis）的资产形态一致，但分片按引擎家族划分，为后续单独下载留出入口。
 
-CMVS 运行库通过 JNI 请求 `CmvsActivity` 打开、读取或关闭存档备注输入。宿主在 Android 主线程管理输入框，运行库按请求 ID 取回结果并负责文本编码与存档写入。单游戏选择的启动配置通过 `launch.cfg` 的 `profile=` 传给运行库，菜单由运行库构建脚本从同一上游版本的作品登记生成。[CMVS 运行库构建与验收记录](docs/CMVS-cmvs-rs引擎接入方案.md#10-运行库更新2026-11-23)
+CMVS 运行库通过 JNI 请求 `CmvsActivity` 选择字体，或打开、读取、关闭存档备注输入。宿主在 Android 主线程管理输入框，运行库按请求 ID 取回结果并负责文本编码与存档写入。CVNS 的脚本消息、确认和取色由内核画布处理。单游戏选择的启动配置通过 `launch.cfg` 的 `profile=` 传给运行库，菜单由运行库构建脚本从同一上游版本的登记生成。`:app:verifyCmvsRuntimePackContainer` 校验分片中运行库的来源哈希与 `ANativeActivity_onCreate`、`android_main` 两个导出。[CMVS 运行库构建与验收记录](docs/CMVS-cmvs-rs引擎接入方案.md#11-运行库更新2026-12-08)
 
 SoftPAL 运行库固定 sena-rs `5ea58b0` 加本地 `tools/sena/patches/0001-audio-master-mute.patch`。Gradle 的 `:app:verifySenaRuntimePackContainer` 用 NDK 的 `llvm-nm` 核对 JNI 桥所需导出。`tools/sena/verify_provenance.py` 在 beta-release 校验库字节与 SHA-256、本地补丁、API 26 note、16 KB LOAD 对齐、仅系统库的 `DT_NEEDED`、必需导出（含 `sena_host_set_audio_paused`）以及 APK 内 `assets/engine-runtime/sena.zip.xz` 的实际字节；静态通过不等于设备或商业游戏兼容性验收。
 
@@ -141,6 +148,8 @@ RPG Maker v2 的插件 `localStorage` 由兼容层调用 [RpgMakerFsBridge](engi
 
 以 [engine Manifest](engine/src/main/AndroidManifest.xml) 为准，内置宿主均为 `exported=false`，主要分为 `:kirikiri2`、`:krkrsdl3`、`:ons`、多档 `:artemis*`、`:siglus`、`:fbgames`、`:fvp`、`:ethornell`、`:cmvs`、`:systemnnn`、`:xsys35`、`:xsys4`、`:sena`、`:tyrano`、`:rpgmaker`。进程隔离用于控制原生库、全局状态与符号冲突；不提供通用跨引擎热切换保证。第三方 APK 运行时模块运行在用户安装的独立 APK 进程中，不属于上述宿主，也不由 App 建立 JNI 会话。
 
+System4 的 AIN 兼容性检查使用只读 `:xsys4audit` 进程与同一份 `libxsystem4.so`，检查进程不参与存档会话或游玩时长。启动、存档管理和旧档迁移以当前启动文件及生效存档路径为准。旧档合并与启动、存档修改共用目录准入锁。
+
 - FVP、Framebuffer 及 Siglus 关闭滤镜的路径仍由主线程 `Choreographer` 同步驱动原生调用。
 - Kirikiroid2 由 [KR2Activity](engine/src/main/java/org/tvp/kirikiri2/KR2Activity.java) 根据 Activity、真实窗口焦点和锁屏状态控制 [原生音频桥](engine/src/main/cpp/krkr_audio_bridge.cpp)。桥接层按随包库的 Build ID 核对内存入口。1.3.9 的 Oboe 回调在暂停时输出静音并保留游戏 PCM，两个内核的 OpenAL 路径通过设备暂停和恢复控制输出，后台新建的 OpenAL 设备也受控制。Cocos 渲染的焦点兼容逻辑另受 Activity 恢复状态约束。
 - Siglus 有效滤镜链才启用专用 engine owner 与 GLES consumer；关闭、空链或无效链沿用 SurfaceView 原路径。两种路径共享原生实例准入，不能同时启动第二个 owner。
@@ -161,22 +170,32 @@ RPG Maker v2 的插件 `localStorage` 由兼容层调用 [RpgMakerFsBridge](engi
 
 WebView 数据目录另行隔离：API 28+ 主进程用 `home` 后缀，`:tyrano` 保留历史默认目录，`:rpgmaker` 自设后缀。更改 profile 或本地 HTTP 端口会影响历史网页存储作用域，须同时评估存档兼容。
 
+### 诊断日志与退出归并
+
+应用与内置引擎统一由 `engine/com.core.diagnostics.Diagnostics` 接收类型化事件。`TyranorNextApplication` 在主进程分流之前安装采集，各进程持有有界队列，后台将事件提交为应用私有滚动分片。JVM 未捕获异常和即将结束进程的宿主使用独立槽。`app/core/diagnostics` 负责主进程系统退出归并、快照、清空与 SAF ZIP 导出，UI 只调用 core。 [公共采集方法](engine/src/main/java/com/core/diagnostics/Diagnostics.kt) · [主进程归并](app/src/main/java/com/tyranor/next/core/diagnostics/DiagnosticExits.kt)
+
+启动器在准备阶段分配诊断 ID，经 `LaunchContract` 传给内置宿主。会话缓存、回退或转发采用实际宿主归属。SystemNNN 的任务回调携带各自启动上下文，但其共享进程的崩溃身份只绑定引擎，不用最后创建的任务推断崩溃归属。Android 11+ 按进程实例摘要或有限本地证据关联系统退出。清空原子推进采集代际，普通写入与系统导入在提交时校验代际，崩溃槽由读取端同样校验。 [存储实现](engine/src/main/java/com/core/diagnostics/DiagnosticStore.kt)
+
 ## 6. 资源与原生构建链
 
 | 源头 | 生成/消费方式 |
 | --- | --- |
 | `engine/src/main/assets/` | Web 注入脚本、字体与运行资源；选定的五个共享 JS 同步到 `app/build/generated/assets/engine/` |
 | `engine/src/main/nativeplugins/` + `app/src/main/nativeplugins/` | 合并共享 `.so` 与 App manifest，重名失败；先打未压缩 zip 容器，再压成 `app/build/generated/assets/nativeplugins/{kirikiroid2,ons,artemis}.zip.xz`（LZMA2 共享字典，运行时解压安装到私有目录） |
+| Artemis 自研内核 | 上游交叉编译产物 `libartemis.so` 以 `libartemis-clean.so` 打进 Artemis 插件。独立进程里的 `artemis_loader` 转发 `ANativeActivity_onCreate`，Activity 对同一绝对路径执行 `System.load` 注册 JNI。来源、符号与功能范围见[宿主核对记录](docs/Artemis自研内核宿主核对.md)。 |
 | `app/src/main/assets/` | App 自有资源，当前主要为 `rtp/`；不在此手工保存生成插件 zip |
-| `engine/src/main/jniLibs/arm64-v8a/` | 随 APK 分发的预编译运行库；`libsiglus.so`、`librfvp.so`、`libethornell.so`、`libkrkrsdl3.so`、`libcmvs_android.so`、IJK 三件套、System35/4（含 `libSDL2x.so`）、`libsystemnnn.so` 与 `libsena.so` 只作为运行库包源，打进 `app/build/generated/assets/engine-runtime/{siglus,fvp,ethornell,krkrsdl3,cmvs,ijk,xsystem,systemnnn,sena}.zip.xz`（CMVS 另有 `libcmvs_loader.so` 留在 `lib/`，由 NativeActivity `lib_name` 加载并转发），不再进 APK 的 `lib/`（首次启动该引擎时由 `NativeRuntimePack` 解压到 `files/engine_runtime/<pack>/`，JNI 桥按绝对路径 dlopen） |
-| `engine/src/main/cpp/` | CMake 现场编译 JNI/图形桥，动态连接既有运行库 |
+| `engine/src/main/jniLibs/arm64-v8a/` | 随 APK 分发的预编译运行库。FVP、Ethornell、krkrsdl3、CMVS、IJK、System35/4、SystemNNN 与 SoftPAL 的运行库包从这里取库。CMVS 另有 `libcmvs_loader.so` 留在 `lib/`，由 NativeActivity `lib_name` 加载并转发。 |
+| `build/siglus-runtime/` | Siglus 与 Framebuffer 共用的 `libsiglus.so` 和 `siglus-provenance.json`，由 CI 或本地构建生成，供 Gradle 生成 `assets/engine-runtime/siglus.zip.xz`。 |
+| `engine/src/main/cpp/` | CMake 4.1.2 与 NDK r30 现场编译 API 26 的 arm64-v8a JNI/图形桥，动态连接既有运行库 |
 | `engine/src/main/graphicsfilters/*.json`、`engine/patches/*.json` | 描述滤镜贡献与固定来源；buildSrc 生成目录并校验资源、许可与相关库哈希。滤镜资产按描述符声明顶左/底左行序契约（见 docs/graphics-filter-coordinates.md）；`asset: null` 的条目为纯重采样节点（Bilinear/Bicubic/Lanczos），不加载卷积着色器 |
 
 普通 Gradle 构建不会重编大部分引擎，也不会执行 Rust 构建：
 
+- JNI 桥与应用打包检查使用 NDK `30.0.16248370`。Siglus、Ethornell 的独立来源构建，Ethornell、SoftPAL 的来源与 ELF 复核，以及 Ethornell 设备探针的默认编译器仍使用各流程锁定的 `28.0.13004108`。两版 NDK 可在 SDK 内并行安装。 [构建配置](docs/standards/build-and-release.md#android-sdk-与原生工具链)
+
 - XP3 源码与固定依赖在 [engine/rust](engine/rust/Cargo.toml)；`build-archives.sh` 先运行宿主测试，再用 cargo-ndk 生成 `libarchive_xp3_core.so`。JNI panic 防护依赖 unwind，不改为 `panic=abort`。
 - System35/4 的固定来源构建脚本位于 `engine/xsystem35/scripts/`、`engine/xsystem4/scripts/`；共享 `libSDL2x.so` / `org.libsdl.app32`，与 ONS 的 `libSDL2.so` / `org.libsdl.app` 分开维护。
-- Siglus 与 Framebuffer 宿主共用由 `siglus_rs` 的 `game_launcher` 构建的 `libsiglus.so`。Gradle 校验固定库哈希和运行库包暂存容器中两个 JNI 桥解析的全部动态符号。来源、构建参数与许可见 [运行库说明](engine/patches/siglus/README.md)。普通构建与 CI 使用预编译库。
+- Siglus 与 Framebuffer 宿主共用由 `siglus_rs` 的 `game_launcher` 构建的 `libsiglus.so`。现有 Android CI 或 Beta 发版流程进入原生构建任务时拉取上游 `main`，记录本次提交并验证 JNI 函数类型、动态导出和 ELF。Gradle 核对暂存容器的库 SHA-256 和动态符号，CI 核对最终 APK 中的运行库字节。来源、构建参数与许可见 [运行库说明](engine/patches/siglus/README.md)。
 - FVP 宿主通过 `librfvp_bridge.so` 调用 rfvp 的 Android C ABI。运行库来源、构建参数及 SHA-256 随 APK 分发，见 [FVP 运行库来源](engine/src/main/assets/licenses/fvp/upstream-source.txt)。
 - SystemNNN 从 `assets/engine-runtime/systemnnn.zip.xz` 解压运行库。播放器和校验进程各自核对当前 APK 标记，再按绝对路径调用 `System.load`。CI 核对固定来源、大小、SHA-256、JNI 导出及实际 APK 的分包。Emberfall 自行生成默认碎裂网格，自有代码按 GPL-2.0-only 分发。 [运行库来源](engine/src/main/assets/licenses/systemnnn/ffmpeg-source.txt) · [归属与许可](engine/src/main/assets/licenses/systemnnn/upstream-source.txt)
 - Emberfall `2150bab` 的分包曾在 Android 11（API 30）`sdk_gphone_x86_64` 模拟器通过 ARM64 转译运行《死终Ω神盾》简体版开场并进入标题。该版设备 ZIP 测试确认有效全局进度可导入，损坏包被拒绝且原存档字节保持一致，主进程没有加载 SystemNNN 原生库。

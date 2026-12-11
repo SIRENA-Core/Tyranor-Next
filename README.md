@@ -25,9 +25,6 @@
 </p>
 
 多种个性化设置（部分展示）
-
-在「应用设置 → 外观 → 背景图片」中设置自定义背景图，切换外观主题时会沿用这张图。
-
 <p align="center">
   <img src="screenshots/index4.png" alt="Tyranor Next" width="900" />
 </p>
@@ -67,7 +64,7 @@
 | System4              | `System40.ini` 或 `AliceStart.ini`（根目录；`*.ain` 为辅助特征）                    | 内置 System4 运行时（xsystem4）      |
 | SystemNNN            | 游戏目录下的 `spt/sys.spt`（不区分大小写）                            | 内置 [SystemNNN-Emberfall 0.8.1](https://github.com/PorisRora/SystemNNN-Emberfall)（ARM64） |
 | Ethornell / BGI      | 根目录的 `system.arc` 或 `system.<语言>.arc` 含 BGI 启动脚本 `ipl._bp` | 内置 Ethornell / BGI 运行时（`libethornell.so`） |
-| SoftPAL              | `data/archive.dat`；根 `archive.dat`/`Script.src`；`data.pac`/`csv.pac` + 根 `koikake.exe`/`PAL.dll`；`File/Text/Mem/Point.dat` 至少三类。已有引擎的判据优先 | 内置 sena-rs 运行时（`libsena.so`，实验接入，支持游玩时长，连续两次返回退出） |
+| SoftPAL              | `data/archive.dat`；根 `archive.dat`/`Script.src`；根 `data.pac`/`csv.pac` + 根 `koikake.exe`、根 `PAL.dll` 或根下 `dll/Pal.dll`；`File/Text/Mem/Point.dat` 至少三类。已有引擎的判据优先 | 内置 sena-rs 运行时（`libsena.so`，实验接入，支持游玩时长，连续两次返回退出） |
 | YU-RIS               | `yscfg.dat`、`pac/*.ypf`、`YS*.DLL`、`.ymv`                          | 外置宿主 APK（[Tyranor-Next-YU-RIS](https://github.com/SIRENA-Core/Tyranor-Next-YU-RIS)） |
 | CatSystem2           | `config/startup.xml`、`*.int`、`*.cst`、`*.hg3`、`*.kcs` 等组合         | 外置 Winlator（winlator-cn）        |
 | PC（手动添加）        | 游戏页顶栏「添加 PC 游戏」选择目录并指定启动 exe（安装程序和崩溃处理程序排在候选最后，仍可手动选择） | 外置 Winlator（winlator-cn）        |
@@ -86,6 +83,8 @@
 | Godot 3 / 4          | 共享存储中每个游戏目录放一个小写 `.pck` 游戏包，按文件头区分大版本 | 外置 APK 引擎模块（[Godot 3](https://github.com/Weiss-UltimateSavior/RinneMobile/releases/download/test/Godot3-Plugin-1.00.60.apk) / [Godot 4](https://github.com/Weiss-UltimateSavior/RinneMobile/releases/download/test/Godot4-Plugin-1.01.00.apk)），也可从引擎页「主机」分类获取 |
 | MAGES.（impacto）    | 按精确大小写识别 profile，规则优先取自已安装的宿主：上游 profile 看根目录条目（如 `mo6tw` 的 `SYSTEM.CPK`、`SCRIPT.cls`），Windows／Steam 版《秋之回忆6》看根目录 `game.exe` 与 `data/` 里的 `script.cpk`、`mes00.cpk`，Steam 版 STEINS;GATE 看 `Game.exe` 与 `USRDIR/` 里的 `script.mpk`、`system.mpk`；像 MAGES. 但没有 profile 的目录列为「暂不支持」，可尝试运行 | 外置 [Impacto 宿主 APK](https://github.com/SIRENA-Core/Tyranor-Next-MAGES/releases)（引擎页点击跳转下载；Windows／Steam 版需宿主 0.2.0、STEINS;GATE 需 0.3.0 及以上） |
 | ShiinaRio            | 根目录同时有 `RIO.INI` 和 WARC 1.0–1.7 的 `.war` 封包（文件名不区分大小写） | 外置 [ShiinaRio 宿主 APK](https://github.com/SIRENA-Core/Tyranor-Next-ShiinaRio/releases)（Android 11+、宿主 0.1.1+，从引擎页下载） |
+| AGE                  | 根目录存在 `S4IC` 头的 `SYS4INI.BIN`（排除 `XSYS4`）；匹配宿主 `tyn/profiles.json`（回退内置 13 作品）或同目录含 `.alf` 封包 | 外置 [OpenMaidEngine 宿主 APK](https://github.com/SIRENA-Core/Tyranor-Next-AGE/releases)（从引擎页下载与检查更新） |
+| Minori               | 根目录存在 `scr.paz` 与至少 2 个伴生核心 `.paz`（`bg/sys/bgm/voice/se/mov/st.paz`，忽略大小写），且全部通过 PAZ（v1+ 36 字节 / v0 4 字节）XOR 与 8 字节对齐头部校验 | 外置 [Minori 宿主 APK](https://github.com/SIRENA-Core/Tyranor-Next-Minori/releases)（Android 11+，需宿主 `versionCode` ≥ 2，语言以外的设置需 ≥ 3；不按作品限制启动，能否运行由宿主判定；有汉化默认进中文版；全局与单游戏引擎设置可调语言、速度、音量等，见[启动协议](docs/Minori宿主启动协议.md)） |
 | PSP                  | `.pbp`、`.cso`、`.iso`、`.chd`                                         | 外置 PPSSPP 模拟器                 |
 | Nintendo Switch      | `.nsp`、`.xci`、`.nca`、`.nro`                                         | 外置 Eden 模拟器                   |
 
@@ -95,6 +94,10 @@
 - 当前原生引擎库仅提供 `arm64-v8a`，设备需为 64 位 ARM 架构。
 - 游戏目录需位于 Android 可访问的本地存储，并通过系统文件选择器（SAF）授权。需要直接读取共享存储的引擎会在权限不足时引导授权：Android 8–10 使用系统的应用存储权限，Android 11 及以上使用「所有文件访问」。Android 10 的「下载」入口可通过 MediaStore 解析已索引的本地游戏目录。
 - 实际兼容性取决于游戏使用的引擎版本、封包/加密方式和脚本特性；特殊修改版可能需要调整引擎设置或补丁。
+
+### 诊断日志
+
+在「工具 → 日志诊断工具」可查看近期应用错误、内置引擎故障和可用的崩溃记录。列表支持按来源、级别和时间筛选，启动诊断 ID 可串联同一次启动的记录。日志仅保存在本机，最多保留 7 天，应用私有诊断文件总上限为 32 MiB。可手动导出脱敏 ZIP 或清空记录；并发轮转导致列表无法完整读取时可重试，不会将读取失败显示为空记录。诊断不包含全量原生日志，外置播放器的运行期错误仍需由对应应用提供。 [诊断范围](SPEC.md#诊断日志)
 
 ## 首页快捷启动
 
@@ -119,6 +122,10 @@
 
 ## 技术架构
 
+设置中的「关于应用」和「应用设置」在主界面窗口内打开，沿用统一的二级页转场。
+如果同窗口二级页打开或转场期间检查到更新，更新弹窗会等主界面恢复可操作后再显示。
+二级页返回动画停稳前，连按返回只会关闭当前二级页。
+
 开发与维护文档：[仓库规范](AGENTS.md) · [架构说明](ARCHITECTURE.md) · [功能规格与验收清单](SPEC.md) · [领域术语](CONTEXT.md) · [变更记录](CHANGELOG.md)。专题方案与 `.archify/` 图表保留其生成时的上下文；当前实现以源码及上述架构/规格说明为准。
 
 
@@ -139,14 +146,16 @@
 
 ## 构建
 
+本地打包 APK 或运行 App lint 前，按 [Siglus 运行库说明](engine/patches/siglus/README.md) 准备运行库产物。Android CI 与 Beta 发版在构建时从上游 `main` 编译 Siglus 运行库。
+
 ```bash
 # 编译 Debug APK
 ./gradlew assembleDebug --no-daemon
 ```
 
-产物位于 `app/build/outputs/apk/debug/`。需要 Android SDK（本地平台 `android-37.0`）环境。
+产物位于 `app/build/outputs/apk/debug/`。应用层和引擎层均使用 Android SDK 平台 `android-37.2`。
 
-CI 使用 JDK 17；还需 engine 的 Android 36 平台、Build Tools 37.0.0、NDK 28.0.13004108 与 CMake 3.22.1。Windows 使用 `./gradlew.bat`。JVM 回归运行 `./gradlew testDebugUnitTest --no-daemon`，完整检查命令与设备验收边界见 [AGENTS.md](AGENTS.md#构建)。普通 Gradle 构建使用已提交的运行库，不自动重编所有原生引擎。
+CI 使用 JDK 17。Gradle Wrapper 9.9.3 与 AGP 9.5.3 使用 Build Tools 37.0.0，JNI 桥使用 NDK 30.0.16248370 与 CMake 4.1.2。Windows 使用 `./gradlew.bat`。JVM 回归运行 `./gradlew testDebugUnitTest --no-daemon`。SDK 安装与锁定 NDK r28 的流程见[构建配置](docs/standards/build-and-release.md#android-sdk-与原生工具链)，设备验收边界见 [AGENTS.md](AGENTS.md#构建)。其余随包运行库使用仓库内的预编译文件。
 
 ## 目录结构
 
@@ -183,7 +192,7 @@ docs/、.archify/                     专题方案、审查记录与可视化
 
 | 运行库 | 上游 | 许可证 | 溯源与许可文本 |
 | --- | --- | --- | --- |
-| Siglus / RealLive / AVG32 / UK2 | [siglus_rs](https://github.com/xmoezzz/siglus_rs) | MPL-2.0 | [`88f9cee` 构建来源与校验值](engine/patches/siglus-bundled.json)、[许可文本](engine/src/main/assets/siglus-stage-size/LICENSE.MPL-2.0.txt) |
+| Siglus / RealLive / AVG32 / UK2 | [siglus_rs](https://github.com/xmoezzz/siglus_rs) | MPL-2.0 | [CI 构建来源与校验](engine/patches/siglus/README.md)、[许可文本](engine/src/main/assets/siglus-stage-size/LICENSE.MPL-2.0.txt) |
 | FVP | [rfvp](https://github.com/xmoezzz/rfvp) | MPL-2.0 | [`1f0c279` 构建来源与校验值](engine/src/main/assets/licenses/fvp/upstream-source.txt)、[许可文本](engine/src/main/assets/licenses/fvp/MPL-2.0.txt) |
 | Ethornell / BGI | [ethornell-rs](https://github.com/xmoezzz/ethornell-rs) | MPL-2.0 | [源码来源及许可](engine/src/main/assets/licenses/ethornell/upstream-source.txt)、[本地补丁](tools/ethornell/patches/README.md) |
 | SoftPAL | [sena-rs](https://github.com/Weiss-UltimateSavior/sena-rs) | MPL-2.0 | [构建来源与校验值](engine/src/main/jniLibs/arm64-v8a/libsena.provenance.json)、[本地补丁](tools/sena/patches/0001-audio-master-mute.patch) |

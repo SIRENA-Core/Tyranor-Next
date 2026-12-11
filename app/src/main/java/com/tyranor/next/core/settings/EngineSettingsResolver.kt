@@ -344,7 +344,7 @@ object EngineSettingsResolver {
                 str(PerGameSettingsStore.F_XSYS4_ENCODING),
                 EngineSettingsStore.getXs4Encoding(app),
                 EngineSettingsStore.XSYS4_ENCODING_VALUES,
-                EngineSettingsStore.XSYS4_ENCODING_SJIS,
+                EngineSettingsStore.XSYS4_ENCODING_AUTO,
             ),
             xs4FontGothicPath = EffectiveEngineSettings.resolve(
                 str(PerGameSettingsStore.F_XSYS4_FONT_GOTHIC_PATH),
@@ -364,6 +364,7 @@ object EngineSettingsResolver {
                 str(PerGameSettingsStore.F_XSYS4_MSGSKIP_DELAY),
                 EngineSettingsStore.getXs4MsgskipDelay(app),
             ),
+            xs4Advanced = Xs4AdvancedSettings.decode(override.optJSONObject(PerGameSettingsStore.XSYS4_ADVANCED_KEY)),
             rpg = EffectiveEngineSettings.mergeRpgMaker(
                 EngineSettingsStore.loadRpgMaker(app),
                 PerGameSettingsStore.toRpgMakerOverride(override),
@@ -393,6 +394,16 @@ object EngineSettingsResolver {
                 PerGameSettingsStore.toShiinaRioOverride(override).withFallback(EngineSettingsStore.loadShiinaRio(app))
             } else {
                 ShiinaRioSettings.Defaults
+            },
+            age = if (game.engine == EngineType.AGE) {
+                PerGameSettingsStore.toAgeOverride(override).withFallback(EngineSettingsStore.loadAge(app))
+            } else {
+                AgeSettings.Defaults
+            },
+            minori = if (game.engine == EngineType.MINORI) {
+                PerGameSettingsStore.toMinoriOverride(override).withFallback(EngineSettingsStore.loadMinori(app))
+            } else {
+                MinoriSettings.Defaults
             },
             easyRpg = EffectiveEngineSettings.mergeEasyRpg(
                 EngineSettingsStore.loadEasyRpg(app),
@@ -533,6 +544,7 @@ data class ResolvedEngineSettings(
     val xs4Joypad: String,
     /** System4 生效跳字延迟毫秒（0 = 引擎默认，不下发）。 */
     val xs4MsgskipDelay: Int,
+    val xs4Advanced: Xs4AdvancedSettings = Xs4AdvancedSettings(),
     /** RPG Maker RGSS 外置模块生效配置（三级合并结果，启动时经 settings extra 下发）。 */
     val rpg: EngineSettingsStore.RpgMaker,
     /** Ren'Py 外置模块生效配置（三级合并结果，启动时经 settings extra 下发）。 */
@@ -554,6 +566,8 @@ data class ResolvedEngineSettings(
     val systemNnnExeAnalysis: Boolean = SystemNnnHost.DEFAULT_EXE_ANALYSIS,
     val systemNnnDebugMode: Boolean = SystemNnnHost.DEFAULT_DEBUG_MODE,
     val shiinaRio: ShiinaRioSettings = ShiinaRioSettings.Defaults,
+    val age: AgeSettings = AgeSettings.Defaults,
+    val minori: MinoriSettings = MinoriSettings.Defaults,
     val godot: GodotSettings = GodotSettings.Defaults,
 )
 

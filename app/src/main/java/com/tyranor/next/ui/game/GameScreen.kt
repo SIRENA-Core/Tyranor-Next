@@ -1366,6 +1366,8 @@ internal fun GameActions(
     val saveFormatConvertedFormat = stringResource(R.string.save_format_converted_count)
     val saveFormatConvertedWithFailuresFormat = stringResource(R.string.save_format_converted_with_failures)
     val saveFormatConvertFailedMessage = stringResource(R.string.save_format_convert_failed)
+    val saveFormatNothingToConvertMessage = stringResource(R.string.save_format_convert_noop)
+    val saveFormatConvertSkippedFormat = stringResource(R.string.save_format_convert_skipped)
     val saveBusyEngineRunningMessage = stringResource(R.string.save_busy_engine_running)
 
     val completion = systemNnnLaunch.completion?.takeIf { it.uri == game.uri }
@@ -1462,6 +1464,8 @@ internal fun GameActions(
                         saveFormatConvertedWithFailuresFormat,
                         saveFormatConvertFailedMessage,
                         saveBusyEngineRunningMessage,
+                        saveFormatConvertSkippedFormat,
+                        saveFormatNothingToConvertMessage,
                     )
                     AppNotice.makeText(context, message, Toast.LENGTH_LONG, AppNotice.Kind.Info).show()
                 }
@@ -1476,7 +1480,7 @@ internal fun GameActions(
     // KRKR 与仍经 Winlator 的引擎（CatSystem2 / PC）支持启动文件切换；
     // YU-RIS 已由外置宿主直接吃游戏目录，启动文件对它没有意义。
     val launchFileRow = if (
-        game.engine == EngineType.KIRIKIRI ||
+        game.engine == EngineType.KIRIKIRI || game.engine == EngineType.XSYS4 ||
         (ExternalEmulatorRegistry.forEngine(game.engine)?.launchStyle == EmulatorLaunchStyle.WINLATOR_EXTERNAL &&
             !ExternalEngineModuleRegistry.isExternalEngine(game.engine))
     ) {
@@ -2480,12 +2484,15 @@ private fun coverSourcePickerSummary(source: String, enabled: Boolean, needsHika
 private fun LaunchFileDialog(
     game: ScanGame,
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
+    onConfirm: (String?) -> Unit,
 ) {
     val context = LocalContext.current
     var loading by remember { mutableStateOf(true) }
     var files by remember { mutableStateOf<List<String>>(emptyList()) }
     var selected by remember { mutableStateOf<String?>(null) }
+
+    val supportsAuto = game.engine == EngineType.XSYS4
+    val autoLabel = stringResource(R.string.game_launch_file_auto_summary)
 
     LaunchedEffect(game.uri) {
         val options = withContext(Dispatchers.IO) { EngineLauncher.launchFileOptions(context, game) }
@@ -2499,7 +2506,7 @@ private fun LaunchFileDialog(
         title = { Text(stringResource(R.string.game_launch_file), style = MaterialTheme.typography.titleMedium) },
         text = {
             // 加载中 / 空 / 列表 之间模糊替换（0 / 1 / 2）
-            BlurCrossfade(if (loading) 0 else if (files.isEmpty()) 1 else 2) { pane ->
+            BlurCrossfade(if (loading) 0 else if (files.isEmpty() && !supportsAuto) 1 else 2) { pane ->
             when (pane) {
                 0 -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                     DelayedProgress { CircularProgressIndicator() }
@@ -2514,6 +2521,13 @@ private fun LaunchFileDialog(
                         modifier = Modifier.fillMaxWidth().dialogListFixedHeight(260.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        if (supportsAuto) item {
+                            com.tyranor.next.ui.common.AppRadioRow(
+                                selected = selected == null,
+                                label = autoLabel,
+                                onClick = { selected = null },
+                            )
+                        }
                         lazyItemsIndexed(
                             files,
                             key = { _, name -> name },
@@ -2534,8 +2548,8 @@ private fun LaunchFileDialog(
         confirmButton = {
             DialogTextButton(
                 text = stringResource(R.string.common_confirm),
-                enabled = selected != null,
-                onClick = { selected?.let(onConfirm) },
+                enabled = !loading && (supportsAuto || selected != null),
+                onClick = { onConfirm(selected) },
             )
         },
         dismissButton = {
@@ -3360,6 +3374,8 @@ internal fun EngineType.coverColor(): Color = when (this) {
     EngineType.IMPACTO -> Color(0xFFB3123A)
     EngineType.EASYRPG -> Color(0xFF1B7A43)
     EngineType.SHIINARIO -> Color(0xFF5E477E)
+    EngineType.AGE -> Color(0xFF4B5B9A)
+    EngineType.MINORI -> Color(0xFF396B8C)
     EngineType.RUNTIME_MODULE -> Color(0xFF5C6BC0)
     EngineType.PSP -> Color(0xFF6D4C9F)
     EngineType.NINTENDO_SWITCH -> Color(0xFFD32F2F)

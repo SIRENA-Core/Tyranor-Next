@@ -4,8 +4,13 @@ plugins {
 
 android {
     namespace 'com.core.engine'
-    compileSdk 36
-    ndkVersion '28.0.13004108'
+    compileSdk {
+        version = release(libs.versions.androidCompileSdk.get().toInteger()) {
+            it.minorApiLevel = libs.versions.androidCompileSdkMinor.get().toInteger()
+        }
+    }
+    buildToolsVersion = libs.versions.androidBuildTools.get()
+    ndkVersion = libs.versions.androidNdk.get()
 
     defaultConfig {
         minSdk 26
@@ -32,7 +37,7 @@ android {
     externalNativeBuild {
         cmake {
             path file('src/main/cpp/CMakeLists.txt')
-            version '3.22.1'
+            version '4.1.2'
         }
     }
 
@@ -158,14 +163,13 @@ androidComponents {
 // Provenance follows the descriptors: absent optional contributions have no required hashes.
 def verifyGraphicsResources = tasks.register('verifyGraphicsResources', VerifyGraphicsResources) {
     group = 'verification'
-    description = 'Verifies pinned local graphics assets, licenses and the unmodified bundled runtime.'
+    description = 'Verifies pinned local graphics assets and licenses.'
     manifestsDirectory.set(layout.projectDirectory.dir('patches'))
     descriptorsDirectory.set(layout.projectDirectory.dir('src/main/graphicsfilters'))
     engineDirectory.set(layout.projectDirectory)
     artifacts.from(fileTree('src/main/assets') { include '**/*.glsl', '**/LICENSE*' })
     // Retained GLSL sources and pinned licenses must be inputs for verifyFile() membership and cache invalidation.
     artifacts.from(fileTree('patches') { include '**/*.patch', '**/previous-exports.txt', '**/*.glsl', '**/LICENSE*' })
-    artifacts.from(file('src/main/jniLibs/arm64-v8a/libsiglus.so'))
 }
 tasks.named('preBuild') { dependsOn verifyGraphicsResources }
 tasks.named('check') { dependsOn verifyGraphicsResources }

@@ -134,6 +134,9 @@ import com.tyranor.next.core.updater.UpdateCheckResult
 import com.tyranor.next.core.updater.UpdateDownloadResult
 import com.tyranor.next.ui.cover.CoverScraperSettingsActivity
 import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
+import com.tyranor.next.ui.common.page.AppPage
+import com.tyranor.next.ui.common.page.LocalBaseInteractive
+import com.tyranor.next.ui.common.page.rememberPagePush
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -176,6 +179,8 @@ fun SettingsScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    // 二级页入口：当前窗口有同窗口宿主时推入，否则（Activity 外壳 / 预览）回退到 Activity 路径
+    val openPage = rememberPagePush()
     // 已知行为：以下更新弹窗状态均为 remember 持有，Activity 重建（旋转/语言切换）会丢失并静默取消下载；
     // 更新检查是低频操作，接受该取舍，未上 ViewModel 持久化。
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -405,7 +410,7 @@ fun SettingsScreen(
                         modifier = Modifier.staggeredEntrance(1),
                         title = stringResource(R.string.settings_app_title),
                         iconRes = R.drawable.ic_settings_app,
-                        onClick = { startActivityWithPageTransition(ctx, AppSettingsActivity.createIntent(ctx)) },
+                        onClick = { openPage(AppPage.AppSettings) },
                     )
                 }
                 item {
@@ -443,7 +448,7 @@ fun SettingsScreen(
                         modifier = Modifier.staggeredEntrance(5),
                         title = stringResource(R.string.settings_about_app),
                         iconRes = R.drawable.ic_settings_about,
-                        onClick = { startActivityWithPageTransition(ctx, AboutAppActivity.createIntent(ctx)) },
+                        onClick = { openPage(AppPage.About) },
                     )
                 }
                 item { BottomInsetSpacer() }
@@ -712,7 +717,8 @@ fun SettingsScreen(
         )
     }
 
-    updateAvailable?.let { update ->
+    val update = updateAvailable
+    if (update != null && LocalBaseInteractive.current) {
         val downloadPhase = updateDownloadPhase
         AppAlertDialog(
             onDismissRequest = { closeUpdateDialog() },
@@ -911,6 +917,14 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
     }
     if (kind == EngineSettingsKind.SHIINARIO) {
         ShiinaRioSettingsScreen()
+        return
+    }
+    if (kind == EngineSettingsKind.AGE) {
+        AgeSettingsScreen()
+        return
+    }
+    if (kind == EngineSettingsKind.MINORI) {
+        MinoriSettingsScreen()
         return
     }
     if (kind == EngineSettingsKind.YURIS) {
@@ -1157,7 +1171,8 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
             EngineSettingsKind.WINLATOR -> EngineSettingsStore.saveWinlator(ctx, winlator)
             EngineSettingsKind.PPSSPP -> EngineSettingsStore.setPpssppVersion(ctx, ppssppVersion)
             EngineSettingsKind.ETHORNELL, EngineSettingsKind.RUFFLE, EngineSettingsKind.IMPACTO,
-            EngineSettingsKind.EASYRPG, EngineSettingsKind.SHIINARIO, EngineSettingsKind.YURIS,
+            EngineSettingsKind.EASYRPG, EngineSettingsKind.SHIINARIO, EngineSettingsKind.AGE,
+            EngineSettingsKind.MINORI, EngineSettingsKind.YURIS,
             EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN,
             // SoftPAL 走独立设置页（SoftpalSettingsScreen），不经过本页保存模型
             EngineSettingsKind.SOFTPAL,
@@ -1822,15 +1837,15 @@ private fun LazyListPlaceholder(
                 )
                 FontPreference(
                     label = stringResource(R.string.engine_settings_xsys4_font_gothic_title),
-                    value = xs4FontGothic.ifBlank { stringResource(R.string.engine_settings_builtin_font) },
-                    followLabel = stringResource(R.string.engine_settings_use_builtin_font),
+                    value = xs4FontGothic.ifBlank { stringResource(R.string.engine_settings_xsys4_game_config) },
+                    followLabel = stringResource(R.string.engine_settings_xsys4_game_config),
                     onFollow = onXs4FontGothicFollow,
                     onPick = onXs4FontGothicPick,
                 )
                 FontPreference(
                     label = stringResource(R.string.engine_settings_xsys4_font_mincho_title),
-                    value = xs4FontMincho.ifBlank { stringResource(R.string.engine_settings_builtin_font) },
-                    followLabel = stringResource(R.string.engine_settings_use_builtin_font),
+                    value = xs4FontMincho.ifBlank { stringResource(R.string.engine_settings_xsys4_game_config) },
+                    followLabel = stringResource(R.string.engine_settings_xsys4_game_config),
                     onFollow = onXs4FontMinchoFollow,
                     onPick = onXs4FontMinchoPick,
                 )

@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tyranor.next.R
 import com.tyranor.next.core.game.launch.EngineLauncher
 import com.tyranor.next.ui.archive.ArchiveUnpackActivity
@@ -33,6 +34,7 @@ import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
 import com.tyranor.next.ui.common.toErrorState
 import com.tyranor.next.ui.runtime.EngineModuleManagementActivity
 import com.tyranor.next.ui.save.WebDavSettingsActivity
+import com.tyranor.next.ui.settings.DiagnosticsActivity
 import com.tyranor.next.ui.settings.InputSettingsActivity
 import com.tyranor.next.ui.settings.PrivacySettingsActivity
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +44,8 @@ import kotlinx.coroutines.withContext
 private data class ToolEntry(
     @StringRes val title: Int,
     @DrawableRes val icon: Int,
+    val enabled: Boolean = true,
+    val showArrow: Boolean = true,
     val onClick: () -> Unit,
 )
 
@@ -51,8 +55,9 @@ fun ToolsScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var launchError by remember { mutableStateOf<LaunchErrorState?>(null) }
     var launchingNative by remember { mutableStateOf(false) }
+    val gameMediaHiding: GameMediaHidingViewModel = viewModel()
     val entries = listOf(
-        ToolEntry(R.string.side_panel_kr2_native_title, R.drawable.ic_settings_engine) {
+        ToolEntry(R.string.side_panel_kr2_native_title, R.drawable.ic_settings_engine, enabled = !launchingNative) {
             if (!launchingNative) {
                 launchingNative = true
                 scope.launch {
@@ -82,6 +87,16 @@ fun ToolsScreen(modifier: Modifier = Modifier) {
         ToolEntry(R.string.privacy_settings_title, R.drawable.ic_settings_privacy) {
             startActivityWithPageTransition(context, PrivacySettingsActivity.createIntent(context))
         },
+        ToolEntry(R.string.diagnostics_title, R.drawable.ic_tools_diagnostics) {
+            startActivityWithPageTransition(context, DiagnosticsActivity.createIntent(context))
+        },
+        ToolEntry(
+            R.string.tools_hide_game_images,
+            R.drawable.ic_tools_hide_game_images,
+            enabled = !gameMediaHiding.running,
+            showArrow = false,
+            onClick = gameMediaHiding::hideImages,
+        ),
     )
     MiuixSettingsTheme {
         Column(modifier.fillMaxSize()) {
@@ -96,7 +111,8 @@ fun ToolsScreen(modifier: Modifier = Modifier) {
                         title = stringResource(entry.title),
                         iconRes = entry.icon,
                         modifier = Modifier.staggeredEntrance(index),
-                        enabled = index != 0 || !launchingNative,
+                        enabled = entry.enabled,
+                        showArrow = entry.showArrow,
                         onClick = entry.onClick,
                     )
                 }
