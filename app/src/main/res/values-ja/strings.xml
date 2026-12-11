@@ -728,6 +728,7 @@
     <string name="game_dir_patch_error_not_found">インストール記録が見つかりません</string>
     <string name="game_dir_patch_error_unsafe_path">パッチ内のパスが安全ではありません：%1$s</string>
   <string name="game_dir_patch_error_protected_target">インストール記録のパスが保護対象（セーブデータ、ドットファイル、インストーラー）に該当するため、記録に従って削除できません：%1$s</string>
+  <string name="game_dir_patch_error_name_illegal">パッチ内のファイル名に制御文字が含まれているため安全にインストールできません。名前を変更して再試行してください：%1$s</string>
     <string name="game_dir_patch_error_ambiguous">大文字小文字だけが異なる同名ファイルがあり、書き込み先を特定できません：%1$s</string>
     <string name="game_dir_patch_error_path_blocked">パスが同名のファイルで塞がれています：%1$s</string>
     <string name="game_dir_patch_error_target_is_directory">書き込み先が同名のフォルダーです：%1$s</string>

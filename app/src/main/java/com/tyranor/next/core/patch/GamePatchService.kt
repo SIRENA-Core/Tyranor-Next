@@ -15,9 +15,11 @@ import com.tyranor.next.core.patch.GamePatchErrorCode.IO
 import com.tyranor.next.core.patch.GamePatchErrorCode.NOT_ENOUGH_SPACE
 import com.tyranor.next.core.patch.GamePatchErrorCode.OPERATION_BUSY
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_IS_GAME_DIR
+import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_NAME_ILLEGAL
 import com.tyranor.next.core.patch.GamePatchErrorCode.UNSUPPORTED_ENGINE
 import com.tyranor.next.core.patch.GamePatchErrorCode.UNSAFE_PATH
 import com.tyranor.next.core.unpack.ArchiveCancelledException
+import com.tyranor.next.core.unpack.ArchiveIllegalNameException
 import com.tyranor.next.core.game.save.sync.SaveSyncLocks
 import com.tyranor.next.core.unpack.ArchiveOpGate
 import com.tyranor.next.core.unpack.ArchiveStaging
@@ -223,11 +225,7 @@ internal object GamePatchService {
         } catch (failure: Throwable) {
             // core → ui 的错误协议要求异常携带错误码（AGENTS.md「错误处理协议」）：
             // 暂存层抛的是普通 IOException，直接穿过 prepare() 会让 UI 只能兜底成通用 IO。
-            throw when (failure) {
-                // 取消不属于失败，必须原样向上传播
-                is CancellationException, is GamePatchException -> failure
-                else -> GamePatchException(IO, cause = failure)
-            }
+            throw stagingFailure(failure)
         } finally {
             // 结果交付失败（外层协程被取消）时没有人拿得到 Prepared：在不可取消的上下文里自己关掉，
             // 否则 ZipFile 句柄与数百 MB 暂存会一起泄漏
@@ -312,6 +310,19 @@ internal object GamePatchService {
             block()
         }
     }
+
+    /**
+     * 把暂存层的失败归一成 core 的类型化异常（AGENTS.md「错误处理协议」）。
+     *
+     * 取消原样传播；已是补丁异常的原样保留；来源文件名含控制字符映射成
+     * [PATCH_NAME_ILLEGAL]（用户能自己改名解决，不该只看到一句「读写失败」）；其余归 [IO]。
+     */
+    internal fun stagingFailure(failure: Throwable): Throwable = when (failure) {
+        is CancellationException, is GamePatchException -> failure
+        is ArchiveIllegalNameException -> GamePatchException(PATCH_NAME_ILLEGAL, failure.name, cause = failure)
+        else -> GamePatchException(IO, cause = failure)
+    }
+
     private fun rootOf(context: Context, game: ScanGame): File {
         // 只解析路径：引擎是否有补丁资格由 [overlayOf] 统一判定，避免同一条规则散落在多处。
         // 与启动一致：System35 / 4 的游戏目录必须是真实目录

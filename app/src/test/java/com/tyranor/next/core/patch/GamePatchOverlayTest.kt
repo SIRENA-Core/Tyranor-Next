@@ -3,11 +3,13 @@ package com.tyranor.next.core.patch
 import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_INVALID
 import com.tyranor.next.core.patch.GamePatchErrorCode.BACKUP_EXISTS
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.unpack.ArchiveIllegalNameException
 import com.tyranor.next.core.patch.GamePatchErrorCode.BACKUP_MISSING
 import com.tyranor.next.core.patch.GamePatchErrorCode.IO
 import com.tyranor.next.core.patch.GamePatchErrorCode.LEDGER_CORRUPT
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_CONFLICT
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATH_BLOCKED
+import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_NAME_ILLEGAL
 import com.tyranor.next.core.patch.GamePatchErrorCode.PROTECTED_TARGET
 import com.tyranor.next.core.patch.GamePatchErrorCode.RECOVERY_FAILED
 import com.tyranor.next.core.patch.GamePatchErrorCode.TARGET_IS_DIRECTORY
@@ -1038,6 +1040,15 @@ class GamePatchOverlayTest {
         false
     } catch (_: UnsupportedOperationException) {
         false
+    }
+
+    @Test
+    fun theStagingNameExceptionMapsToItsOwnErrorCode() {
+        // 暂存层不认识补丁层的错误码，抛的是自带的 IOException 子类型。补丁层必须把它
+        // 映射成 PATCH_NAME_ILLEGAL，否则 UI 只能兜底成通用「读写失败」，用户不知道要改名。
+        val mapped = GamePatchService.stagingFailure(ArchiveIllegalNameException("bad\u0001name")) as GamePatchException
+        assertEquals(PATCH_NAME_ILLEGAL, mapped.code)
+        assertEquals("bad\u0001name", mapped.detail)
     }
 
     private fun assertCode(code: GamePatchErrorCode, block: () -> Unit): GamePatchException {

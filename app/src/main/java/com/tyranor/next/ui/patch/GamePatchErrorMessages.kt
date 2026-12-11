@@ -34,6 +34,8 @@ internal fun GamePatchException.toGamePatchMessage(context: Context): String {
         localized.getString(R.string.game_dir_patch_error_unsafe_path, path)
     GamePatchErrorCode.PROTECTED_TARGET ->
         localized.getString(R.string.game_dir_patch_error_protected_target, path)
+    GamePatchErrorCode.PATCH_NAME_ILLEGAL ->
+        localized.getString(R.string.game_dir_patch_error_name_illegal, path)
         GamePatchErrorCode.AMBIGUOUS_TARGET ->
             localized.getString(R.string.game_dir_patch_error_ambiguous, path)
         GamePatchErrorCode.PATH_BLOCKED ->

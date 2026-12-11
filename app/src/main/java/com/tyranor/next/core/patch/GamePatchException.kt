@@ -36,6 +36,8 @@ enum class GamePatchErrorCode {
      * 用户手上可能根本没有补丁包（记录来自旧版本或外部工具）。
      */
     PROTECTED_TARGET,
+    /** 补丁来源（zip 或目录）里有文件名含控制字符，无法安全落盘；用户需要自己改来源文件名。 */
+    PATCH_NAME_ILLEGAL,
     NOT_ENOUGH_SPACE,
     IO,
 }

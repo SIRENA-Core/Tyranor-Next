@@ -284,7 +284,7 @@ object ArchiveStaging {
         // 含控制字符的名字直接拒绝，不要先删掉再继续：
         // `data\n.ald` 会被清洗成 `data.ald`，于是暂存和后续校验看到的是另一个（合法的）名字，
         // 补丁会去覆盖游戏里那个 `data.ald`。直接读原目录时同一个非法路径本会被拒绝。
-        if (name.any { it.code < 0x20 || it.code == 0x7F }) throw IOException("Illegal name in staging: control character")
+        if (name.any { it.code < 0x20 || it.code == 0x7F }) throw ArchiveIllegalNameException(name)
         val cleaned = name.replace('/', '_').replace('\\', '_')
         return when {
             cleaned.isBlank() -> "archive.bin"
