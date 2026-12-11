@@ -140,11 +140,10 @@ internal class GamePatchOverlay(gameRoot: File) {
             val path = resolver.resolve(parts)
             if (!seen.add(path.lowercase(Locale.ROOT))) throw GamePatchException(ARCHIVE_INVALID, path)
             val original = inspect(path)
-            if (original) {
-                if (safeBackupOf(safeFileAt(path), path).exists()) throw GamePatchException(BACKUP_EXISTS, path)
-            } else {
-                resolver.collectMissingDirs(path, createdDirs)
-            }
+            // 备份是否残留与落点现状无关：安装中断后原文件可能已被改名成 `.vanilla.bak` 而落点变空，
+            // 此时按「新增」处理会绕过备份检查，装完再卸载只会删掉补丁文件，原文件再也回不到原名。
+            if (safeBackupOf(safeFileAt(path), path).exists()) throw GamePatchException(BACKUP_EXISTS, path)
+            if (!original) resolver.collectMissingDirs(path, createdDirs)
             planned += PlannedFile(GamePatchFile(path, original, entry.size), entry)
             totalBytes += entry.size.coerceAtLeast(0L)
         }
@@ -154,14 +153,16 @@ internal class GamePatchOverlay(gameRoot: File) {
         // 用「文件集合 + 逐级回退查集合」判断，不物化每个祖先前缀串：深路径下后者能放大成千万级字符串。
         // 报错报在「那个既是文件又被当作目录」的路径上，与旧行为一致。
         val filePaths = planned.mapTo(HashSet(planned.size)) { it.file.path.lowercase(Locale.ROOT) }
+        // 只在原路径上按 '/' 切分取祖先，再逐个转小写查表：`lowercase(Locale.ROOT)` 会把 `İ`
+        // 变成两个 UTF-16 码元，用它算出的下标截取原路径会越界或截错。
         val clash = planned.firstNotNullOfOrNull { plannedFile ->
             val path = plannedFile.file.path
-            val lower = path.lowercase(Locale.ROOT)
-            var cut = lower.lastIndexOf('/')
+            var cut = path.lastIndexOf('/')
             var hit: String? = null
             while (cut > 0) {
-                if (lower.substring(0, cut) in filePaths) { hit = path.substring(0, cut); break }
-                cut = lower.lastIndexOf('/', cut - 1)
+                val ancestor = path.substring(0, cut)
+                if (ancestor.lowercase(Locale.ROOT) in filePaths) { hit = ancestor; break }
+                cut = path.lastIndexOf('/', cut - 1)
             }
             hit
         }
@@ -193,7 +194,8 @@ internal class GamePatchOverlay(gameRoot: File) {
         plan.files.forEach { planned ->
             val original = inspect(planned.file.path)
             if (original != planned.file.original) throw GamePatchException(TARGET_CHANGED, planned.file.path)
-            if (original && safeBackupOf(safeFileAt(planned.file.path), planned.file.path).exists()) {
+            // 与 plan 一致：残留备份对「新增」和「覆盖」两类落点都要拒绝。
+            if (safeBackupOf(safeFileAt(planned.file.path), planned.file.path).exists()) {
                 throw GamePatchException(BACKUP_EXISTS, planned.file.path)
             }
         }
@@ -513,7 +515,8 @@ internal class GamePatchOverlay(gameRoot: File) {
 
     /** 删除补丁新建的空目录；被用户放了东西、或已经不是目录的保留。 */
     private fun removeCreatedDirs(dirs: List<String>?) {
-        dirs?.forEach { path ->
+        // 账本按创建顺序（父在前）记录；删除必须反过来，否则父目录因非空被跳过，留下空壳。
+        dirs?.sortedByDescending { it.count { ch -> ch == '/' } }?.forEach { path ->
             val directory = try {
                 safeFileAt(path)
             } catch (_: GamePatchException) {

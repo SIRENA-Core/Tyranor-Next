@@ -99,7 +99,7 @@ class GamePatchSourceTest {
     }
 
     @Test
-    fun alignsUtf8FlagsAcrossDirectoryEntriesAndDuplicateNames() {
+    fun alignsUtf8FlagsAcrossDirectoryEntriesAndMixedFlags() {
         val file = mixedFlagZip(
             listOf(
                 MixedZipEntry("wrapper/", "", utf8 = false),
@@ -113,6 +113,19 @@ class GamePatchSourceTest {
         } finally {
             source.close()
         }
+    }
+
+    @Test
+    fun reportsAnArchiveWithNoEntriesAsEmpty() {
+        // 合法空包：ZipFile 能正常打开、零条目，应报 ARCHIVE_EMPTY 而不是「压缩包损坏」
+        assertCode(ARCHIVE_EMPTY) { GamePatchSourceReader.read(zip(), profile) }
+    }
+
+    @Test
+    fun refusesAnArchiveWhoseEntryPathIsTooDeep() {
+        // 超深路径要整包拒绝，不能只跳过那一条、把剩下的装进去
+        val deep = (1..33).joinToString("/") { "d$it" } + "/x.afa"
+        assertCode(UNSAFE_PATH) { GamePatchSourceReader.read(zip(deep to "x", "CHS.afa" to "a"), profile) }
     }
 
     @Test

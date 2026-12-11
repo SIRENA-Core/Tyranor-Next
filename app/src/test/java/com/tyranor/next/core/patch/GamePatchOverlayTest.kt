@@ -104,6 +104,25 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun planFindsAFileFolderClashEvenWhenLowercasingChangesLength() {
+        // `İ` 在小写后变成两个码元；用大写后的下标去截原路径会越界。这里断言走的是类型化冲突。
+        val name = "\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130.afa"
+        assertEquals(name, assertCode(TARGET_IS_DIRECTORY) {
+            overlay.plan(source(name to "x", "$name/x.afa" to "y"))
+        }.detail)
+    }
+
+    @Test
+    fun planRefusesALeftoverBackupEvenWhenTheTargetItselfIsGone() {
+        // 安装中断后原文件可能已被改名成 `.vanilla.bak`、落点变空。按「新增」处理会绕过备份检查，
+        // 装完再卸载只会删掉补丁文件，原文件再也回不到原名。
+        File(game, "Data/gone.afa.vanilla.bak").writeText("original bytes")
+        assertEquals("Data/gone.afa", assertCode(BACKUP_EXISTS) {
+            overlay.plan(source("Data/gone.afa" to "x"))
+        }.detail)
+    }
+
+    @Test
     fun forgetKeepsTheOnlyBackupAndPlanFailsClosedOnLeftover() {
         File(game, "Data/extra.afa").writeText("patched by someone")
         File(game, "Data/extra.afa.vanilla.bak").writeText("leftover")

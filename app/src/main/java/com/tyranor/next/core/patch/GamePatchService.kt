@@ -100,27 +100,36 @@ internal object GamePatchService {
     }
 
     suspend fun load(context: Context, game: ScanGame): Snapshot = withContext(Dispatchers.IO) {
-        val running = isGameRunning(context, game)
-        val open: suspend () -> Snapshot = {
+        val open: suspend (Boolean) -> Snapshot = { gameRunning ->
             mutex.withLock {
                 try {
                     // 游戏在运行时只读记录、不做收尾：收尾要改游戏目录，而游戏正在读写这些文件。
                     // 未完成的安装 / 卸载原样留着，页面提示「退出后自动收尾」
-                    val overview = GamePatchOverlay(rootOf(context, game)).open(recover = !running)
-                    Snapshot(overview.record, running, overview.recovered, overview.recoveryError)
+                    val overview = GamePatchOverlay(rootOf(context, game)).open(recover = !gameRunning)
+                    Snapshot(overview.record, gameRunning, overview.recovered, overview.recoveryError)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: GamePatchException) {
-                    Snapshot(null, running, recovered = false, error = failure)
+                    Snapshot(null, gameRunning, recovered = false, error = failure)
                 } catch (failure: Exception) {
                     // 目录解析可能抛 SecurityException 之类的非受检异常，不能让它把 IO 协程带崩
-                    Snapshot(null, running, recovered = false, error = GamePatchException(IO, cause = failure))
+                    Snapshot(null, gameRunning, recovered = false, error = GamePatchException(IO, cause = failure))
                 }
             }
         }
         // open(recover=true) 会回滚/续做并修改游戏文件，必须与 EngineLauncher 共用 active/mutation 锁；
         // 游戏正在运行时 recover=false，只读账本，不拿写准入锁。
-        if (running) open() else withDirectoryAdmission(context, game, open)
+        if (isGameRunning(context, game)) return@withContext open(true)
+        try {
+            withDirectoryAdmission(context, game) { open(false) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (busy: GamePatchException) {
+            // 等锁期间游戏被启动：准入里的复核会抛 GAME_RUNNING。这里退回只读快照，
+            // 否则异常会绕过页面，用户看到空白而不是「游戏运行中」。
+            if (busy.code != GAME_RUNNING) throw busy
+            open(isGameRunning(context, game))
+        }
     }
 
 
@@ -249,6 +258,17 @@ internal object GamePatchService {
     }
 
     /**
+     * 用户放弃确认时释放暂存。
+     *
+     * 交给进程级 IO scope 而不是调用方的页面 scope：`discardPending()` 清空 `pending` 之后
+     * 页面随时可能被销毁，挂在页面 scope 上的协程会在进入 IO 块之前就被取消，
+     * 那份 ZIP 句柄与暂存目录就再也没有人持有、也没有人释放。
+     */
+    fun discard(prepared: Prepared) {
+        cleanupScope.launch { runCatching { prepared.close() } }
+    }
+
+    /**
      * 让补丁写盘与游戏启动共享同一目录准入。
      *
      * 必须在持有共享 active/mutation 许可期间采样运行态，不能在等待许可之前检查；否则等待期间
@@ -256,17 +276,18 @@ internal object GamePatchService {
      * 启动侧走 withSaveSyncLaunchAdmission + SaveSyncLocks，因此这里必须复用同一个 activeKey
      * 才能被它挡住。
      */
-    /** 用户放弃确认时释放暂存。 */
-    suspend fun discard(prepared: Prepared) = withContext(Dispatchers.IO) { prepared.close() }
-
     private suspend fun <T> withDirectoryAdmission(context: Context, game: ScanGame, block: suspend () -> T): T {
         val key = try {
             SaveSyncRuntime.activeKey(context, game)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // 取不到目录身份时退回全局独占：宁可让补丁与所有启动互斥，也不能无锁写盘
-            return SaveSyncLocks.mutation(block)
+            // 取不到目录身份时退回全局独占：宁可让补丁与所有启动互斥，也不能无锁写盘。
+            // 这条回退同样要复核运行态，否则「采样时未运行、拿到许可前被启动」会漏过去。
+            return SaveSyncLocks.mutation {
+                requireIdle(context, game)
+                block()
+            }
         }
         return SaveSyncLocks.active(key) {
             SaveSyncLocks.mutation(key) {

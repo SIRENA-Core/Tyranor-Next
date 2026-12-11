@@ -54,6 +54,15 @@ internal object GamePatchPaths {
     /** 单条路径的最大段数；超过按非法路径拒绝（与空段、`..` 同一出口）。 */
     private const val MAX_PATH_DEPTH = 32
 
+    /**
+     * 条目名的段数是否超过 [MAX_PATH_DEPTH]。
+     *
+     * 与 `segments()` 返回 null 的其他原因分开：深度超限要整包拒绝，否则补丁包会「装一半」——
+     * 超限的那条被悄悄跳过，用户以为装全了。
+     */
+    fun exceedsDepth(rawName: String): Boolean =
+        rawName.replace('\\', '/').split('/').size > MAX_PATH_DEPTH
+
     /** 条目名想跳出补丁包自己的目录：绝对路径、盘符或 `..` 段。出现在任何条目上都整体拒绝，不当无关文件忽略。 */
     fun escapesRoot(rawName: String): Boolean {
         val name = rawName.replace('\\', '/')

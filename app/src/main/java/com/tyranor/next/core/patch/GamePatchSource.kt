@@ -94,10 +94,12 @@ internal object GamePatchSourceReader {
             if (declared > MAX_TOTAL_BYTES) throw GamePatchException(NOT_ENOUGH_SPACE, declared.toString())
             val candidates = entries.map { entry ->
                 val name = decodeName(entry.name, utf8Flags[entry.name]?.removeFirstOrNull() ?: false)
+                val rejected = name != null &&
+                    (GamePatchPaths.escapesRoot(name) || GamePatchPaths.exceedsDepth(name))
                 Candidate(
                     name = name,
-                    escape = name != null && GamePatchPaths.escapesRoot(name),
-                    parts = if (name == null || GamePatchPaths.escapesRoot(name)) null else GamePatchPaths.segments(name),
+                    escape = rejected,
+                    parts = if (name == null || rejected) null else GamePatchPaths.segments(name),
                     size = entry.size,
                     // 扩展名是 ASCII，直接在原始字节上判断
                     anchor = GamePatchPaths.extension(entry.name) in profile.anchorExtensions,
@@ -166,11 +168,24 @@ internal object GamePatchSourceReader {
                 val diskEntries = readShortLE(tail, eocd + 8)
                 val entryCount = readShortLE(tail, eocd + 10)
                 if (diskNumber != 0 || cenDisk != 0 || diskEntries != entryCount ||
-                    cenSize == ZIP32_SENTINEL || cenOffset == ZIP32_SENTINEL || entryCount == ZIP16_SENTINEL ||
-                    cenSize <= 0 || cenSize > MAX_CEN_BYTES || cenOffset + cenSize > length
+                    cenSize == ZIP32_SENTINEL || cenOffset == ZIP32_SENTINEL || entryCount == ZIP16_SENTINEL
                 ) throw GamePatchException(ARCHIVE_INVALID)
+                // 合法空包：ZipFile 能正常打开、零条目，交给 assemble() 报 ARCHIVE_EMPTY，不在这里报损坏。
+                if (entryCount == 0 && cenSize == 0L) {
+                    if (entries.isNotEmpty()) throw GamePatchException(ARCHIVE_INVALID)
+                    return flags
+                }
+                if (cenSize <= 0L || cenSize > MAX_CEN_BYTES) throw GamePatchException(ARCHIVE_INVALID)
+                // EOCD 里的偏移是相对「归档起点」的；归档带前导字节（自解压等）时 ZipFile 会自行补上这段。
+                // 用 EOCD 的实际文件位置反推差值，避免把合法归档误判成损坏。
+                val eocdFilePos = length - tailSize + eocd
+                val delta = eocdFilePos - cenSize - cenOffset
+                val cenStart = cenOffset + delta
+                if (delta < 0 || cenStart < 0 || cenStart + cenSize > length) {
+                    throw GamePatchException(ARCHIVE_INVALID)
+                }
 
-                channel.seek(cenOffset)
+                channel.seek(cenStart)
                 val header = ByteArray(CEN_HEADER_SIZE)
                 var consumed = 0L
                 repeat(entryCount) {
@@ -254,8 +269,9 @@ internal object GamePatchSourceReader {
             val readable = GamePatchPaths.REPLACEMENT !in name
             candidates += Candidate(
                 name = if (readable) name else null,
-                escape = false,
-                parts = if (readable) GamePatchPaths.segments(name) else null,
+                // 目录来源里出现超深路径同样整包拒绝，语义与 ZIP 一致。
+                escape = readable && GamePatchPaths.exceedsDepth(name),
+                parts = if (!readable || GamePatchPaths.exceedsDepth(name)) null else GamePatchPaths.segments(name),
                 size = item.length(),
                 anchor = GamePatchPaths.extension(name) in profile.anchorExtensions,
                 open = { item.inputStream() },

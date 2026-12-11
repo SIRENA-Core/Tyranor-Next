@@ -230,7 +230,8 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
     fun discardPending() {
         val staged = pending ?: return
         pending = null
-        scope.launch { GamePatchService.discard(staged) }
+        // 释放交给 Service 的进程级 IO scope：本页面紧接着可能被销毁，自己的 scope 会先被取消。
+        GamePatchService.discard(staged)
     }
 
     val record = snapshot?.record
