@@ -115,8 +115,14 @@ git restore --worktree --source=HEAD -- \
   | CMVS | 默认路径即比对 | **是** | 无 |
   | Sena | `--local-static` | **是** | **无**（不支持 `--source-root` / `--fetch-source`） |
 
-  对 Ethornell，`--local-static` 校验 provenance 里的 ABI、vendored 头哈希、`Cargo.lock` 哈希字段与
-  运行库哈希，传入 `--apk` 时才额外校验 APK 内运行库字节；只有 `--source-root` 或 `--fetch-source`
+  对 Ethornell，`--local-static` 是**静态 ELF 与打包依赖闭包**门禁，不只是哈希核对：它强制要求
+  `--ndk`（缺参直接拒绝，provenance-only 不算静态验收），并用该 NDK 的工具链解析运行库，检查
+  ELF 头与 ABI、`PT_LOAD` 段按 **16 KiB** 页对齐、动态符号表包含宿主解析的必需符号、以及
+  `DT_NEEDED` 依赖闭包落在允许清单内；此外才校验 provenance 里的 ABI、vendored 头哈希、
+  `Cargo.lock` 哈希字段与运行库哈希，传入 `--apk` 时才额外校验 APK 内运行库字节与其依赖闭包。
+  因此**即使运行库哈希正确**，缺必需符号、段对齐不足或依赖越界仍会让自动发版校验失败——
+  别把哈希与清单检查当成完整门槛。
+  只有 `--source-root` 或 `--fetch-source`
   会遍历源码并比对入库文件。Sena 只有静态路径且会比对本地补丁，因此补丁一旦被改成 CRLF 会直接
   报哈希不符——这也是它同样需要 `eol=lf` 的原因。不要把任一引擎的静态校验当成另一引擎的
   锁文件或补丁完整性门禁。
