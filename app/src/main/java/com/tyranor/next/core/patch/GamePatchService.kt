@@ -100,12 +100,12 @@ internal object GamePatchService {
     }
 
     suspend fun load(context: Context, game: ScanGame): Snapshot = withContext(Dispatchers.IO) {
-        val open: suspend (Boolean) -> Snapshot = { gameRunning ->
+        val open: suspend (Boolean, Boolean) -> Snapshot = { gameRunning, recover ->
             mutex.withLock {
                 try {
                     // 游戏在运行时只读记录、不做收尾：收尾要改游戏目录，而游戏正在读写这些文件。
                     // 未完成的安装 / 卸载原样留着，页面提示「退出后自动收尾」
-                    val overview = GamePatchOverlay(rootOf(context, game)).open(recover = !gameRunning)
+                    val overview = GamePatchOverlay(rootOf(context, game)).open(recover = recover)
                     Snapshot(overview.record, gameRunning, overview.recovered, overview.recoveryError)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -119,16 +119,18 @@ internal object GamePatchService {
         }
         // open(recover=true) 会回滚/续做并修改游戏文件，必须与 EngineLauncher 共用 active/mutation 锁；
         // 游戏正在运行时 recover=false，只读账本，不拿写准入锁。
-        if (isGameRunning(context, game)) return@withContext open(true)
+        if (isGameRunning(context, game)) return@withContext open(true, false)
         try {
-            withDirectoryAdmission(context, game) { open(false) }
+            withDirectoryAdmission(context, game) { open(false, true) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (busy: GamePatchException) {
             // 等锁期间游戏被启动：准入里的复核会抛 GAME_RUNNING。这里退回只读快照，
             // 否则异常会绕过页面，用户看到空白而不是「游戏运行中」。
             if (busy.code != GAME_RUNNING) throw busy
-            open(isGameRunning(context, game))
+            // 回退分支已不持有目录准入。无论游戏此刻是否退出，都只能只读；恢复留给下一次
+            // 正常取得目录准入的 refresh，避免启动并行于无锁 rollback/removeFiles。
+            open(isGameRunning(context, game), false)
         }
     }
 

@@ -142,7 +142,15 @@ internal class GamePatchOverlay(gameRoot: File) {
             val original = inspect(path)
             // 备份是否残留与落点现状无关：安装中断后原文件可能已被改名成 `.vanilla.bak` 而落点变空，
             // 此时按「新增」处理会绕过备份检查，装完再卸载只会删掉补丁文件，原文件再也回不到原名。
-            if (safeBackupOf(safeFileAt(path), path).exists()) throw GamePatchException(BACKUP_EXISTS, path)
+            val target = safeFileAt(path)
+            val backupExists = if (original) {
+                safeBackupOf(target, path).exists()
+            } else {
+                backupExistsForNewTarget(target, path)
+            }
+            if (backupExists) {
+                throw GamePatchException(BACKUP_EXISTS, path)
+            }
             if (!original) resolver.collectMissingDirs(path, createdDirs)
             planned += PlannedFile(GamePatchFile(path, original, entry.size), entry)
             totalBytes += entry.size.coerceAtLeast(0L)
@@ -168,10 +176,10 @@ internal class GamePatchOverlay(gameRoot: File) {
         }
         clash?.let { throw GamePatchException(TARGET_IS_DIRECTORY, it) }
         val usable = root.usableSpace
-            if (usable > 0 && usable < totalBytes + FREE_SPACE_HEADROOM) {
-                // detail 是「还差多少」，不是补丁总大小：文案写的是「至少还需要 %1$s」
-                throw GamePatchException(NOT_ENOUGH_SPACE, (totalBytes + FREE_SPACE_HEADROOM - usable).toString())
-            }
+        if (usable > 0 && usable < totalBytes + FREE_SPACE_HEADROOM) {
+            // detail 是「还差多少」，不是补丁总大小：文案写的是「至少还需要 %1$s」
+            throw GamePatchException(NOT_ENOUGH_SPACE, (totalBytes + FREE_SPACE_HEADROOM - usable).toString())
+        }
         // 深的在前：回滚与卸载时先删子目录再删父目录
         val dirs = createdDirs.keys.sortedByDescending { it.count { ch -> ch == '/' } }
         return Plan(source.name, planned, source.skipped, totalBytes, dirs)
@@ -195,7 +203,13 @@ internal class GamePatchOverlay(gameRoot: File) {
             val original = inspect(planned.file.path)
             if (original != planned.file.original) throw GamePatchException(TARGET_CHANGED, planned.file.path)
             // 与 plan 一致：残留备份对「新增」和「覆盖」两类落点都要拒绝。
-            if (safeBackupOf(safeFileAt(planned.file.path), planned.file.path).exists()) {
+            val target = safeFileAt(planned.file.path)
+            val backupExists = if (original) {
+                safeBackupOf(target, planned.file.path).exists()
+            } else {
+                backupExistsForNewTarget(target, planned.file.path)
+            }
+            if (backupExists) {
                 throw GamePatchException(BACKUP_EXISTS, planned.file.path)
             }
         }
@@ -740,6 +754,14 @@ internal class GamePatchOverlay(gameRoot: File) {
     }
 
     private fun backupOf(target: File) = File(target.path + BACKUP_SUFFIX)
+
+    /** 新增文件无备份；过长的备份名不可能存在，只在这一确定情形忽略 FileSystemException。 */
+    private fun backupExistsForNewTarget(target: File, path: String): Boolean {
+        val backup = backupOf(target)
+        val backupNameBytes = backup.name.toByteArray(Charsets.UTF_8).size
+        if (backupNameBytes > 255) return false
+        return safeBackupOf(target, path).exists()
+    }
 
     private fun safeBackupOf(target: File, path: String): File = backupOf(target).also { backup ->
         if (attributesOrNull(backup)?.isSymbolicLink == true) {

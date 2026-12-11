@@ -70,6 +70,16 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun allowsA255ByteNewFilenameWithoutProbingAnImpossibleBackupName() {
+        val name = "a".repeat(251) + ".afa"
+        val plan = overlay.plan(source(name to "payload"))
+        val installed = overlay.install(plan)
+        assertTrue(File(game, name).isFile)
+        assertEquals(installed, overlay.uninstall())
+        assertFalse(File(game, name).exists())
+    }
+
+    @Test
     fun targetsFollowTheCasingOnDisk() {
         // 大小写不敏感的文件系统上，「已存在的文件」才按磁盘上的名字命中。
         // 大小写敏感的 Linux CI 上这条整段跳过，那里只由 GamePatchPathsTest 的纯函数用例覆盖

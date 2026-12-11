@@ -124,7 +124,7 @@ class GamePatchSourceTest {
     @Test
     fun refusesAnArchiveWhoseEntryPathIsTooDeep() {
         // 超深路径要整包拒绝，不能只跳过那一条、把剩下的装进去
-        val deep = (1..33).joinToString("/") { "d$it" } + "/x.afa"
+        val deep = (1..33).joinToString("/") { "d$it" } + "/config.tbl"
         assertCode(UNSAFE_PATH) { GamePatchSourceReader.read(zip(deep to "x", "CHS.afa" to "a"), profile) }
     }
 
