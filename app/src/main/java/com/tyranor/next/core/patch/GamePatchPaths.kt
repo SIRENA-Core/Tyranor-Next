@@ -1,5 +1,6 @@
 package com.tyranor.next.core.patch
 
+import java.io.File
 import java.util.Locale
 
 /**

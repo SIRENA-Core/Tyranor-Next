@@ -477,7 +477,13 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 但中断可能发生在第一个文件之前，那些路径上现在是用户自己的文件。
      */
     private fun rollbackInstall(record: GamePatchRecord) {
+        // 每次恢复都从干净的内存指纹表开始：同一实例若先后处理两个事务，上一次留下的
+        // (size, mtime) 会让「备份丢失 + 落点恰好等长同 mtime」被误判成已还原。
+        restoreStamps.clear()
         val touched = readJournal()
+        // 每次恢复只读一次日志里的原件身份表：逐条重读会让工作量随「条目数 × 日志长度」增长。
+        // 只在本轮恢复内有效，不跨 open() 复用——两次调用之间日志可能已变化。
+        val journalStamps = readRestoredStamps()
         // 临时文件清理只针对本次事务：记录里的 installedAt 是安装开始时刻，早于它的
         // 同格式文件是用户自己的，不能因为名字像临时文件就删掉。
         val transactionStartedAt = record.installedAt
@@ -485,7 +491,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         val files = record.files.associateBy { it.path }
         touched.entries.toList().asReversed().forEach { (path, step) ->
             val file = files[path] ?: return@forEach
-            undoInstall(file, step)
+            undoInstall(file, step, journalStamps)
         }
         // 日志里的目录记录也是本次安装的归属：崩溃只发生在 mkdir 之后、账本提交之前时，
         // 账本里没有这些目录，但日志有——回滚要用它们补上，不能留下空目录。
@@ -525,7 +531,7 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 只能说明这一步已经做完了——上一次撤销就断在这儿。把它当外部删除报错，会让「撤销中途再被中断」
      * 永久卡在 BACKUP_MISSING，而这正是 SPEC §8 要求能收尾的情形。
      */
-    private fun undoInstall(file: GamePatchFile, step: Char) {
+    private fun undoInstall(file: GamePatchFile, step: Char, journalStamps: Map<String, Pair<Long, Long>>) {
         val target = safeFileAt(file.path)
         if (!file.original) {
             // 占位登记与开始写入都说明这条路径上的文件是本次安装建的（占位本身也是我们建的
@@ -558,7 +564,7 @@ internal class GamePatchOverlay(gameRoot: File) {
                 if (attributesOrNull(target) == null) throw GamePatchException(BACKUP_MISSING, file.path)
                 return
             }
-            if (step == WRITE_STEP || attributesOrNull(target) == null || !matchesOriginalFingerprint(file, target)) {
+            if (step == WRITE_STEP || attributesOrNull(target) == null || !matchesOriginalFingerprint(file, target, journalStamps)) {
                 throw GamePatchException(BACKUP_MISSING, file.path)
             }
             return
@@ -581,13 +587,18 @@ internal class GamePatchOverlay(gameRoot: File) {
     ) {
         // 进度日志先于任何文件操作建好。续做时不能清空：已记下的路径一旦丢掉，
         // 下次中断后这些文件会被重新当成「待还原」，而它们的备份早已改回原名 → BACKUP_MISSING 永久卡死
+        // 先读表再重置：顺序反过来时，`started` 为空的分支读到的一定是刚被截断的空日志。
+        // 本轮恢复只解析一次原件身份表（逐条重读会让工作量随条目数 × 日志长度增长）。
+        val journalStamps = readRestoredStamps()
         if (started.isEmpty()) journalReset()
+        // 每次恢复都从干净的内存指纹表开始，避免上一次事务留下的 (size, mtime) 被当成证据
+        restoreStamps.clear()
         val total = record.files.size
         record.files.forEachIndexed { index, file ->
             if (isCancelled()) throw CancellationException("Game patch removal cancelled")
             // 只对「覆盖了原文件」的路径走续做：日志是上一轮留下的，路径可能在当前记录里是新增文件，
             // 那种情况必须照常删除，否则会漏删
-            if (file.original && started.containsKey(file.path)) finishStarted(file) else restore(file)
+            if (file.original && started.containsKey(file.path)) finishStarted(file, journalStamps) else restore(file)
             onProgress(index + 1, total)
         }
         if (record.createdDirs == null) {
@@ -641,7 +652,7 @@ internal class GamePatchOverlay(gameRoot: File) {
     }
 
     /** 上次记入日志后中断的原文件：备份还在就补上最后的改名，备份已不在就是已经还原。 */
-    private fun finishStarted(file: GamePatchFile) {
+    private fun finishStarted(file: GamePatchFile, journalStamps: Map<String, Pair<Long, Long>>) {
         val target = safeFileAt(file.path)
         val backup = safeBackupOf(target, file.path)
         if (backup.exists()) {
@@ -656,7 +667,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         }
         // 备份不在时不能仅凭「落点存在」判定已还原：尚未删除的补丁目标同样是普通文件。
         // 只有落点与记录里的原始指纹一致，才认这一步确实做完了；否则保留记录报错。
-        if (attributesOrNull(target) == null || !matchesOriginalFingerprint(file, target)) {
+        if (attributesOrNull(target) == null || !matchesOriginalFingerprint(file, target, journalStamps)) {
             throw GamePatchException(BACKUP_MISSING, file.path)
         }
     }
@@ -802,7 +813,11 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 没有指纹（旧记录、外部账本、或本次进程在建立指纹前就退出）时返回 false，
      * 走「保留记录并报无法恢复」，而不是把还在落点上的补丁当成已还原。
      */
-    private fun matchesOriginalFingerprint(file: GamePatchFile, target: File): Boolean {
+    private fun matchesOriginalFingerprint(
+        file: GamePatchFile,
+        target: File,
+        journalStamps: Map<String, Pair<Long, Long>>,
+    ): Boolean {
         val attributes = attributesOrNull(target) ?: return false
         if (!attributes.isRegularFile) return false
         // 同一次收尾里搬回来的：有精确指纹，按指纹核验
@@ -810,7 +825,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             return attributes.size() == size && attributes.lastModifiedTime().toMillis() == mtime
         }
         // 跨进程：用日志里落盘的原件身份核验（[RESTORED_STEP] 记录），避免只能拿补丁长度瞎猜。
-        readRestoredStamps()[file.path]?.let { (size, mtime) ->
+        journalStamps[file.path]?.let { (size, mtime) ->
             return attributes.size() == size && attributes.lastModifiedTime().toMillis() == mtime
         }
         return false

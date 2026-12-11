@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
+import com.tyranor.next.core.game.manual.AndroidAppGames
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
@@ -352,30 +353,41 @@ internal object GamePatchService {
      *
      * `G` 与 `G/GAMEDATA` 可以各自是库里的 System35 条目：从 `G` 启动时宿主实际读写的是
      * `G/GAMEDATA`，两者存档目录却不同，只按存档关联探测会漏掉「同一个资源目录正在被读」。
-     * 这里按真实路径做祖先/后代判定，取不到路径时按「在运行」处理。
+     *
+     * 这里只负责把事实收集出来（目录路径、是否确证在运行），判定交给
+     * [GamePatchResourceGuard]：拿不到路径的条目不参与重叠判定，否则库里一条坏条目
+     * （安卓应用、已拔出的 SD 卡、失效的 SAF 授权）就会永久禁用补丁页。
      */
     private fun resourcesBusy(context: Context, game: ScanGame): Boolean {
-        val mine = try {
-            resourceRootOf(context, game)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            return true
-        } ?: return true
-        val library = RuntimeModuleBindings.loadLibraryWithBuiltInSystemNnn(context)
-        return library.any { other ->
-            if (other.uri == game.uri) return@any false
-            val theirs = try {
-                resourceRootOf(context, other)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                return@any true
-            } ?: return@any true
-            if (!pathsOverlap(mine, theirs)) return@any false
-            SaveSyncRuntime.isGameRunning(context, other)
-        }
+        if (!hasDirectoryBackedResources(game)) return false
+        val mine = runCatching { resourceRootOf(context, game) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()?.path
+        val others = RuntimeModuleBindings.loadLibraryWithBuiltInSystemNnn(context)
+            .filter { it.uri != game.uri && hasDirectoryBackedResources(it) }
+            .map { other ->
+                val path = runCatching { resourceRootOf(context, other) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()?.path
+                GamePatchResourceGuard.Entry(
+                    path = path,
+                    // 路径都拿不到就没必要探测运行态：它不可能与本条目重叠
+                    running = path != null && runCatching { SaveSyncRuntime.isGameRunning(context, other) }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrDefault(true),
+                )
+            }
+        return GamePatchResourceGuard.busy(mine, others)
     }
+
+    /**
+     * 这条目是否使用目录型游戏资源（会被补丁改写的那种）。
+     *
+     * 安卓应用条目（`androidapp://`）没有目录；它们既不参与资源重叠判定，
+     * 也不应该让「路径解析失败」被解释成「正在运行」。
+     */
+    private fun hasDirectoryBackedResources(game: ScanGame): Boolean =
+        !AndroidAppGames.isAndroidApp(game)
 
     /**
      * 一条游戏条目实际会被补丁改写的资源目录（真实路径）；取不到返回 null。
@@ -388,14 +400,6 @@ internal object GamePatchService {
     private fun resourceRootOf(context: Context, game: ScanGame): File? {
         val path = GamePathUtils.resolveLocalDirectory(context, game.uri, allowSafOnly = false) ?: return null
         return File(path).canonicalFile
-    }
-
-    /** 两个真实路径是否相同或互为祖先/后代（大小写折叠，与落点解析一致）。 */
-    private fun pathsOverlap(first: File, second: File): Boolean {
-        val a = first.path.trimEnd(File.separatorChar).lowercase(java.util.Locale.ROOT)
-        val b = second.path.trimEnd(File.separatorChar).lowercase(java.util.Locale.ROOT)
-        if (a == b) return true
-        return a.startsWith(b + File.separator) || b.startsWith(a + File.separator)
     }
 
     /** 用户选中的目录树的显示名（树 ID 里的最后一段）；取不到就退回暂存目录名。 */
