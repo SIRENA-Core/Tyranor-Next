@@ -144,6 +144,30 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun aSameSizeAndMtimeReplacementIsStillRecognisedAsSomebodyElsesFile() {
+        // 只比字节数与 mtime 不足以证明「这就是旧目标」：同一秒内等长改写会得到相同元数据。
+        // `T` 行多记一列内容指纹，恢复时必须比对它。
+        writeLedger(
+            GamePatchState.REMOVING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
+        // 落点上是别人的文件，与被删的旧目标等长，mtime 也一样
+        File(game, "Data/CG.afa").writeText("AAAAAAAAAAA")
+        val stamp = java.nio.file.Files.getLastModifiedTime(File(game, "Data/CG.afa").toPath()).toMillis()
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText(
+            "T Data/CG.afa\t11\t$stamp\t" + "0".repeat(64) + "\nR Data/CG.afa\n",
+        )
+
+        val overview = overlay.open()
+
+        assertFalse(overview.recovered)
+        assertEquals(TARGET_CHANGED, overview.recoveryError!!.code)
+        assertEquals("AAAAAAAAAAA", File(game, "Data/CG.afa").readText())
+    }
+
+    @Test
     fun aPlaceholderThatAppearedAfterTheTargetWasDeletedIsLeftAloneAcrossTwoOpens() {
         // 日志只有 T（还原开始时该落点没有文件），随后中断。用户在原位放了东西：
         // 两次进入管理页都必须拒绝删除它，并保留账本与日志。
@@ -547,8 +571,10 @@ class GamePatchOverlayTest {
         )
         File(game, "Data/CG.afa").writeText("patched")
         File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
-        File(game, "Rance10.ain").writeText("patched ain")
+        // ain 的中断点在「改名已完成、补丁内容还没写」，所以落点是空的；备份里是原件。
+        // 落点若被占用，新规则会拒绝覆盖（见上一条用例），续做就不再成立。
         File(game, "Rance10.ain.vanilla.bak").writeBytes(byteArrayOf(1, 2, 3, 4))
+        assertTrue(File(game, "Rance10.ain").delete())
         // 第一次回滚把 CG.afa 还原完就把进程杀了：日志随之记到 F（原件身份）与 R。
         // F 是跨进程判断「这个路径确实还原过」的唯一依据，缺了它续做只能报备份丢失。
         val restored = File(game, "Data/CG.afa.vanilla.bak")
@@ -638,7 +664,27 @@ class GamePatchOverlayTest {
 
     @Test
     fun anInterruptedInstallAfterTheBackupPutsTheOriginalBack() {
-        // 覆盖原文件的中断点：备份已就位、新内容还没改名进去。回滚只做「把备份改回去」
+        // 覆盖原文件的中断点：备份已就位（说明原件已被改名移走）、补丁内容还没写，落点为空。
+        // 回滚只做「把备份改回去」。
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
+        assertTrue(File(game, "Data/CG.afa").delete())
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\n")
+
+        overlay.open()
+
+        assertEquals("original cg", File(game, "Data/CG.afa").readText())
+        assertFalse(File(game, "Data/CG.afa.vanilla.bak").exists())
+    }
+
+    @Test
+    fun anInterruptedInstallAfterTheBackupDoesNotOverwriteAFileThatTookThePlace() {
+        // 备份存在就说明原件已被改名移走，所以落点上此刻的文件不可能是原件——
+        // 是中断期间别人放进去的。回滚不能删掉它再覆盖，必须保留并报冲突。
         writeLedger(
             GamePatchState.INSTALLING,
             listOf(GamePatchFile("Data/CG.afa", true, 7)),
@@ -648,10 +694,14 @@ class GamePatchOverlayTest {
         File(game, "Data/CG.afa").writeText("user edited")
         File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\n")
 
-        overlay.open()
+        val overview = overlay.open()
 
-        assertEquals("original cg", File(game, "Data/CG.afa").readText())
-        assertFalse(File(game, "Data/CG.afa.vanilla.bak").exists())
+        assertFalse(overview.recovered)
+        assertEquals(TARGET_CHANGED, overview.recoveryError!!.code)
+        // 三方都保留：后来文件、原件备份、安装记录
+        assertEquals("user edited", File(game, "Data/CG.afa").readText())
+        assertEquals("original cg", File(game, "Data/CG.afa.vanilla.bak").readText())
+        assertEquals(GamePatchState.INSTALLING, GamePatchLedgerCodec.read(ledgerFile)!!.state)
     }
 
     @Test

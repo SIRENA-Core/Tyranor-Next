@@ -6,6 +6,7 @@ import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.core.patch.GamePatchErrorCode
 import com.tyranor.next.core.patch.GamePatchException
 import com.tyranor.next.core.patch.GamePatchState
+import com.tyranor.next.core.patch.RECOVERY_STAGE
 import com.tyranor.next.ui.common.ByteFormats
 
 /**
@@ -27,15 +28,22 @@ internal fun GamePatchException.toGamePatchMessage(context: Context): String {
         GamePatchErrorCode.PATCH_CONFLICT ->
             localized.getString(R.string.game_dir_patch_error_conflict, path)
         GamePatchErrorCode.TARGET_CHANGED ->
-            localized.getString(R.string.game_dir_patch_error_target_changed, path)
+            if (related == RECOVERY_STAGE) {
+                // 收尾冲突：补丁包不在手上，页面也没有选包入口，只能让用户先挪走那个文件
+                localized.getString(R.string.game_dir_patch_error_target_changed_recovery, path)
+            } else {
+                localized.getString(R.string.game_dir_patch_error_target_changed, path)
+            }
         GamePatchErrorCode.PATCH_NOT_FOUND ->
             localized.getString(R.string.game_dir_patch_error_not_found)
-    GamePatchErrorCode.UNSAFE_PATH ->
-        localized.getString(R.string.game_dir_patch_error_unsafe_path, path)
-    GamePatchErrorCode.PROTECTED_TARGET ->
-        localized.getString(R.string.game_dir_patch_error_protected_target, path)
-    GamePatchErrorCode.PATCH_NAME_ILLEGAL ->
-        localized.getString(R.string.game_dir_patch_error_name_illegal, path)
+        GamePatchErrorCode.UNSAFE_PATH ->
+            localized.getString(R.string.game_dir_patch_error_unsafe_path, path)
+        GamePatchErrorCode.PROTECTED_TARGET ->
+            localized.getString(R.string.game_dir_patch_error_protected_target, path)
+        GamePatchErrorCode.PATCH_NAME_ILLEGAL ->
+            localized.getString(R.string.game_dir_patch_error_name_illegal, path)
+        GamePatchErrorCode.PATCH_TOO_LARGE ->
+            localized.getString(R.string.game_dir_patch_error_too_large, path)
         GamePatchErrorCode.AMBIGUOUS_TARGET ->
             localized.getString(R.string.game_dir_patch_error_ambiguous, path)
         GamePatchErrorCode.PATH_BLOCKED ->

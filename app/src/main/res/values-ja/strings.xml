@@ -713,7 +713,7 @@
     <string name="game_dir_patch_forget_action">記録を削除</string>
     <string name="game_dir_patch_install_title">パッチをインストール</string>
     <string name="game_dir_patch_install_message">%1$d 件を上書きし、%2$d 件を追加します（合計 %3$s）。</string>
-    <string name="game_dir_patch_install_skipped">ほかに %1$d 件の項目はスキップされます（実行ファイル、セーブデータ、説明文など）</string>
+    <string name="game_dir_patch_install_skipped">その他 %1$d 件のエントリはスキップされます（実行ファイル、共有ライブラリ、セーブデータ、ショートカット、スクリプトなど）</string>
     <string name="game_dir_patch_install_note">上書きされる元のファイルはその場にバックアップされ、アンインストール時に記録に従ってバイト単位で復元されます。</string>
     <string name="game_dir_patch_install_action">インストール</string>
     <string name="game_dir_patch_more_files">ほかに %1$d 件のファイル</string>
@@ -725,10 +725,12 @@
     <string name="game_dir_patch_error_busy">別のパッチ操作が実行中です。しばらくしてからお試しください</string>
     <string name="game_dir_patch_error_conflict">パッチ「%1$s」がインストールされています。先にアンインストールしてください</string>
     <string name="game_dir_patch_error_target_changed">確認中にゲームフォルダが変更されました。パッチを選び直してください：%1$s</string>
+    <string name="game_dir_patch_error_target_changed_recovery">後処理中に「%1$s」が別のファイルに占有されていることを検出しました。そのファイルと元ファイルのバックアップは保持しています。安全な場所へ移動してから、この画面を開き直してください</string>
     <string name="game_dir_patch_error_not_found">インストール記録が見つかりません</string>
     <string name="game_dir_patch_error_unsafe_path">パッチ内のパスが安全ではありません：%1$s</string>
   <string name="game_dir_patch_error_protected_target">インストール記録のパスが保護対象（セーブデータ、ドットファイル、インストーラー）に該当するため、記録に従って削除できません：%1$s</string>
   <string name="game_dir_patch_error_name_illegal">パッチ内のファイル名に制御文字が含まれているため安全にインストールできません。名前を変更して再試行してください：%1$s</string>
+  <string name="game_dir_patch_error_too_large">パッチの展開後サイズが %1$s バイトを超え、解析上限を超えています。ストレージ不足ではないため、パッチの内容を減らして再試行してください</string>
     <string name="game_dir_patch_error_ambiguous">大文字小文字だけが異なる同名ファイルがあり、書き込み先を特定できません：%1$s</string>
     <string name="game_dir_patch_error_path_blocked">パスが同名のファイルで塞がれています：%1$s</string>
     <string name="game_dir_patch_error_target_is_directory">書き込み先が同名のフォルダーです：%1$s</string>

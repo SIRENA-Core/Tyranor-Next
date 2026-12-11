@@ -5,6 +5,8 @@ import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_INVALID
 import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_NAME_ENCODING
 import com.tyranor.next.core.patch.GamePatchErrorCode.IO
 import com.tyranor.next.core.patch.GamePatchErrorCode.NOT_ENOUGH_SPACE
+import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_NAME_ILLEGAL
+import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_TOO_LARGE
 import com.tyranor.next.core.patch.GamePatchErrorCode.UNSAFE_PATH
 import kotlinx.coroutines.CancellationException
 import java.io.Closeable
@@ -109,7 +111,7 @@ internal object GamePatchSourceReader {
                 }
                 if (entry.size > 0) declared += entry.size
             }
-            if (declared > MAX_TOTAL_BYTES) throw GamePatchException(NOT_ENOUGH_SPACE, declared.toString())
+            if (declared > MAX_TOTAL_BYTES) throw GamePatchException(PATCH_TOO_LARGE, declared.toString())
             val candidates = entries.map { entry ->
                 val name = decodeName(entry.name, utf8Flags[entry.name]?.removeFirstOrNull() ?: false)
                 // 名字太长与「无关文件」分开判：超长段会让 segments() 返回 null，若按未锚点跳过，
@@ -261,6 +263,10 @@ internal object GamePatchSourceReader {
     private fun readShortLE(bytes: ByteArray, offset: Int): Int =
         (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
 
+    /** 名字里是否含控制字符（含 DEL）。这类名字既不能落盘，也不该被当成「无关文件」跳过。 */
+    private fun hasControlCharacter(name: String): Boolean =
+        name.any { it.code < 0x20 || it.code == 0x7F }
+
     private fun readDirectory(dir: File, profile: GamePatchProfile, displayName: String?): GamePatchSource {
         val root = dir.toPath()
         val candidates = ArrayList<Candidate>()
@@ -285,7 +291,7 @@ internal object GamePatchSourceReader {
             }
             if (item.isFile) {
                 declared += item.length()
-                if (declared > MAX_TOTAL_BYTES) throw GamePatchException(NOT_ENOUGH_SPACE, declared.toString())
+                if (declared > MAX_TOTAL_BYTES) throw GamePatchException(PATCH_TOO_LARGE, declared.toString())
             }
             // 文件名里带替换符说明它在磁盘上的原始字节不是合法 UTF-8，按这个名字也打不开那个文件
             val readable = GamePatchPaths.REPLACEMENT !in name
@@ -326,6 +332,12 @@ internal object GamePatchSourceReader {
         var skipped = 0
         for (candidate in candidates) {
             candidate.name?.let { if (candidate.escape) throw GamePatchException(UNSAFE_PATH, it) }
+            // 含控制字符的名字先独立拒绝，**早于**锚点判断：它既不是「无关文件」，
+            // 也不该因为不是锚点就被静默跳过——`.tbl` 这类资源被跳过会装出缺文件的补丁。
+            // 放在这里还能让 ZIP 与真实目录两条来源走同一规则（真实目录会绕过暂存的名字检查）。
+            candidate.name?.let { name ->
+                if (hasControlCharacter(name)) throw GamePatchException(PATCH_NAME_ILLEGAL, name)
+            }
             val parts = candidate.parts
             if (parts == null) {
                 // 资源文件解不出名字或路径不合法时不静默丢掉，否则会装出缺文件的补丁

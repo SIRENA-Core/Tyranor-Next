@@ -156,7 +156,20 @@ internal object GamePatchPaths {
             western && hasCp1252 -> cp1252
             hasSjis && !hasGbk -> sjis
             hasGbk && !hasSjis -> gbk
-            hasSjis && hasGbk -> if (hasGb2312Pair(raw) && !hasKana(sjis)) gbk else sjis
+            // 两种旧编码都能严格解出时按证据分档，不做无条件优先级猜测：
+            // - 解出同一个名字（纯 ASCII 等）：确定，直接用；
+            // - Shift-JIS 解出假名、GBK 解出 GB2312 汉字：前者是 0xA1–0xDF 半角假名区的噪声，
+            //   后者才是真实文本，取 GBK（汉化补丁的常态）；
+            // - Shift-JIS 解出假名、但 GBK 没有汉字证据：日文名，取 Shift-JIS；
+            // - Shift-JIS 不是假名（像真日文）、GBK 又有汉字：两边都像真实文本，无法判定，
+            //   返回 null 交给调用方按 ARCHIVE_NAME_ENCODING 拒绝，而不是按优先级猜一个。
+            hasSjis && hasGbk -> when {
+                sjis == gbk -> sjis
+                hasKana(sjis) && hasGb2312Pair(raw) -> gbk
+                hasKana(sjis) -> sjis
+                hasGb2312Pair(raw) -> null
+                else -> sjis
+            }
             hasCp1252 -> cp1252
             else -> null
         }
@@ -276,8 +289,15 @@ internal object GamePatchPaths {
         return false
     }
 
+    /**
+     * Shift-JIS 解出的名字里是否有假名，含**半角假名**（U+FF61–U+FF9F）。
+     *
+     * 半角假名这一档必须算进来：Shift-JIS 的 0xA1–0xDF 全落在半角假名区，而 GBK 汉字的两个
+     * 字节恰好也在这个范围里，所以「GBK 中文名」在 Shift-JIS 下几乎总能解成一串半角假名。
+     * 漏掉它就会把这种噪声当成真实日文证据。
+     */
     private fun hasKana(sjis: String): Boolean =
-        sjis.any { it in '\u3041'..'\u309F' || it in '\u30A1'..'\u30FF' }
+        sjis.any { it in '\u3041'..'\u309F' || it in '\u30A1'..'\u30FF' || it in '\uFF61'..'\uFF9F' }
 
     private fun isValidSegment(part: String): Boolean {
         if (part.isEmpty() || part.endsWith(".") || part.endsWith(" ")) return false

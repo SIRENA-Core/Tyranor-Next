@@ -713,7 +713,7 @@
     <string name="game_dir_patch_forget_action">Remove record</string>
     <string name="game_dir_patch_install_title">Install patch</string>
     <string name="game_dir_patch_install_message">This replaces %1$d files and adds %2$d files, %3$s in total.</string>
-    <string name="game_dir_patch_install_skipped">%1$d more entries will be skipped (executables, saves, readme files and so on)</string>
+    <string name="game_dir_patch_install_skipped">Another %1$d entries will be skipped (executables, shared libraries, save data, shortcuts and scripts)</string>
     <string name="game_dir_patch_install_note">Replaced originals are backed up in place and restored byte for byte from the record when you remove the patch.</string>
     <string name="game_dir_patch_install_action">Install</string>
     <string name="game_dir_patch_more_files">%1$d more files</string>
@@ -725,10 +725,12 @@
     <string name="game_dir_patch_error_busy">Another patch operation is in progress. Try again shortly</string>
     <string name="game_dir_patch_error_conflict">Patch “%1$s” is installed. Remove it first</string>
     <string name="game_dir_patch_error_target_changed">The game folder changed while you were confirming. Pick the patch again: %1$s</string>
+    <string name="game_dir_patch_error_target_changed_recovery">While finishing, "%1$s" was found occupied by another file. Both that file and the original backup were preserved. Move that file somewhere safe, then reopen this page</string>
     <string name="game_dir_patch_error_not_found">No install record found</string>
     <string name="game_dir_patch_error_unsafe_path">Unsafe path in the patch: %1$s</string>
   <string name="game_dir_patch_error_protected_target">The install record points at a protected file (save data, dotfile or installer), so it cannot be deleted from the record: %1$s</string>
   <string name="game_dir_patch_error_name_illegal">The patch contains a file name with control characters, so it cannot be installed safely. Rename it and try again: %1$s</string>
+  <string name="game_dir_patch_error_too_large">The patch expands to more than %1$s bytes, above the parse limit. This is not a storage shortage — reduce the patch content and try again</string>
     <string name="game_dir_patch_error_ambiguous">Files differing only by case make the destination ambiguous: %1$s</string>
     <string name="game_dir_patch_error_path_blocked">The path is blocked by a file of the same name: %1$s</string>
     <string name="game_dir_patch_error_target_is_directory">The destination is a folder of the same name: %1$s</string>

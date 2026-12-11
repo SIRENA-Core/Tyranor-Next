@@ -38,6 +38,8 @@ enum class GamePatchErrorCode {
     PROTECTED_TARGET,
     /** 补丁来源（zip 或目录）里有文件名含控制字符，无法安全落盘；用户需要自己改来源文件名。 */
     PATCH_NAME_ILLEGAL,
+    /** 补丁来源的总量超过解析上限（不是磁盘空间不足，清空间不会好转）。 */
+    PATCH_TOO_LARGE,
     NOT_ENOUGH_SPACE,
     IO,
 }
@@ -48,3 +50,17 @@ class GamePatchException(
     val related: String? = null,
     cause: Throwable? = null,
 ) : IOException(code.name, cause)
+
+/**
+ * 同一错误码出现在不同阶段时要给不同提示：收尾阶段的冲突说明补丁包不在手上，
+ * 提示不能要求「重新选择补丁包」。`related` 承载这个阶段标记。
+ */
+internal const val RECOVERY_STAGE = "recovery"
+
+/** 标记为「发生在中断收尾阶段」，供 UI 选择对应文案。其它字段原样保留。 */
+internal fun GamePatchException.markedAsRecovery(): GamePatchException =
+    if (related == RECOVERY_STAGE) {
+        this
+    } else {
+        GamePatchException(code, detail, RECOVERY_STAGE, this)
+    }

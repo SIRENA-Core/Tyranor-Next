@@ -37,6 +37,7 @@ import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
 import java.util.Locale
 
 /**
@@ -133,7 +134,9 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: GamePatchException) {
-            Overview(record, recovered = false, recoveryError = failure)
+            // 标上「这是收尾阶段的问题」：同样是 TARGET_CHANGED，安装预演过期时该让用户重选补丁包，
+            // 而收尾冲突时补丁包根本不在手上（页面也没有选包入口），提示必须换成「先挪走那个文件」。
+            Overview(record, recovered = false, recoveryError = failure.markedAsRecovery())
         } catch (failure: Exception) {
             Overview(record, recovered = false, recoveryError = GamePatchException(IO, cause = failure))
         }
@@ -593,7 +596,13 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         if (!backupIsFile) {
             throw GamePatchException(BACKUP_MISSING, file.path)
         }
-        restoreFromBackup(file, target, backup, backupAttributes, facts.targets)
+        // 备份存在就说明原件已被改名移走（`move` 是 rename，不是复制）：此时落点上若有文件，
+        // 那必然是中断期间别人放进去的，不是原件。回滚不能删掉它再覆盖。
+        // 落点为空是正常情形（改名已完成、补丁内容还没写），照常把备份改回去。
+        if (step == BACKUP_STEP && attributesOrNull(target) != null) {
+            throw GamePatchException(TARGET_CHANGED, file.path)
+        }
+        restoreFromBackup(file, target, backup, backupAttributes, facts.targets, facts.targetFingerprints)
     }
 
     /**
@@ -622,7 +631,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
             if (isCancelled()) throw CancellationException("Game patch removal cancelled")
             // 只对「覆盖了原文件」的路径走续做：日志是上一轮留下的，路径可能在当前记录里是新增文件，
             // 那种情况必须照常删除，否则会漏删
-            if (file.original && started.containsKey(file.path)) finishStarted(file, facts) else restore(file, facts.targets)
+            if (file.original && started.containsKey(file.path)) finishStarted(file, facts) else restore(file, facts)
             onProgress(index + 1, total)
         }
         if (record.createdDirs == null) {
@@ -637,9 +646,13 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         runCatching { deleteJournal() }
     }
 
-    private fun restore(file: GamePatchFile, targetIdentities: Map<String, Pair<Long, Long>>) {
+    private fun restore(file: GamePatchFile, facts: RecoveryFacts) {
         val target = safeFileAt(file.path)
         if (!file.original) {
+            // 删除前按**实际落点**复核受保护路径：卸载预检跑在写入 REMOVING 之前，若那次
+            // 别名还解析不到存档（文件当时不存在），续做时才出现，这里必须再拦一次——
+            // 这条路径没有备份可退，删掉即永久丢失。
+            if (isProtectedOnDisk(file.path)) throw GamePatchException(PROTECTED_TARGET, file.path)
             deleteFile(target)
             return
         }
@@ -647,7 +660,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         // 按 NOFOLLOW 认普通文件：中间状态里备份可能是符号链接或目录
         val backupAttributes = attributesOrNull(backup)
         if (backupAttributes?.isRegularFile != true) throw GamePatchException(BACKUP_MISSING, file.path)
-        restoreFromBackup(file, target, backup, backupAttributes, targetIdentities)
+        restoreFromBackup(file, target, backup, backupAttributes, facts.targets, facts.targetFingerprints)
     }
 
     /**
@@ -666,6 +679,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         backup: File,
         backupAttributes: java.nio.file.attribute.BasicFileAttributes,
         targetIdentities: Map<String, Pair<Long, Long>>,
+        targetFingerprints: Map<String, String>,
     ) {
         // 还原是「先删目标、再把备份改名回来」。若在这两步之间中断，用户可能已经在空位放进
         // 自己的文件，而下次恢复只看「备份还在」就会把那个文件删掉——它没有自己的备份。
@@ -674,13 +688,15 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         // 少了「不存在」这一种，恢复时无法区分「首次还原」与「中断后目标已被我们删掉」，
         // 也就无法拒绝在此期间冒出来的占位文件。
         val recorded = targetIdentities[file.path]
+        val recordedFingerprint = targetFingerprints[file.path]
         val current = attributesOrNull(target)
         when {
             recorded == null -> {
                 val payload = if (current == null) {
                     "${file.path}\t$TARGET_ABSENT\t$TARGET_ABSENT"
                 } else {
-                    "${file.path}\t${current.size()}\t${current.lastModifiedTime().toMillis()}"
+                    val fingerprint = sampleFingerprint(target) ?: TARGET_ABSENT
+                    "${file.path}\t${current.size()}\t${current.lastModifiedTime().toMillis()}\t$fingerprint"
                 }
                 journalAppend(TARGET_STEP, payload)
             }
@@ -689,10 +705,17 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
                 throw GamePatchException(TARGET_CHANGED, file.path)
             }
             // 记录过身份：目标还在就必须身份一致；已被我们删掉则继续走改名。
-            current != null -> if (current.size() != recorded.first ||
-                current.lastModifiedTime().toMillis() != recorded.second
-            ) {
-                throw GamePatchException(TARGET_CHANGED, file.path)
+            current != null -> {
+                if (current.size() != recorded.first ||
+                    current.lastModifiedTime().toMillis() != recorded.second
+                ) {
+                    throw GamePatchException(TARGET_CHANGED, file.path)
+                }
+                // 元数据一致还不够：同一秒内等长改写会得到相同的大小与 mtime。
+                // 有指纹时必须内容也一致；读不出内容按冲突处理（fail-closed）。
+                recordedFingerprint?.let { expected ->
+                    if (sampleFingerprint(target) != expected) throw GamePatchException(TARGET_CHANGED, file.path)
+                }
             }
         }
         val size = backupAttributes.size()
@@ -722,7 +745,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
             if (backupAttributes?.isRegularFile != true) {
                 throw GamePatchException(BACKUP_MISSING, file.path)
             }
-            restoreFromBackup(file, target, backup, backupAttributes, facts.targets)
+            restoreFromBackup(file, target, backup, backupAttributes, facts.targets, facts.targetFingerprints)
             return
         }
         // 备份不在时不能仅凭「落点存在」判定已还原：尚未删除的补丁目标同样是普通文件。
@@ -990,6 +1013,8 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
     private class RecoveryFacts(
         val restored: Map<String, Pair<Long, Long>>,
         val targets: Map<String, Pair<Long, Long>>,
+        /** 待删目标的内容指纹（有界采样）；缺失表示这条 `T` 行来自只记元数据的旧版日志。 */
+        val targetFingerprints: Map<String, String> = emptyMap(),
     ) {
         companion object {
             val EMPTY = RecoveryFacts(emptyMap(), emptyMap())
@@ -1002,13 +1027,20 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         return runCatching {
             val restored = HashMap<String, Pair<Long, Long>>()
             val targets = HashMap<String, Pair<Long, Long>>()
+            val targetFingerprints = HashMap<String, String>()
             journalFile.readText().lineSequence().forEach { line ->
                 if (line.length < 3 || line[1] != ' ') return@forEach
                 val step = line[0]
                 if (step != RESTORED_STEP && step != TARGET_STEP) return@forEach
                 val parts = line.substring(2).split('\t')
-                if (parts.size != 3) return@forEach
+                // 旧版日志只有三列（路径 / 字节数 / mtime），新版多一列内容指纹；两种都要能读
+                if (parts.size != 3 && parts.size != 4) return@forEach
                 if (GamePatchPaths.segments(parts[0]) == null) return@forEach
+                if (parts.size == 4 && parts[3] != TARGET_ABSENT) {
+                    targetFingerprints[parts[0]] = parts[3]
+                } else if (parts.size == 4) {
+                    targetFingerprints.remove(parts[0])
+                }
                 val bucket = if (step == RESTORED_STEP) restored else targets
                 // 「当时没有落点」是一条有效记录，不能因为不是数字就丢掉
                 if (step == TARGET_STEP && parts[1] == TARGET_ABSENT && parts[2] == TARGET_ABSENT) {
@@ -1020,7 +1052,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
                 // 同一路径多次出现时取最后一条：它描述的是最近一次落盘时的现场
                 bucket[parts[0]] = size to mtime
             }
-            RecoveryFacts(restored, targets)
+            RecoveryFacts(restored, targets, targetFingerprints)
         }.getOrDefault(RecoveryFacts.EMPTY)
     }
 
@@ -1188,6 +1220,53 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
 
     private fun backupOf(target: File) = File(target.path + BACKUP_SUFFIX)
 
+    /**
+     * 落点内容的有界指纹：前 [TARGET_FINGERPRINT_BYTES] 字节的 SHA-256。
+     *
+     * 只比较字节数与 mtime 不足以证明「这就是旧目标」：同一秒内等长改写会得到相同元数据，
+     * 于是回滚会把用户的文件当成旧补丁删掉。采样长度固定，代价与文件大小无关。
+     */
+    private fun sampleFingerprint(file: File): String? = try {
+        file.inputStream().use { input ->
+            val buffer = ByteArray(TARGET_FINGERPRINT_BYTES)
+            var filled = 0
+            while (filled < buffer.size) {
+                val read = input.read(buffer, filled, buffer.size - filled)
+                if (read <= 0) break
+                filled += read
+            }
+            val sha = MessageDigest.getInstance("SHA-256")
+            sha.update(buffer, 0, filled)
+            val digest = sha.digest()
+            val hex = StringBuilder(digest.size * 2)
+            for (byte in digest) {
+                val value = byte.toInt() and 0xFF
+                hex.append(HEX_DIGITS[value ushr 4]).append(HEX_DIGITS[value and 0x0F])
+            }
+            hex.toString()
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * 备份的**磁盘真实名**：与落点解析同一套规则（`equals(ignoreCase = true)`）。
+     *
+     * 只用 `target.path + 后缀` 会在大小写敏感卷上错过 `Data/X.afa.vanilla.bak` 这类
+     * 大小写不同的残留备份：安装把它当「新增」登记，卸载就只删新增文件、原件永远留在备份名下。
+     */
+    private fun realBackupOf(target: File, path: String): File {
+        val expected = backupOf(target)
+        val parent = expected.parentFile ?: return expected
+        return when (val match = GamePatchPaths.matchExisting(cachedListing(parent), expected.name)) {
+            is GamePatchPaths.Existing.Found -> File(parent, match.name)
+            GamePatchPaths.Existing.Missing -> expected
+            GamePatchPaths.Existing.Ambiguous -> throw GamePatchException(AMBIGUOUS_TARGET, "$path$BACKUP_SUFFIX")
+        }
+    }
+
     /** 新增文件无备份；只有 provider 明确报告名称过长时，才把不可表示的备份名视为不存在。 */
     private fun backupExistsForNewTarget(target: File, path: String): Boolean {
         val backup = backupOf(target)
@@ -1211,7 +1290,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         }
     }
 
-    private fun safeBackupOf(target: File, path: String): File = backupOf(target).also { backup ->
+    private fun safeBackupOf(target: File, path: String): File = realBackupOf(target, path).also { backup ->
         if (attributesOrNull(backup)?.isSymbolicLink == true) {
             throw GamePatchException(UNSAFE_PATH, "$path$BACKUP_SUFFIX")
         }
@@ -1288,6 +1367,9 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
 
     private companion object {
         const val IO_BUFFER_SIZE = 256 * 1024
+        /** 落点身份指纹的采样长度：固定 64 KiB，代价与文件大小无关。 */
+        const val TARGET_FINGERPRINT_BYTES = 64 * 1024
+        const val HEX_DIGITS = "0123456789abcdef"
 
         /** 写入过程中保留的空闲空间水位，避免把游戏所在存储写满。 */
         const val FREE_SPACE_HEADROOM = 256L * 1024 * 1024
