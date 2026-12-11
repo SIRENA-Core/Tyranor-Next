@@ -120,3 +120,11 @@ git restore --worktree --source=HEAD -- \
   会遍历源码并比对入库文件。Sena 只有静态路径且会比对本地补丁，因此补丁一旦被改成 CRLF 会直接
   报哈希不符——这也是它同样需要 `eol=lf` 的原因。不要把任一引擎的静态校验当成另一引擎的
   锁文件或补丁完整性门禁。
+## 已知边界（不追，别再当待办重提）
+
+以下几项是当前实现的有意取舍，改动它们需要单独评审，不要在一次构建链或引擎补丁 PR 里顺手改：
+
+- **`--allow-unsynced-fork` 的产物不能作为发版来源。** 它只用于本地验证尚未同步到固定基线的 fork；脚本会打印 warning，但产物与 `BUILD.md` 记录的基线不同源，不得据此发版。
+- **`.gitattributes` 只影响之后的检出，不重写已有工作区。** 老 checkout 里的文件仍是 CRLF 时，按上文「行尾属性与旧检出恢复」人工处理；不要在构建脚本里加自动 `git checkout --`/`reset --hard` 去"修好"用户的工作区。
+- **从干净 clone 直接 `assembleDebug` 会失败。** `:app:verifySiglusRuntimePackSources` 要求先准备 `build/siglus-runtime/`（`libsiglus.so` 与 `siglus-provenance.json`），见 [Siglus 运行库构建说明](../../engine/patches/siglus/README.md)。CI 会准备；本地从零构建必须先做这一步，这是输入缺失而不是构建缺陷。
+- **Ethornell 的 provenance 校验目前不比对补丁文件哈希。** `tools/ethornell/verify_provenance.py` 只校验 vendored 源文件清单、ABI 头与 `Cargo.lock`；`tools/ethornell/patches/` 下的九个补丁被改动不会被这个门禁发现（CMVS 与 Sena 会比对补丁哈希）。在补齐之前，Ethornell 补丁的完整性只能靠评审与 `git diff` 核对。
