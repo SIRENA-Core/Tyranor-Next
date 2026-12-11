@@ -151,7 +151,11 @@ internal object GamePatchLedgerCodec {
         // 那一套（删空父目录），把本应用记录过的、原本就存在的目录也一并删掉。
         val createdDirs = own?.takeIf { it.has("createdDirs") }?.let { extension ->
             val dirs = extension.optJSONArray("createdDirs") ?: throw corrupt()
-            (0 until dirs.length()).map { dirs.optString(it) }.also { list ->
+            (0 until dirs.length()).map { index ->
+                // 只接受字符串：`optString()` 会把数字 1 变成目录名 "1"，而 "1" 能通过路径校验，
+                // 卸载时就会把游戏根目录下原本存在的空目录 `1` 当成补丁新建目录删掉。
+                dirs.opt(index) as? String ?: throw corrupt()
+            }.also { list ->
                 // 非法目录名说明记录已损坏：静默当成「AliceHub 记录」会改用另一套清理策略，反而更危险
                 if (list.any { GamePatchPaths.segments(it) == null }) throw corrupt()
             }

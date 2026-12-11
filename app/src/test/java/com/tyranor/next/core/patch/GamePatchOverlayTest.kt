@@ -64,6 +64,57 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun aMalformedRestoredIdentityLineDoesNotCountAsRestored() {
+        // F 行缺列 / 非数字时不能当成「已还原」的证据：那会让回滚把仍在落点上的补丁
+        // 当成原件，从而清掉账本。这里断言它退化为「无法确认、保留记录」。
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa").writeText("patched")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText(
+            "B Data/CG.afa\nW Data/CG.afa\nF Data/CG.afa\tnotanumber\t0\nR Data/CG.afa\n",
+        )
+
+        val overview = overlay.open()
+
+        assertFalse(overview.recovered)
+        assertEquals(BACKUP_MISSING, overview.recoveryError!!.code)
+        assertEquals(GamePatchState.INSTALLING, GamePatchLedgerCodec.read(ledgerFile)!!.state)
+    }
+
+    @Test
+    fun anInstallRollbackInterruptedAgainAfterRestoringResumesFromTheJournal() {
+        // 回滚把原件搬回之后、账本清除之前再次中断：日志里只有 F 与 R，没有内存指纹。
+        // 仅凭「落点是普通文件」无法区分「已还原」与「补丁还在」，必须靠 F 记录认账。
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        val restored = File(game, "Data/CG.afa.vanilla.bak").apply { writeText("original cg") }
+        val mtime = java.nio.file.Files.getLastModifiedTime(restored.toPath()).toMillis()
+        val size = restored.length()
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText(
+            "B Data/CG.afa\nW Data/CG.afa\nF Data/CG.afa\t$size\t$mtime\nR Data/CG.afa\n",
+        )
+        assertTrue(File(game, "Data/CG.afa").delete())
+        assertTrue(restored.renameTo(File(game, "Data/CG.afa")))
+        java.nio.file.Files.setLastModifiedTime(
+            File(game, "Data/CG.afa").toPath(),
+            java.nio.file.attribute.FileTime.fromMillis(mtime),
+        )
+
+        val overview = overlay.open()
+
+        assertTrue(overview.recovered)
+        assertNull(overview.recoveryError)
+        assertNull(overview.record)
+        assertEquals("original cg", File(game, "Data/CG.afa").readText())
+    }
+
+    @Test
     fun installRefusesAnEntryWhoseBytesDoNotMatchItsRecordedCrc() {
         // 长度一致但内容被改过的条目：不比对 CRC 就会把损坏的资源写进游戏目录并报安装成功。
         val before = snapshot()
@@ -324,14 +375,21 @@ class GamePatchOverlayTest {
         File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
         File(game, "Rance10.ain").writeText("patched ain")
         File(game, "Rance10.ain.vanilla.bak").writeBytes(byteArrayOf(1, 2, 3, 4))
-        // 第一次回滚把 CG.afa 还原完就把进程杀了：日志随之记到 R，备份已经改回原名
-        File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\nW Data/CG.afa\nR Data/CG.afa\nB Rance10.ain\n")
-        // 改名失败会让备份留在原地，随后的 open() 走普通还原分支也能通过最终断言，
-        // 这条用例就失去它声称覆盖的「日志为 R、备份已移回原名」分支。先把这几项断言死。
-        // 按 restore() 的真实顺序：先删掉落点上的补丁文件，再把备份改名回去
+        // 第一次回滚把 CG.afa 还原完就把进程杀了：日志随之记到 F（原件身份）与 R。
+        // F 是跨进程判断「这个路径确实还原过」的唯一依据，缺了它续做只能报备份丢失。
+        val restored = File(game, "Data/CG.afa.vanilla.bak")
+        val restoredMtime = java.nio.file.Files.getLastModifiedTime(restored.toPath()).toMillis()
+        val restoredSize = restored.length()
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText(
+            "B Data/CG.afa\nW Data/CG.afa\nF Data/CG.afa\t$restoredSize\t$restoredMtime\nR Data/CG.afa\nB Rance10.ain\n",
+        )
         assertTrue(File(game, "Data/CG.afa").delete())
-        assertTrue(File(game, "Data/CG.afa.vanilla.bak").renameTo(File(game, "Data/CG.afa")))
-        assertFalse(File(game, "Data/CG.afa.vanilla.bak").exists())
+        assertTrue(restored.renameTo(File(game, "Data/CG.afa")))
+        java.nio.file.Files.setLastModifiedTime(
+            File(game, "Data/CG.afa").toPath(),
+            java.nio.file.attribute.FileTime.fromMillis(restoredMtime),
+        )
+        assertFalse(restored.exists())
         assertEquals("original cg", File(game, "Data/CG.afa").readText())
 
         // 第二次回滚必须能继续把 Rance10.ain 也还原：不能把「R 且备份不在」当成外部删除
@@ -491,12 +549,21 @@ class GamePatchOverlayTest {
         // 第一次卸载：记下第一个文件后被打断
         val record = GamePatchLedgerCodec.read(ledgerFile)!!
         GamePatchLedgerCodec.write(ledgerFile, record.copy(state = GamePatchState.REMOVING))
-        File(game, GamePatchPaths.JOURNAL_FILE).writeText("R Data/CG.afa\n")
-        // 第一次恢复把 CG.afa 还原完，然后再次被打断
+        // 第一次恢复把 CG.afa 还原完，然后再次被打断：日志留下 F（原件身份）与 R
+        val pendingBackup = File(game, "Data/CG.afa.vanilla.bak")
+        val pendingMtime = java.nio.file.Files.getLastModifiedTime(pendingBackup.toPath()).toMillis()
+        val pendingSize = pendingBackup.length()
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText(
+            "F Data/CG.afa\t$pendingSize\t$pendingMtime\nR Data/CG.afa\n",
+        )
         assertTrue(File(game, "Data/CG.afa").delete())
-        assertTrue(File(game, "Data/CG.afa.vanilla.bak").renameTo(File(game, "Data/CG.afa")))
+        assertTrue(pendingBackup.renameTo(File(game, "Data/CG.afa")))
+        java.nio.file.Files.setLastModifiedTime(
+            File(game, "Data/CG.afa").toPath(),
+            java.nio.file.attribute.FileTime.fromMillis(pendingMtime),
+        )
         // 断言改名确实生效：否则第二次恢复走的是普通还原分支，用例名不副实
-        assertFalse(File(game, "Data/CG.afa.vanilla.bak").exists())
+        assertFalse(pendingBackup.exists())
 
         // 第二次恢复必须还能继续：日志里那一条不能被清掉
         val overview = overlay.open()

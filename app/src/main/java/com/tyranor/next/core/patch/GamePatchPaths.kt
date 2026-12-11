@@ -103,8 +103,10 @@ internal object GamePatchPaths {
         val anchors = files.filter { isAnchor(it, profile) }
         // 有资源文件时按它判断；没有时（例如只改 .tbl / .dat 的补丁）退到「全部文件只落在一个顶层目录」
         val basis = anchors.ifEmpty { files }
-        val first = basis.firstOrNull() ?: return emptyList()
-        if (first.size == 1) return emptyList()
+        if (basis.isEmpty()) return emptyList()
+        // 有任意顶层文件就不剥。只看首项会让结果随 ZIP 条目顺序变化：
+        // `bundle.afa/child.afa` 排在 `bundle.afa` 之前时会被误剥，根资源被丢、子资源装到别处。
+        if (basis.any { it.size == 1 }) return emptyList()
         val topLevel = basis.map { it.first() }.distinct()
         if (topLevel.size != 1) return emptyList()
         val directory = topLevel.single()

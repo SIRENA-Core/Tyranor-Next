@@ -537,7 +537,9 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
             title = { Text(stringResource(R.string.game_dir_patch_uninstall_title), style = MaterialTheme.typography.titleMedium) },
             text = {
                 Text(
-                    stringResource(R.string.game_dir_patch_uninstall_message, record?.name.orEmpty()),
+                    // 用确认时捕获的快照而不是实时 record：期间别的页面换了补丁时，
+                    // 弹窗显示的对象必须与随后提交的 expect 一致，否则用户会看到「B 被确认却报冲突」。
+                    stringResource(R.string.game_dir_patch_uninstall_message, uninstallTarget?.name.orEmpty()),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -579,7 +581,7 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                     onClick = {
                         showForgetConfirm = false
                         runTask(label = "") {
-                            GamePatchService.forget(context, game, expect = forgetTarget)
+                            GamePatchService.forget(context, game, expect = forgetTarget, expectCorrupt = forgetTarget == null)
                             recordRemovedNotice
                         }
                     },

@@ -219,6 +219,14 @@ internal object GamePatchService {
             }
             created = null
             return result
+        } catch (failure: Throwable) {
+            // core → ui 的错误协议要求异常携带错误码（AGENTS.md「错误处理协议」）：
+            // 暂存层抛的是普通 IOException，直接穿过 prepare() 会让 UI 只能兜底成通用 IO。
+            throw when (failure) {
+                // 取消不属于失败，必须原样向上传播
+                is CancellationException, is GamePatchException -> failure
+                else -> GamePatchException(IO, cause = failure)
+            }
         } finally {
             // 结果交付失败（外层协程被取消）时没有人拿得到 Prepared：在不可取消的上下文里自己关掉，
             // 否则 ZipFile 句柄与数百 MB 暂存会一起泄漏
@@ -267,10 +275,10 @@ internal object GamePatchService {
     }
 
     /** 原文件的备份已丢失时放弃还原，只移除安装记录。 */
-    suspend fun forget(context: Context, game: ScanGame, expect: GamePatchRecord? = null) =
+    suspend fun forget(context: Context, game: ScanGame, expect: GamePatchRecord? = null, expectCorrupt: Boolean = false) =
         withContext(Dispatchers.IO) {
             withDirectoryAdmission(context, game) {
-                mutex.withLock { GamePatchOverlay(rootOf(context, game)).forget(expect = expect) }
+                mutex.withLock { GamePatchOverlay(rootOf(context, game)).forget(expect = expect, expectCorrupt = expectCorrupt) }
             }
         }
 
@@ -369,9 +377,18 @@ internal object GamePatchService {
         }
     }
 
-    /** 一条游戏条目实际会被补丁改写的资源目录（真实路径）；取不到返回 null。 */
-    private fun resourceRootOf(context: Context, game: ScanGame): File? =
-        rootOf(context, game).canonicalFile
+    /**
+     * 一条游戏条目实际会被补丁改写的资源目录（真实路径）；取不到返回 null。
+     *
+     * 这里刻意不走 [rootOf]：那个函数先做「引擎是否有补丁资格」检查，对 KIRIKIRI 之类
+     * 不支持补丁的条目会抛 `UNSUPPORTED_ENGINE`，被上层当成「正在运行」，结果是库里只要有一个
+     * 闲置的 KIRIKIRI，补丁管理页就永久禁用安装/卸载。资源目录只按路径解析，资格检查留在真正
+     * 需要它的地方。
+     */
+    private fun resourceRootOf(context: Context, game: ScanGame): File? {
+        val path = GamePathUtils.resolveLocalDirectory(context, game.uri, allowSafOnly = false) ?: return null
+        return File(path).canonicalFile
+    }
 
     /** 两个真实路径是否相同或互为祖先/后代（大小写折叠，与落点解析一致）。 */
     private fun pathsOverlap(first: File, second: File): Boolean {
