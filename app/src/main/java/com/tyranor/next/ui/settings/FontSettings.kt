@@ -13,7 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import com.tyranor.next.ui.common.DialogTextButton
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -159,7 +160,9 @@ internal fun FontPreference(
                 }
                 }
             },
-            confirmButton = { DialogTextButton(text = stringResource(R.string.common_cancel), onClick = { open = false }) },
+            actions = listOf(
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { open = false },
+            ),
         )
     }
 }

@@ -98,7 +98,8 @@ import com.tyranor.next.ui.common.LaunchErrorDialog
 import com.tyranor.next.ui.common.LaunchErrorState
 import com.tyranor.next.ui.common.toErrorState
 import com.tyranor.next.ui.common.NoIndication
-import com.tyranor.next.ui.common.DialogTextButton
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.LocalIndication
 import com.tyranor.next.ui.common.AppNavItem
@@ -2573,13 +2574,11 @@ private fun PerGameSettingsView(
                     )
                 }
             },
-            buttonArrangement = Arrangement.SpaceBetween,
-            dismissButton = {
-                DialogTextButton(text = stringResource(R.string.common_close), onClick = onDismiss)
-            },
-            confirmButton = {
-                DialogTextButton(text = stringResource(R.string.common_save), onClick = ::commitPerGameSettings)
-            },
+            // 书页内弹窗：主操作在前、关闭在后（原两端对齐布局由角色顺序统一）
+            actions = listOf(
+                DialogActionButton(stringResource(R.string.common_save), DialogActionRole.Primary, onClick = ::commitPerGameSettings),
+                DialogActionButton(stringResource(R.string.common_close), DialogActionRole.Cancel) { onDismiss() },
+            ),
         )
     } else {
         MiuixSettingsTheme {
@@ -2637,12 +2636,14 @@ private fun PerGameSettingsView(
                 )
             },
             text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
-            confirmButton = {
-                DialogTextButton(
+            // 结论文案只关窗：保留原单按钮「先退场再移除」的语义
+            actions = listOf(
+                DialogActionButton(
                     text = stringResource(R.string.common_confirm),
-                    onClick = { artPatchResult = null },
-                )
-            },
+                    role = DialogActionRole.Primary,
+                    closeBeforeClick = true,
+                ) { artPatchResult = null },
+            ),
         )
     }
 }
@@ -2937,12 +2938,9 @@ private fun OverrideFontPreference(
                     }
                 }
             },
-            confirmButton = {
-                DialogTextButton(
-                    text = stringResource(R.string.common_cancel),
-                    onClick = { open = false },
-                )
-            },
+            actions = listOf(
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { open = false },
+            ),
         )
     }
 }
@@ -3272,6 +3270,7 @@ private fun OverrideText(
         AppAlertDialog(
             onDismissRequest = { showDialog = false },
             title = { Text(label, style = MaterialTheme.typography.titleMedium) },
+            textScrollEnabled = true,
             text = {
                 // 弹窗点击反馈规范：输入区内禁用全部点击/按压反馈（无涟漪）
                 CompositionLocalProvider(LocalIndication provides NoIndication) {
@@ -3307,9 +3306,10 @@ private fun OverrideText(
                     }
                 }
             },
-            confirmButton = {
-                DialogTextButton(
+            actions = listOf(
+                DialogActionButton(
                     text = stringResource(R.string.common_save),
+                    role = DialogActionRole.Primary,
                     enabled = canConfirm,
                     // 「增强」档：点到灰掉的保存（当前内容无效）时把拒绝反馈给到输入框；
                     // 可用时不挂任何手势，「普通」档与原版一致
@@ -3318,21 +3318,14 @@ private fun OverrideText(
                     } else {
                         Modifier
                     },
-                    onClick = { onSet(normalized); showDialog = false },
-                )
-            },
-            dismissButton = {
-                Row {
-                    DialogTextButton(
-                        text = resetLabel,
-                        onClick = { onSet(null); showDialog = false },
-                    )
-                    DialogTextButton(
-                        text = stringResource(R.string.common_cancel),
-                        onClick = { showDialog = false },
-                    )
-                }
-            },
+                ) { onSet(normalized); showDialog = false },
+                DialogActionButton(
+                    text = resetLabel,
+                    role = DialogActionRole.Secondary,
+                    closeBeforeClick = true,
+                ) { onSet(null); showDialog = false },
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { showDialog = false },
+            ),
         )
     }
 }

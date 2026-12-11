@@ -1,5 +1,8 @@
 package com.tyranor.next.ui.game
 
+import com.tyranor.next.ui.common.DialogActionButtons
+import com.tyranor.next.ui.common.DialogActionRole
+import com.tyranor.next.ui.common.DialogActionButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,8 +31,6 @@ import com.tyranor.next.core.settings.AppSettingsStore
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.TyranorNextTheme
 import com.tyranor.next.ui.common.AppNavItem
-import com.tyranor.next.ui.common.DialogTextButton
-import com.tyranor.next.ui.common.SplitEndsActionRow
 import com.tyranor.next.ui.cover.CredentialDialogOutcome
 import com.tyranor.next.ui.cover.CredentialTokenDialog
 import com.tyranor.next.ui.settings.ProfileRow
@@ -190,30 +191,24 @@ class CoverAndSettingsNarrowUiTest {
     }
 
     @Test
-    fun splitEndsActionRowWrapsCleanlyWithin320DpWidth() {
+    fun dialogActionsFillTheWidthAndPutCancelLast() {
         composeRule.setContent {
             TyranorNextTheme {
                 Box(Modifier.width(320.dp)) {
-                    SplitEndsActionRow(
-                        leading = {
-                            DialogTextButton(text = "Very Long Leading Action Button", onClick = {})
-                        },
-                        trailing = {
-                            DialogTextButton(text = "Confirm Action", onClick = {})
-                        },
+                    DialogActionButtons(
+                        listOf(
+                            DialogActionButton("Cancel", DialogActionRole.Cancel) {},
+                            DialogActionButton("Confirm action", DialogActionRole.Primary) {},
+                        ),
                     )
                 }
             }
         }
-        val leadingNode = composeRule.onNodeWithText("Very Long Leading Action Button")
-        val confirmNode = composeRule.onNodeWithText("Confirm Action")
-        leadingNode.assertIsDisplayed()
-        confirmNode.assertIsDisplayed()
-        val leadingBounds = leadingNode.getUnclippedBoundsInRoot()
-        val confirmBounds = confirmNode.getUnclippedBoundsInRoot()
-        assertTrue("leading button must fit 320dp: $leadingBounds", leadingBounds.left >= 0.dp && leadingBounds.right <= 320.dp)
-        assertTrue("confirm button must fit 320dp: $confirmBounds", confirmBounds.left >= 0.dp && confirmBounds.right <= 320.dp)
-        assertTrue("wrapped trailing button must sit below leading without overlap", confirmBounds.top >= leadingBounds.bottom)
+        val confirm = composeRule.onNodeWithText("Confirm action").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val cancel = composeRule.onNodeWithText("Cancel").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(confirm.right - confirm.left in 319.dp..321.dp)
+        assertTrue(cancel.right - cancel.left in 319.dp..321.dp)
+        assertTrue(confirm.bottom < cancel.top)
     }
 
     @Test

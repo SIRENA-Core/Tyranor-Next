@@ -1,5 +1,7 @@
 package com.tyranor.next.ui.engine
 
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
@@ -111,10 +113,8 @@ import com.tyranor.next.theme.glassBorder
 import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.LocalDialogBodyExit
-import com.tyranor.next.ui.common.LocalDialogExit
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppTopBar
-import com.tyranor.next.ui.common.NoRippleButton
 import com.tyranor.next.ui.common.ByteFormats
 import com.tyranor.next.ui.common.SlidingTabRow
 import com.tyranor.next.ui.common.tabDragSelect
@@ -515,26 +515,21 @@ fun EngineScreen(
                     }
                 }
             },
-            confirmButton = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (update != null) {
-                        val dialogExit = LocalDialogExit.current
-                        NoRippleButton(
+            actions = buildList {
+                engineGlobalSettingsAction(dialogEngine, onNavigate = closeDialog)?.let(::add)
+                if (update != null) {
+                    add(
+                        DialogActionButton(
                             text = stringResource(R.string.engine_module_download_latest),
-                            modifier = Modifier.fillMaxWidth(),
-                            tonal = true,
-                            onClick = {
-                                val openReleases = {
-                                    if (!ExternalEngineLauncher.openInstallPage(context, update.releasesUrl)) {
-                                        AppNotice.makeText(context, engineOpenDownloadFailedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Failure).show()
-                                    }
-                                    closeDialog()
-                                }
-                                if (dialogExit != null) dialogExit.closeThen(openReleases) else openReleases()
-                            },
-                        )
-                    }
-                    EngineGlobalSettingsButton(engine = dialogEngine, onNavigate = closeDialog)
+                            role = if (isEmpty()) DialogActionRole.Primary else DialogActionRole.Secondary,
+                            closeBeforeClick = true,
+                        ) {
+                            if (!ExternalEngineLauncher.openInstallPage(context, update.releasesUrl)) {
+                                AppNotice.makeText(context, engineOpenDownloadFailedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Failure).show()
+                            }
+                            closeDialog()
+                        },
+                    )
                 }
             },
         )
@@ -590,9 +585,7 @@ fun EngineScreen(
                 }
             },
             // 底部主操作：进入该引擎族的全局引擎设置页（长按钮）
-            confirmButton = {
-                EngineGlobalSettingsButton(engine = dialogEngine, onNavigate = closeDialog)
-            },
+            actions = listOfNotNull(engineGlobalSettingsAction(dialogEngine, onNavigate = closeDialog)),
         )
         }
     }
@@ -603,20 +596,19 @@ fun EngineScreen(
  * 无全局设置入口的引擎（Switch / 第三方运行时模块 / 安卓游戏 / 未知）不渲染。
  */
 @Composable
-private fun EngineGlobalSettingsButton(
+private fun engineGlobalSettingsAction(
     engine: EngineType,
     onNavigate: () -> Unit,
-) {
+): DialogActionButton? {
     val context = LocalContext.current
-    val kind = engineSettingsKindOf(engine) ?: return
-    NoRippleButton(
+    val kind = engineSettingsKindOf(engine) ?: return null
+    return DialogActionButton(
         text = stringResource(R.string.engine_global_settings),
-        modifier = Modifier.fillMaxWidth(),
-        onClick = {
-            onNavigate()
-            startActivityWithPageTransition(context, EngineSettingsActivity.createIntent(context, kind))
-        },
-    )
+        role = DialogActionRole.Primary,
+    ) {
+        onNavigate()
+        startActivityWithPageTransition(context, EngineSettingsActivity.createIntent(context, kind))
+    }
 }
 
 /** 本机存储概览：内部存储 + 已添加游戏目录的总占用比例，附剩余空间与库数量。 */

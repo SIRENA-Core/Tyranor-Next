@@ -62,7 +62,8 @@ import com.tyranor.next.ui.common.isTabletScreen
 import com.tyranor.next.ui.common.BottomInsetSpacer
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppSearchField
-import com.tyranor.next.ui.common.DialogTextButton
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.NoIndication
 import com.tyranor.next.core.settings.AppIconSwitcher
 import com.tyranor.next.ui.common.SliderValueHeader
@@ -890,13 +891,10 @@ private fun HomeWebUrlDialog(
                 ) { onCustom() }
             }
         },
-        confirmButton = {},
-        dismissButton = {
-            DialogTextButton(
-                text = stringResource(R.string.common_cancel),
-                onClick = onDismiss,
-            )
-        },
+        // 条目式弹窗只留可关闭的「取消」（原空 confirm 槽不占位，不再传空按钮）
+        actions = listOf(
+            DialogActionButton(text = stringResource(R.string.common_cancel), role = DialogActionRole.Cancel) { onDismiss() },
+        ),
     )
 }
 
@@ -961,15 +959,11 @@ private fun HomeWebCustomUrlDialog(
                 }
             }
         },
-        confirmButton = {
-            DialogTextButton(text = stringResource(R.string.common_confirm), onClick = confirm)
-        },
-        dismissButton = {
-            DialogTextButton(
-                text = stringResource(R.string.common_cancel),
-                onClick = onDismiss,
-            )
-        },
+        actions = listOf(
+            // 校验不过就留在弹窗里：保持原双按钮时 confirm 的直接触发（不先退场）
+            DialogActionButton(text = stringResource(R.string.common_confirm), role = DialogActionRole.Primary) { confirm() },
+            DialogActionButton(text = stringResource(R.string.common_cancel), role = DialogActionRole.Cancel) { onDismiss() },
+        ),
     )
 }
 
@@ -1010,14 +1004,14 @@ private fun ColorPickerDialog(
                 }
             }
         },
-        dismissButton = { DialogTextButton(text = stringResource(R.string.common_cancel), onClick = onDismiss) },
-        confirmButton = {
-            DialogTextButton(
+        actions = listOf(
+            DialogActionButton(
                 text = stringResource(R.string.common_confirm),
+                role = DialogActionRole.Primary,
                 enabled = !invalid,
-                onClick = { onConfirm(pickerColor) },
-            )
-        },
+            ) { onConfirm(pickerColor) },
+            DialogActionButton(text = stringResource(R.string.common_cancel), role = DialogActionRole.Cancel) { onDismiss() },
+        ),
     )
 }
 

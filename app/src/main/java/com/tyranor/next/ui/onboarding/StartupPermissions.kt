@@ -1,5 +1,7 @@
 package com.tyranor.next.ui.onboarding
 
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import android.Manifest
 import android.os.Build
 import android.widget.Toast
@@ -24,7 +26,6 @@ import com.tyranor.next.core.game.storage.AllFilesAccess
 import com.tyranor.next.core.settings.AppSettingsStore
 import com.tyranor.next.core.updater.UpdateNotificationManager
 import com.tyranor.next.ui.common.AppAlertDialog
-import com.tyranor.next.ui.common.DialogTextButton
 import com.tyranor.next.ui.common.notice.AppNotice
 
 @Composable
@@ -73,9 +74,9 @@ internal fun StartupPermissions(locked: Boolean, canRequestNotifications: Boolea
                 Text(stringResource(R.string.storage_access_prompt_message), style = MaterialTheme.typography.bodyMedium)
             },
             textScrollEnabled = true,
-            confirmButton = {
-                DialogTextButton(stringResource(R.string.storage_access_prompt_open_settings)) {
-                    if (allFilesPromptHandled) return@DialogTextButton
+            actions = listOf(
+                DialogActionButton(stringResource(R.string.storage_access_prompt_open_settings), role = DialogActionRole.Primary) {
+                    if (allFilesPromptHandled) return@DialogActionButton
                     finishAllFilesPrompt()
                     if (AllFilesAccess.isMissing()) {
                         awaitingSettings = true
@@ -87,11 +88,9 @@ internal fun StartupPermissions(locked: Boolean, canRequestNotifications: Boolea
                             ).show()
                         }
                     }
-                }
-            },
-            dismissButton = {
-                DialogTextButton(stringResource(R.string.storage_access_prompt_not_now), onClick = ::finishAllFilesPrompt)
-            },
+                },
+                DialogActionButton(stringResource(R.string.storage_access_prompt_not_now), role = DialogActionRole.Cancel, onClick = ::finishAllFilesPrompt),
+            ),
         )
     }
 }

@@ -101,7 +101,8 @@ import com.tyranor.next.ui.common.SettingsEntryCard
 import com.tyranor.next.ui.common.coachAnchor
 import com.tyranor.next.ui.common.BottomInsetSpacer
 import com.tyranor.next.ui.common.ByteFormats
-import com.tyranor.next.ui.common.DialogTextButton
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.NoIndication
 import com.tyranor.next.ui.common.NoRippleButton
 import com.tyranor.next.ui.common.TopBarIcon
@@ -110,7 +111,6 @@ import com.tyranor.next.ui.common.SliderValueHeader
 import com.tyranor.next.ui.common.motion.BlurCrossfade
 import com.tyranor.next.ui.common.motion.rememberThemeSwitch
 import com.tyranor.next.ui.common.motion.BlurVisibility
-import com.tyranor.next.ui.common.motion.ExpandHorizontallyVisibility
 import com.tyranor.next.ui.common.motion.ExpandVisibility
 import com.tyranor.next.ui.common.motion.RollingNumberText
 import com.tyranor.next.ui.common.motion.bounceOnChange
@@ -657,22 +657,19 @@ fun SettingsScreen(
                     )
                 }
             },
-            confirmButton = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DialogTextButton(
-                        text = stringResource(R.string.common_confirm),
-                        modifier = Modifier.padding(end = 8.dp),
-                        onClick = savePath,
-                    )
-                    DialogTextButton(
-                        text = stringResource(R.string.common_cancel),
-                        onClick = {
-                            showPathDialog = false
-                            pathInput = ""
-                        },
-                    )
-                }
-            },
+            // 校验/授权失败时弹窗留在原地：保存按钮走原单按钮 confirm 的先退场语义
+            actions = listOf(
+                DialogActionButton(
+                    text = stringResource(R.string.common_confirm),
+                    role = DialogActionRole.Primary,
+                    closeBeforeClick = true,
+                    onClick = savePath,
+                ),
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) {
+                    showPathDialog = false
+                    pathInput = ""
+                },
+            ),
         )
     }
 
@@ -708,12 +705,9 @@ fun SettingsScreen(
                     }
                 }
             },
-            confirmButton = {
-                DialogTextButton(
-                    text = stringResource(R.string.common_cancel),
-                    onClick = { showGroupDialog = false },
-                )
-            },
+            actions = listOf(
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { showGroupDialog = false },
+            ),
         )
     }
 
@@ -833,57 +827,43 @@ fun SettingsScreen(
                 }
               }
             },
-            dismissButton = {
-                val showSecondary = when (downloadPhase) {
-                    // 版本列表阶段：无次要按钮，点击条目即进入下载
-                    null -> false
-                    is UpdateDownloadPhase.Downloading -> false
-                    is UpdateDownloadPhase.Completed, is UpdateDownloadPhase.Failed -> true
-                }
-                // 次要按钮随阶段横向长出 / 原路收回，主按钮平滑让位（隐藏且静止时不占位，与原版一致）
-                ExpandHorizontallyVisibility(visible = showSecondary, label = "updateSecondaryButton") {
-                    DialogTextButton(
+            // 按钮随下载阶段变化：完成 / 失败阶段才多一个独立「取消」。主按钮沿用旧阶段模糊替换的文案过渡；
+            // 版本列表 / 下载中阶段的「取消」原本就在即时回调的 confirm 槽（弹窗直接关闭，不先退场），
+            // 安装与重试同样立即触发；完成 / 失败阶段的次要「取消」保持先退场再关闭。
+            // 旧次要按钮的横向长出 / 收回已随按钮行统一而不再适用
+            actions = listOfNotNull(
+                when (downloadPhase) {
+                    null -> DialogActionButton(
                         text = stringResource(R.string.common_cancel),
-                        onClick = { closeUpdateDialog() },
-                    )
-                }
-            },
-            confirmButton = {
-                // 主按钮文案随阶段模糊替换（取消 → 取消下载 → 安装 / 重试）；进度刷新不触发替换
-                BlurCrossfade(
-                    targetState = downloadPhase,
-                    contentAlignment = Alignment.CenterEnd,
-                    label = "updatePrimaryButton",
-                    contentKey = { it?.let { p -> p::class } },
-                ) { phase ->
-                when (phase) {
-                    null -> {
-                        DialogTextButton(
-                            text = stringResource(R.string.common_cancel),
-                            onClick = { closeUpdateDialog() },
-                        )
+                        role = DialogActionRole.Cancel,
+                        closeBeforeClick = false,
+                        animateLabel = true,
+                    ) { closeUpdateDialog() }
+                    is UpdateDownloadPhase.Downloading -> DialogActionButton(
+                        text = stringResource(R.string.update_download_cancel),
+                        role = DialogActionRole.Cancel,
+                        closeBeforeClick = false,
+                        animateLabel = true,
+                    ) { closeUpdateDialog() }
+                    is UpdateDownloadPhase.Completed -> DialogActionButton(
+                        text = stringResource(R.string.update_install),
+                        role = DialogActionRole.Primary,
+                        animateLabel = true,
+                    ) { installUpdateApk(downloadPhase.apkFile) }
+                    is UpdateDownloadPhase.Failed -> DialogActionButton(
+                        text = stringResource(R.string.update_retry),
+                        role = DialogActionRole.Primary,
+                        animateLabel = true,
+                    ) { activeCandidate?.let { startApkDownload(it) } }
+                },
+                if (downloadPhase is UpdateDownloadPhase.Completed || downloadPhase is UpdateDownloadPhase.Failed) {
+                    DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) {
+                        closeUpdateDialog()
                     }
-                    is UpdateDownloadPhase.Downloading -> {
-                        DialogTextButton(
-                            text = stringResource(R.string.update_download_cancel),
-                            onClick = { closeUpdateDialog() },
-                        )
-                    }
-                    is UpdateDownloadPhase.Completed -> {
-                        DialogTextButton(
-                            text = stringResource(R.string.update_install),
-                            onClick = { installUpdateApk(phase.apkFile) },
-                        )
-                    }
-                    is UpdateDownloadPhase.Failed -> {
-                        DialogTextButton(
-                            text = stringResource(R.string.update_retry),
-                            onClick = { activeCandidate?.let { startApkDownload(it) } },
-                        )
-                    }
-                }
-                }
-            },
+                } else {
+                    null
+                },
+            ),
         )
     }
 }
@@ -1996,21 +1976,16 @@ private fun WinlatorValueDialog(
                 }
             }
         },
-        confirmButton = {
-            DialogTextButton(
+        actions = listOf(
+            // 输入由无效变为有效、保存重新可用的那一刻轻弹一下
+            DialogActionButton(
                 text = stringResource(R.string.common_save),
-                // 输入由无效变为有效、保存重新可用的那一刻轻弹一下
-                modifier = Modifier.bounceOnChange(canConfirm, depth = 0.12f),
+                role = DialogActionRole.Primary,
                 enabled = canConfirm,
-                onClick = { onConfirm(normalized) },
-            )
-        },
-        dismissButton = {
-            DialogTextButton(
-                text = stringResource(R.string.common_cancel),
-                onClick = onDismiss,
-            )
-        },
+                modifier = Modifier.bounceOnChange(canConfirm, depth = 0.12f),
+            ) { onConfirm(normalized) },
+            DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { onDismiss() },
+        ),
     )
 }
 
@@ -2114,17 +2089,15 @@ internal fun WinlatorGlobalSettingsDialog(
             }
         },
         textScrollEnabled = true,
-        buttonArrangement = Arrangement.SpaceBetween,
-        dismissButton = {
-            DialogTextButton(text = stringResource(R.string.common_close), onClick = onDismiss)
-        },
-        confirmButton = {
-            DialogTextButton(text = stringResource(R.string.common_save)) {
+        // 书页内弹窗：主操作在前、关闭在后（原两端对齐布局由角色顺序统一）
+        actions = listOf(
+            DialogActionButton(text = stringResource(R.string.common_save), role = DialogActionRole.Primary) {
                 EngineSettingsStore.saveWinlator(ctx, winlator)
                 onSaved()
                 AppNotice.makeText(ctx, savedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Success).show()
-            }
-        },
+            },
+            DialogActionButton(text = stringResource(R.string.common_close), role = DialogActionRole.Cancel) { onDismiss() },
+        ),
     )
 }
 

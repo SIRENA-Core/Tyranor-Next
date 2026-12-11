@@ -1,7 +1,6 @@
 package com.tyranor.next.ui.common
 
 import android.net.Uri
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,7 +59,7 @@ class TabletOverlayBoundsDeviceTest {
                             items(100) { Text("Item $it", Modifier.height(48.dp)) }
                         }
                     },
-                    confirmButton = { Text("Accept", Modifier.clickable { clicks++ }) },
+                    actions = listOf(DialogActionButton("Accept", DialogActionRole.Primary) { clicks++ }),
                 )
             }
         }

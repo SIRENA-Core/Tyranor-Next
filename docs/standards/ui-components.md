@@ -334,29 +334,30 @@ Column(fillMaxSize)                                // 页面根
 
 ## 弹窗点击反馈统一规范
 
-`AppAlertDialog` 弹窗（含 `title` / `text` / `confirmButton` / `dismissButton` 内容）内的
+`AppAlertDialog` 弹窗（含标题、正文和 `actions`）内的
 **所有按钮与组件不得使用涟漪、水波、高亮、透明度/颜色变化等点击反馈效果**。
 唯一允许的按压反馈是[界面动效与窗口规范](ui-motion.md)中的 Q 弹按压（`ui/common/motion/PressSquish.kt` 的 `pressSquish`，只改绘制图层的缩放/跟手偏移，
-松手回弹、静止时与原样一致）；`DialogTextButton`、`NoRippleButton`、`NoRippleTextButton`、`AppNavItem` 已内置。
+松手回弹、静止时与原样一致）；`NoRippleButton`、`NoRippleTextButton`、`AppNavItem` 已内置。
 
 ### 1. 组件选型
 
-- 弹窗文本按钮统一使用 `ui/common/DialogClickEffects.kt` 的 `DialogTextButton`（内部
-  `Modifier.clickable(indication = null)`）；**禁止**在弹窗内直接使用 Material3 `TextButton` /
-  `Button` / `IconButton`，也禁止使用自带按压动效的按钮组件。
+- 标准应用弹窗及书页二级弹窗的底部操作通过 `actions: List<DialogActionButton>` 声明。自绘弹窗和有确认／取消操作区的底部抽屉复用 `DialogActionButtons`。
+- 每个按钮占满操作区宽度，最小高度 46dp，间距 8dp，统一使用 `AppComponentShape`。主操作使用 `Primary`（主题实底），次要选项使用 `Secondary`（浅色强调底），删除、覆盖等使用 `Danger`（红色实底），取消与关闭使用 `Cancel`（中性底）。声明主操作在前，布局将取消类动作排在最后。
+- 按钮区只接受 `DialogActionButton`，禁止使用 `TextButton`、`NoRippleTextButton` 或另写布局。Android CI 运行 `tools/check-dialog-actions.py`。按钮无涟漪和按压反馈，取消类默认先播放窗口退场或书页翻回再交付动作。关闭前有条件判断或异步处理时，保留既有的回调时机。
 - 弹窗正文中的可点击组件（输入框、列表项、开关、单选等）必须禁用点击反馈：
   - 区域级：外层包 `CompositionLocalProvider(LocalIndication provides NoIndication)`（`NoIndication` 由 `ui/common` 提供）；
   - 单点级：对 `Modifier.clickable` 显式传 `indication = null`；
   - 共享条目组件：`AppNavItem` 显式传 `indication = null`。
+  - 正文链接与行内动作可用 `NoRippleTextButton`，保持原有条目样式。
 - 遮罩层点击关闭已由 `AppAlertDialog` 内置 `indication = null`，无需调用方处理。
 
 ### 2. 现有调用点（新增场景照此对齐）
 
 | 场景 | 位置 | 处理方式 |
 | --- | --- | --- |
-| Winlator / Web 端口等文本值弹窗（全局） | `ui/settings/SettingsScreen.kt` | `DialogTextButton` + 输入区包 `NoIndication` |
-| 单游戏覆盖文本弹窗（Winlator 容器、Web 端口等） | `ui/settings/PerGameSettingsScreen.kt`（`OverrideText`） | `DialogTextButton` + 输入区包 `NoIndication` |
-| 添加 PC 游戏弹窗 | `ui/game/PcGameAddDialog.kt` | `DialogTextButton` + 行内 `indication = null` |
+| Winlator / Web 端口等文本值弹窗（全局） | `ui/settings/SettingsScreen.kt` | `DialogActionButton` + 输入区包 `NoIndication` |
+| 单游戏覆盖文本弹窗（Winlator 容器、Web 端口等） | `ui/settings/PerGameSettingsScreen.kt`（`OverrideText`） | `DialogActionButton` + 输入区包 `NoIndication` |
+| 添加 PC 游戏弹窗 | `ui/game/PcGameAddDialog.kt` | `DialogActionButton` + 行内 `indication = null` |
 
 ### 3. 页内按钮（同一意图，非弹窗）
 
@@ -370,8 +371,3 @@ Column(fillMaxSize)                                // 页面根
 | 场景 | 位置 | 组件 |
 | --- | --- | --- |
 | 解包 / 封包页（授权 / 选择目录 / 解包 / 封包 / 重新扫描 / 更换目录） | `ui/archive/ArchiveUnpackActivity.kt` | `NoRippleButton` / `NoRippleTextButton` |
-
-### 4. 存量对齐
-
-其余既有弹窗（`GameScreen`、`LaunchErrorDialog`、`CoverScraperSettingsActivity` 等仍有 Material
-`TextButton`）与页内 M3 `Button` 按「改动即对齐」迁移：任何页面/弹窗被修改时，须同步替换为无点击反馈实现。

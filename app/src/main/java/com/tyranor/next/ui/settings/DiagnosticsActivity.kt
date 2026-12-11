@@ -59,7 +59,8 @@ import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppScreenActivity
 import com.tyranor.next.ui.common.AppSecondaryTopBar
-import com.tyranor.next.ui.common.DialogTextButton
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.NoRippleTextButton
 import com.tyranor.next.ui.common.OverlayDropdownPreference
 import com.tyranor.next.ui.common.TopBarIcon
@@ -388,18 +389,18 @@ private fun DiagnosticsScreen(model: DiagnosticsViewModel, onExport: (LogFilter)
             onDismissRequest = { confirmClear = false },
             title = { Text(stringResource(R.string.diagnostics_clear), style = MaterialTheme.typography.titleMedium) },
             text = { Text(stringResource(R.string.diagnostics_clear_description), style = MaterialTheme.typography.bodyMedium) },
-            confirmButton = {
-                DialogTextButton(
+            actions = listOf(
+                DialogActionButton(
                     text = stringResource(R.string.diagnostics_clear),
+                    role = DialogActionRole.Danger,
                     enabled = canChange,
-                    contentColor = MaterialTheme.colorScheme.error,
                 ) {
                     confirmClear = false
                     selection = null
                     model.clear()
-                }
-            },
-            dismissButton = { DialogTextButton(stringResource(R.string.common_cancel)) { confirmClear = false } },
+                },
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { confirmClear = false },
+            ),
         )
     }
 
@@ -502,7 +503,9 @@ private fun ExportChoices(filter: LogFilter, enabled: Boolean, onClose: () -> Un
                 )
             }
         },
-        confirmButton = { DialogTextButton(stringResource(R.string.common_cancel), onClick = onClose) },
+        actions = listOf(
+            DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { onClose() },
+        ),
         textScrollEnabled = true,
     )
 }
@@ -529,17 +532,17 @@ private fun LogDetails(entry: LogEntry, onClose: () -> Unit, onTrace: (String) -
             ) + entry.frames
             Text(information.joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
         },
-        confirmButton = {
-            val launchId = entry.launchId
-            if (launchId != null) {
-                DialogTextButton(stringResource(R.string.diagnostics_view_launch)) { onTrace(launchId) }
-            } else {
-                DialogTextButton(stringResource(R.string.common_close), onClick = onClose)
-            }
-        },
-        dismissButton = if (entry.launchId != null) {
-            { DialogTextButton(stringResource(R.string.common_close), onClick = onClose) }
-        } else null,
+        actions = entry.launchId?.let { launchId ->
+            listOf(
+                // 「查看启动」会把弹窗换成另一个筛选后的列表：保持原 confirm 的直接触发
+                DialogActionButton(stringResource(R.string.diagnostics_view_launch), DialogActionRole.Primary) {
+                    onTrace(launchId)
+                },
+                DialogActionButton(stringResource(R.string.common_close), DialogActionRole.Cancel) { onClose() },
+            )
+        } ?: listOf(
+            DialogActionButton(stringResource(R.string.common_close), DialogActionRole.Cancel) { onClose() },
+        ),
         textScrollEnabled = true,
     )
 }
