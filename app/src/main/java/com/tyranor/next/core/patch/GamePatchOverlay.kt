@@ -24,6 +24,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
@@ -755,12 +756,26 @@ internal class GamePatchOverlay(gameRoot: File) {
 
     private fun backupOf(target: File) = File(target.path + BACKUP_SUFFIX)
 
-    /** 新增文件无备份；过长的备份名不可能存在，只在这一确定情形忽略 FileSystemException。 */
+    /** 新增文件无备份；只有 provider 明确报告名称过长时，才把不可表示的备份名视为不存在。 */
     private fun backupExistsForNewTarget(target: File, path: String): Boolean {
         val backup = backupOf(target)
-        val backupNameBytes = backup.name.toByteArray(Charsets.UTF_8).size
-        if (backupNameBytes > 255) return false
-        return safeBackupOf(target, path).exists()
+        return try {
+            safeBackupOf(target, path).exists()
+        } catch (failure: GamePatchException) {
+            val fileFailure = failure.cause as? FileSystemException
+            val reason = fileFailure?.reason.orEmpty()
+            val isBackupPathFailure = fileFailure?.file == backup.path && fileFailure.otherFile == null
+            if (isBackupPathFailure && (
+                reason.contains("ENAMETOOLONG", ignoreCase = true) ||
+                    Regex("\\berrno\\s*36\\b", RegexOption.IGNORE_CASE).containsMatchIn(reason) ||
+                    reason.contains("文件名、目录名或卷标语法不正确", ignoreCase = false)
+                )
+            ) {
+                false
+            } else {
+                throw failure
+            }
+        }
     }
 
     private fun safeBackupOf(target: File, path: String): File = backupOf(target).also { backup ->
