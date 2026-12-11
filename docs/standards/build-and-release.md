@@ -127,4 +127,4 @@ git restore --worktree --source=HEAD -- \
 - **`--allow-unsynced-fork` 的产物不能作为发版来源。** 它只用于本地验证尚未同步到固定基线的 fork；脚本会打印 warning，但产物与 `BUILD.md` 记录的基线不同源，不得据此发版。
 - **`.gitattributes` 只影响之后的检出，不重写已有工作区。** 老 checkout 里的文件仍是 CRLF 时，按上文「行尾属性与旧检出恢复」人工处理；不要在构建脚本里加自动 `git checkout --`/`reset --hard` 去"修好"用户的工作区。
 - **从干净 clone 直接 `assembleDebug` 会失败。** `:app:verifySiglusRuntimePackSources` 要求先准备 `build/siglus-runtime/`（`libsiglus.so` 与 `siglus-provenance.json`），见 [Siglus 运行库构建说明](../../engine/patches/siglus/README.md)。CI 会准备；本地从零构建必须先做这一步，这是输入缺失而不是构建缺陷。
-- **Ethornell 的 provenance 校验目前不比对补丁文件哈希。** `tools/ethornell/verify_provenance.py` 只校验 vendored 源文件清单、ABI 头与 `Cargo.lock`；`tools/ethornell/patches/` 下的九个补丁被改动不会被这个门禁发现（CMVS 与 Sena 会比对补丁哈希）。在补齐之前，Ethornell 补丁的完整性只能靠评审与 `git diff` 核对。
+- **Ethornell 的 provenance 校验目前不比对补丁文件哈希。** 两种模式覆盖面不同：自动发版用的 `--local-static` 只比对运行库字节与 vendored ABI 头、检查源码清单结构以及清单里记录的两个 `Cargo.lock` 哈希字段是否自洽，**不遍历源码、也不读 `Cargo.lock` 文件本身**；只有 `--source-root` / `--fetch-source` 才会遍历源码并逐文件比对（见上文「静态校验与严格来源校验」的区分）。两种模式都不看 `tools/ethornell/patches/`：那九个补丁被改动不会被这个门禁发现（CMVS 与 Sena 会比对补丁哈希）。在补齐之前，Ethornell 补丁的完整性只能靠评审与 `git diff` 核对。
