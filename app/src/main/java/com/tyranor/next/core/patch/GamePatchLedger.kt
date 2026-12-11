@@ -10,6 +10,7 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.TRUNCATE_EXISTING
@@ -76,7 +77,12 @@ internal object GamePatchLedgerCodec {
 
     /** 没有记录返回 null；文件存在但不是合法记录抛 [GamePatchErrorCode.LEDGER_CORRUPT]。 */
     fun read(file: File): GamePatchRecord? {
-        if (!file.isFile) return null
+        // 只有确认路径不存在才算「没有记录」。路径存在但不是普通文件（例如被目录或悬空符号链接占住）时
+        // 必须报错：返回 null 会让调用方按「未安装」删掉仍需要的进度日志，原文件只剩 `.vanilla.bak`
+        // 却再没有人知道要还原它。
+        val rawPath = file.toPath()
+        if (!Files.exists(rawPath, NOFOLLOW_LINKS)) return null
+        if (Files.isSymbolicLink(rawPath) || !file.isFile) throw corrupt()
         if (file.length() > MAX_LEDGER_BYTES) throw GamePatchException(GamePatchErrorCode.LEDGER_CORRUPT)
         val text = try {
             file.readText()
@@ -113,9 +119,32 @@ internal object GamePatchLedgerCodec {
             val size = sizes?.opt(index) as? Number
             files += GamePatchFile(normalized, original, size?.toLong() ?: (entry.opt("size") as? Number)?.toLong() ?: -1L)
         }
-        val state = (own?.opt("state") as? String)?.let { name ->
-            runCatching { GamePatchState.valueOf(name) }.getOrNull()
-        } ?: GamePatchState.INSTALLED
+        // 清单内部不能互相踩：某个原文件的 `.vanilla.bak` 若同时被列为另一个补丁落点，
+        // 卸载会先删掉这份备份再报 BACKUP_MISSING，原件就永久丢了。账本与进度日志本身也不能当落点，
+        // 否则还原过程会覆盖自己的恢复依据。外部写的账本同样要过这一关。
+        val normalizedPaths = files.mapTo(HashSet(files.size)) { it.path.lowercase(Locale.ROOT) }
+        val reserved = setOf(
+            GamePatchPaths.LEDGER_FILE.lowercase(Locale.ROOT),
+            GamePatchPaths.JOURNAL_FILE.lowercase(Locale.ROOT),
+        )
+        if (normalizedPaths.any { it in reserved }) throw corrupt()
+        val backupSuffix = GamePatchPaths.BACKUP_SUFFIX.lowercase(Locale.ROOT)
+        if (files.any { entry ->
+                val key = entry.path.lowercase(Locale.ROOT)
+                key.endsWith(backupSuffix) && key.removeSuffix(backupSuffix) in normalizedPaths
+            }
+        ) {
+            throw corrupt()
+        }
+        // 没有 `tyranor` 扩展时是标准 AliceHub 账本：它只在安装完成后写，按已安装处理。
+        // 扩展存在却被签名认可、`state` 却缺失或读不懂，说明这份记录被改坏了；此时不能退回 INSTALLED，
+        // 否则中断的安装会被当成「装好了」，回滚被跳过、进度日志被删掉。
+        val state = if (own == null) {
+            GamePatchState.INSTALLED
+        } else {
+            val name = own.opt("state") as? String ?: throw corrupt()
+            runCatching { GamePatchState.valueOf(name) }.getOrNull() ?: throw corrupt()
+        }
         val createdDirs = own?.optJSONArray("createdDirs")?.let { dirs ->
             (0 until dirs.length()).map { dirs.optString(it) }.also { list ->
                 // 非法目录名说明记录已损坏：静默当成「AliceHub 记录」会改用另一套清理策略，反而更危险
@@ -145,25 +174,7 @@ internal object GamePatchLedgerCodec {
             }
             return
         }
-        // 标准部分严格保持 AliceHub 的形状：files[] 里只有 path 与 original
-        val files = JSONArray()
-        record.files.forEach { entry ->
-            files.put(JSONObject().put("path", entry.path).put("original", entry.original))
-        }
-        // 标准字段在前、扩展键在后：AliceHub 引擎侧有一个只认标准字段的手写解析器，先读到 files 才算数
-        val standard = "{\"version\":${JSONObject.quote(truncateUtf8(record.version, VERSION_MAX_BYTES))}" +
-            ",\"id\":${record.id},\"base\":${record.base},\"files\":$files}"
-        val own = JSONObject()
-            .put("name", record.name)
-            .put("installedAt", record.installedAt)
-            .put("state", record.state.name)
-            .put("totalBytes", record.totalBytes)
-            // 签名让「AliceHub 换掉补丁后留下的陈旧扩展键」失效，见类注释
-            .put(OWN_SIGNATURE, signatureOf(standard))
-        record.createdDirs?.let { dirs -> own.put("createdDirs", JSONArray(dirs)) }
-        // 每个文件的大小是本应用自己的信息，放在不会影响 AliceHub 读取的扩展键里，与 files 同序
-        own.put("sizes", JSONArray(record.files.map { it.size }))
-        val json = standard.dropLast(1) + ",\"tyranor\":$own}"
+        val json = encode(record)
         // 超过 AliceHub 的上限就不写：装完却让它读不了记录，比提前拒绝更糟
         if (json.toByteArray(Charsets.UTF_8).size > MAX_LEDGER_BYTES - STATE_HEADROOM_BYTES) {
             throw GamePatchException(GamePatchErrorCode.PATCH_TOO_MANY_FILES, record.files.size.toString())
@@ -195,6 +206,39 @@ internal object GamePatchLedgerCodec {
         } finally {
             runCatching { Files.deleteIfExists(temp) }
         }
+    }
+
+    /**
+     * 预演阶段先按「写进账本会占多少字节」判一次：连即将创建的目录一起算进去。
+     * 只在写盘时才发现超限，届时代理已落盘、目录已开始创建，只能整轮回滚。
+     */
+    fun ensureWithinAliceHubLimit(record: GamePatchRecord) {
+        if (encode(record).toByteArray(Charsets.UTF_8).size > MAX_LEDGER_BYTES - STATE_HEADROOM_BYTES) {
+            throw GamePatchException(GamePatchErrorCode.PATCH_TOO_MANY_FILES, record.files.size.toString())
+        }
+    }
+
+    /** 把记录编码成最终写盘的 JSON 文本（标准字段在前、`tyranor` 扩展键在后）。 */
+    private fun encode(record: GamePatchRecord): String {
+        // 标准部分严格保持 AliceHub 的形状：files[] 里只有 path 与 original
+        val files = JSONArray()
+        record.files.forEach { entry ->
+            files.put(JSONObject().put("path", entry.path).put("original", entry.original))
+        }
+        // 标准字段在前、扩展键在后：AliceHub 引擎侧有一个只认标准字段的手写解析器，先读到 files 才算数
+        val standard = "{\"version\":${JSONObject.quote(truncateUtf8(record.version, VERSION_MAX_BYTES))}" +
+            ",\"id\":${record.id},\"base\":${record.base},\"files\":$files}"
+        val own = JSONObject()
+            .put("name", record.name)
+            .put("installedAt", record.installedAt)
+            .put("state", record.state.name)
+            .put("totalBytes", record.totalBytes)
+            // 签名让「AliceHub 换掉补丁后留下的陈旧扩展键」失效，见类注释
+            .put(OWN_SIGNATURE, signatureOf(standard))
+        record.createdDirs?.let { dirs -> own.put("createdDirs", JSONArray(dirs)) }
+        // 每个文件的大小是本应用自己的信息，放在不会影响 AliceHub 读取的扩展键里，与 files 同序
+        own.put("sizes", JSONArray(record.files.map { it.size }))
+        return standard.dropLast(1) + ",\"tyranor\":$own}"
     }
 
     private fun corrupt(): Nothing = throw GamePatchException(GamePatchErrorCode.LEDGER_CORRUPT)

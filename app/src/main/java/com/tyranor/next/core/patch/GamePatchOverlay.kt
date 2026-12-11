@@ -76,7 +76,13 @@ internal class GamePatchOverlay(gameRoot: File) {
     class Overview(val record: GamePatchRecord?, val recovered: Boolean, val recoveryError: GamePatchException?)
 
     /** 预演里的一项：将写入的文件及其在补丁包里的来源。 */
-    class PlannedFile(val file: GamePatchFile, internal val entry: GamePatchFileEntry)
+    class PlannedFile(
+        val file: GamePatchFile,
+        internal val entry: GamePatchFileEntry,
+        /** 预演时落点的字节数；新增文件为 0。与 [originalModifiedAt] 一起用来识别「确认期间被改过」。 */
+        internal val originalLength: Long = 0L,
+        internal val originalModifiedAt: Long = 0L,
+    )
 
     /** 安装前的预演结果：只读不写，供确认界面展示并交给 [install]。 */
     class Plan(
@@ -153,7 +159,15 @@ internal class GamePatchOverlay(gameRoot: File) {
                 throw GamePatchException(BACKUP_EXISTS, path)
             }
             if (!original) resolver.collectMissingDirs(path, createdDirs)
-            planned += PlannedFile(GamePatchFile(path, original, entry.size), entry)
+            // 记下落点预演时的字节数与修改时间：确认弹窗之后若被别的程序改过，
+            // 只看「还存在」会把改后的内容当成原件备份走，用户以为装的是原来那份。
+            val existing = if (original) attributesOrNull(safeFileAt(path)) else null
+            planned += PlannedFile(
+                GamePatchFile(path, original, entry.size),
+                entry,
+                originalLength = existing?.size() ?: 0L,
+                originalModifiedAt = existing?.lastModifiedTime()?.toMillis() ?: 0L,
+            )
             totalBytes += entry.size.coerceAtLeast(0L)
         }
         // 预演时用 usableSpace 粗判一次：它可能不计可回收空间而偏保守，这里宁可提前拒绝也不写满存储。
@@ -183,6 +197,21 @@ internal class GamePatchOverlay(gameRoot: File) {
         }
         // 深的在前：回滚与卸载时先删子目录再删父目录
         val dirs = createdDirs.keys.sortedByDescending { it.count { ch -> ch == '/' } }
+        // 账本必须装得下「这份计划最终要记的东西」，包括将要创建的目录：
+        // 等到写盘才发现超限，日志与账本已经落盘、目录也开始创建，只能整轮回滚。
+        GamePatchLedgerCodec.ensureWithinAliceHubLimit(
+            GamePatchRecord(
+                name = source.name,
+                version = source.name,
+                id = 0,
+                base = 0,
+                installedAt = 0L,
+                state = GamePatchState.INSTALLING,
+                files = planned.map { it.file },
+                createdDirs = dirs,
+                totalBytes = totalBytes,
+            ),
+        )
         return Plan(source.name, planned, source.skipped, totalBytes, dirs)
     }
 
@@ -203,6 +232,15 @@ internal class GamePatchOverlay(gameRoot: File) {
         plan.files.forEach { planned ->
             val original = inspect(planned.file.path)
             if (original != planned.file.original) throw GamePatchException(TARGET_CHANGED, planned.file.path)
+            if (original) {
+                val current = attributesOrNull(safeFileAt(planned.file.path))
+                    ?: throw GamePatchException(TARGET_CHANGED, planned.file.path)
+                if (current.size() != planned.originalLength ||
+                    current.lastModifiedTime().toMillis() != planned.originalModifiedAt
+                ) {
+                    throw GamePatchException(TARGET_CHANGED, planned.file.path)
+                }
+            }
             // 与 plan 一致：残留备份对「新增」和「覆盖」两类落点都要拒绝。
             val target = safeFileAt(planned.file.path)
             val backupExists = if (original) {
@@ -265,10 +303,23 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 中途失败时记录留在 [GamePatchState.REMOVING]，下次进入管理页按进度日志续做。
      */
     fun uninstall(
+        /**
+         * 用户确认弹窗显示的那条记录。锁内与当前账本比对：分屏里另一个页面可能已经把 A 卸掉、
+         * 又装了 B，而这个页面的确认框还停在 A 上——不比对就会把用户没看到的 B 卸掉。
+         */
+        expect: GamePatchRecord? = null,
         isCancelled: () -> Boolean = { false },
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): GamePatchRecord {
         val record = read() ?: throw GamePatchException(PATCH_NOT_FOUND)
+        // 身份取「名字 + 安装时刻 + 清单」：AliceHub 写的记录 installedAt 恒为 0，只比较前两项时
+        // 两份同版本号的外部账本会被当成同一份，确认了 A 却卸掉 B。
+        if (expect != null && (expect.name != record.name ||
+                expect.installedAt != record.installedAt ||
+                expect.files != record.files)
+        ) {
+            throw GamePatchException(PATCH_CONFLICT, record.name)
+        }
         // 中途状态一律拒绝：续做只在进入页面时发生，卸载自己不顺手收别人的尾
         if (record.state != GamePatchState.INSTALLED) {
             throw GamePatchException(RECOVERY_FAILED, related = record.state.name)
@@ -319,6 +370,12 @@ internal class GamePatchOverlay(gameRoot: File) {
             // rename 在 Linux 上是静默覆盖，这里必须逐项复检，不能只依赖预演与循环前那一次
             val backup = safeBackupOf(target, file.path)
             if (backup.exists()) throw GamePatchException(BACKUP_EXISTS, file.path)
+            // 落点可能在前面几个文件写入期间被换成目录：那样 rename 会把整个目录搬去当备份，
+            // 之后卸载又因「备份不是普通文件」失败，原件与补丁内容都回不去。这里按 NOFOLLOW 复检。
+            val attributes = attributesOrNull(target)
+            if (attributes == null || !attributes.isRegularFile) {
+                throw GamePatchException(TARGET_CHANGED, file.path)
+            }
             journalAppend(BACKUP_STEP, file.path)
             move(target, backup)
         } else if (attributesOrNull(target) != null) {
@@ -343,14 +400,18 @@ internal class GamePatchOverlay(gameRoot: File) {
                 }
             }
             if (file.size >= 0 && written != file.size) throw GamePatchException(ARCHIVE_INVALID, file.path)
-            // 记在落点提交之前：日志里出现 W 就意味着这个路径上可能已经有补丁内容，
-            // 回滚据此才敢删；反过来记在提交之后，改名与记日志之间断掉就会漏掉一个已写入的文件
-            journalAppend(WRITE_STEP, file.path)
             if (file.original) {
+                // 记在落点提交之前：日志里出现 W 就意味着这个路径上可能已经有补丁内容，
+                // 回滚据此才敢删；反过来记在提交之后，改名与记日志之间断掉就会漏掉一个已写入的文件
+                journalAppend(WRITE_STEP, file.path)
                 move(staged.toFile(), target)
             } else {
-                // 新增文件没有备份可退：确认期间若有人把同名文件放进落点，覆盖就再也找不回来
-                moveNew(staged, target)
+                // 新增文件没有备份可退，也不能先记 W 再占位：占位失败时日志已写着 W，
+                // 回滚会把别人刚放下的同名文件删掉。先独占占位（只建一个空文件），
+                // 占到之后这条路径才是我们的，此后再记 W 与提交。
+                reserveNewTarget(target)
+                journalAppend(WRITE_STEP, file.path)
+                commitReserved(staged, target)
             }
         } finally {
             runCatching { Files.deleteIfExists(staged) }
@@ -410,7 +471,11 @@ internal class GamePatchOverlay(gameRoot: File) {
         }
         val backup = safeBackupOf(target, file.path)
         if (!backup.exists()) {
-            if (step == WRITE_STEP) throw GamePatchException(BACKUP_MISSING, file.path)
+            // 只走到 B 说明改名可能还没发生：落点还在就是正常的「尚未备份」。
+            // 落点也不在了则原件已经丢失，不能当作撤销成功把记录删掉。
+            if (step == WRITE_STEP || attributesOrNull(target) == null) {
+                throw GamePatchException(BACKUP_MISSING, file.path)
+            }
             return
         }
         // 与 restore 一致：先记日志再改名，此后「日志里有 R、备份已不在」就说明这个文件已经还原
@@ -471,6 +536,11 @@ internal class GamePatchOverlay(gameRoot: File) {
         val target = safeFileAt(file.path)
         val backup = safeBackupOf(target, file.path)
         if (backup.exists()) {
+            // 与 restore 一致：备份必须是普通文件。中断期间它被换成目录时，先把目录搬到落点上
+            // 再删账本，会把原文件路径变成目录、并谎报还原成功。
+            if (attributesOrNull(backup)?.isRegularFile != true) {
+                throw GamePatchException(BACKUP_MISSING, file.path)
+            }
             deleteFile(target)
             move(backup, target)
             return
@@ -484,13 +554,30 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 提交新写入的文件，但不覆盖确认期间出现在落点上的任何东西。
      * `move` 用的 `REPLACE_EXISTING` 对「新增」是错的：那会把别人刚放下的同名文件静默换掉。
      */
-    private fun moveNew(from: java.nio.file.Path, to: File) {
+    /**
+     * 用 `CREATE_NEW` 独占占位。同目录 `ATOMIC_MOVE` 等价 rename()，会静默覆盖别人刚放下的同名文件，
+     * 且不会抛 `FileAlreadyExistsException`，所以必须先用独占创建把名字抢下来。
+     */
+    private fun reserveNewTarget(to: File) {
         try {
-            Files.move(from, to.toPath(), ATOMIC_MOVE)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(from, to.toPath())
+            Files.newOutputStream(to.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW).close()
         } catch (_: java.nio.file.FileAlreadyExistsException) {
             throw GamePatchException(TARGET_CHANGED, relative(to))
+        } catch (failure: IOException) {
+            throw GamePatchException(IO, cause = failure)
+        }
+    }
+
+    /** 占位成功后才提交内容：此时落点是我们自己的空文件，替换它不会碰到别人的数据。 */
+    private fun commitReserved(from: java.nio.file.Path, to: File) {
+        try {
+            Files.move(from, to.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(from, to.toPath(), REPLACE_EXISTING)
+        } catch (failure: IOException) {
+            // 占位是本函数刚建的 0 字节文件：搬不过来就撤掉，不留下假的目标
+            runCatching { Files.deleteIfExists(to.toPath()) }
+            throw GamePatchException(IO, cause = failure)
         }
     }
 
@@ -588,7 +675,15 @@ internal class GamePatchOverlay(gameRoot: File) {
 
     private fun readJournal(): Map<String, Char> {
         rejectSymlink(journalFile)
-        if (!journalFile.isFile) return emptyMap()
+        // 中间状态一定伴随一份日志：安装与卸载都是「先 journalReset() 建好空日志，再动文件」。
+        // 日志整个不见了，说明恢复依据被外部删掉，文件可能已经被改过；此时按空日志回滚会跳过所有
+        // 路径、删掉账本并报「恢复成功」，而原文件还留在 `.vanilla.bak` 下。
+        if (!journalFile.exists()) {
+            throw GamePatchException(RECOVERY_FAILED, related = "JOURNAL_MISSING")
+        }
+        if (!journalFile.isFile) {
+            throw GamePatchException(RECOVERY_FAILED, related = "JOURNAL_NOT_FILE")
+        }
         // 日志写在共享存储上：被写坏的日志会在进入管理页时把内存吃掉，超过上限就按收不了尾处理
         if (journalFile.length() > MAX_JOURNAL_BYTES) {
             throw GamePatchException(RECOVERY_FAILED, related = "JOURNAL_TOO_LARGE")

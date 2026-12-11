@@ -10,9 +10,11 @@ import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
 import com.tyranor.next.core.patch.GamePatchErrorCode.GAME_DIR_UNAVAILABLE
 import com.tyranor.next.core.patch.GamePatchErrorCode.GAME_RUNNING
 import com.tyranor.next.core.patch.GamePatchErrorCode.IO
+import com.tyranor.next.core.patch.GamePatchErrorCode.NOT_ENOUGH_SPACE
 import com.tyranor.next.core.patch.GamePatchErrorCode.OPERATION_BUSY
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_IS_GAME_DIR
 import com.tyranor.next.core.patch.GamePatchErrorCode.UNSUPPORTED_ENGINE
+import com.tyranor.next.core.patch.GamePatchErrorCode.UNSAFE_PATH
 import com.tyranor.next.core.unpack.ArchiveCancelledException
 import com.tyranor.next.core.game.save.sync.SaveSyncLocks
 import com.tyranor.next.core.unpack.ArchiveOpGate
@@ -43,6 +45,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal object GamePatchService {
     private const val WORK_DIR = "game_patch"
+    /** 目录源隔离复制的块大小与空间水位：整树可能数 GB，不能一次性 copyTo。 */
+    private const val ISOLATE_BUFFER_BYTES = 256 * 1024
+    private const val ISOLATE_SPACE_HEADROOM = 64L * 1024 * 1024
     private val mutex = Mutex()
     // 页面销毁后的清理不能挂在页面 scope 上：页面一销毁协程就被取消，目录永远删不掉
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -173,10 +178,17 @@ internal object GamePatchService {
                         } ?: throw GamePatchException(OPERATION_BUSY)
                         // 暂存把目录映射成真实路径时同样要拦
                         if (directory && containsGameDir(staged, gameRoot)) throw GamePatchException(PATCH_IS_GAME_DIR)
+                        // 目录源落在游戏目录内部时（例如用户选了 `G/patch`），安装会一边读这份树、
+                        // 一边把同名落点写掉，可能把源文件本身改掉。先复制到本次工作目录，安装只读副本。
+                        val input = if (directory && isInsideGameDir(staged, gameRoot)) {
+                            isolateDirectorySource(staged, workDir) { !coroutine.isActive }
+                        } else {
+                            staged
+                        }
                         var opened: GamePatchSource? = null
                         try {
                             val source = GamePatchSourceReader.read(
-                                staged,
+                                input,
                                 profile,
                                 // 暂存目录统一叫 input_dir，补丁名要从用户选的那棵树里取
                                 displayName = if (directory) pickedName(uri) else null,
@@ -242,12 +254,13 @@ internal object GamePatchService {
     suspend fun uninstall(
         context: Context,
         game: ScanGame,
+        expect: GamePatchRecord,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): GamePatchRecord = withContext(Dispatchers.IO) {
         withDirectoryAdmission(context, game) {
             mutex.withLock {
                 requireIdle(context, game)
-                GamePatchOverlay(rootOf(context, game)).uninstall(onProgress = onProgress)
+                GamePatchOverlay(rootOf(context, game)).uninstall(expect = expect, onProgress = onProgress)
             }
         }
     }
@@ -360,6 +373,88 @@ internal object GamePatchService {
             return false
         }
         return rootPath == inputPath || rootPath.startsWith(inputPath + File.separator)
+    }
+
+    /** [input] 是否落在 [gameRoot] 之内（含相等）。取不到真实路径时按「不在」处理，交给后续校验。 */
+    private fun isInsideGameDir(input: File, gameRoot: File): Boolean {
+        val inputPath = try {
+            input.canonicalPath
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            // 判不了就按「在游戏目录内」处理：多复制一次没有危害，漏复制会让安装改写源文件。
+            return true
+        }
+        val rootPath = try {
+            gameRoot.canonicalPath
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            return false
+        }
+        return inputPath == rootPath || inputPath.startsWith(rootPath + File.separator)
+    }
+
+    /**
+     * 把落在游戏目录里的目录源复制到本次工作目录，安装只读副本。
+     *
+     * 不复制的话，安装期间「读源」与「写落点」会指向同一批文件：补丁包里的 `Z/A.afa` 被写进
+     * `G/Z/A.afa` 之后，同一轮里还没读的 `patch/Z/A.afa` 已经变成补丁内容，最终写进游戏的是
+     * 补丁自己的字节而不是原件。符号链接一律拒绝，避免通过它读到游戏目录之外。
+     */
+    private fun isolateDirectorySource(staged: File, workDir: File, isCancelled: () -> Boolean): File {
+        val copyRoot = File(workDir, "input_dir")
+        if (copyRoot.exists() && !copyRoot.deleteRecursively()) throw GamePatchException(OPERATION_BUSY)
+        if (!copyRoot.mkdirs()) throw GamePatchException(IO)
+        val pending = ArrayDeque<Pair<File, File>>()
+        pending.add(staged to copyRoot)
+        while (pending.isNotEmpty()) {
+            if (isCancelled()) throw CancellationException("Game patch staging cancelled")
+            val (source, destination) = pending.removeLast()
+            val children = source.listFiles() ?: throw GamePatchException(IO)
+            for (child in children) {
+                if (isCancelled()) throw CancellationException("Game patch staging cancelled")
+                if (Files.isSymbolicLink(child.toPath())) throw GamePatchException(UNSAFE_PATH, child.name)
+                val target = File(destination, child.name)
+                when {
+                    child.isDirectory -> {
+                        if (!target.mkdirs()) throw GamePatchException(OPERATION_BUSY)
+                        pending.add(child to target)
+                    }
+                    child.isFile -> copyWithSpaceCheck(child, target, isCancelled)
+                    // 既不是目录也不是普通文件（FIFO、设备节点等）不复制，也不静默当空目录
+                    else -> throw GamePatchException(UNSAFE_PATH, child.name)
+                }
+            }
+        }
+        return copyRoot
+    }
+
+    /**
+     * 分块复制并在块间检查取消：整树可能是数 GB，一次性 `copyTo` 既无法取消，
+     * 也可能先把应用内部存储写满（ENOSPC 会影响整个 App，而不只是补丁功能）。
+     */
+    private fun copyWithSpaceCheck(source: File, target: File, isCancelled: () -> Boolean) {
+        val length = source.length()
+        val usable = target.parentFile?.usableSpace ?: 0L
+        if (usable in 1 until length + ISOLATE_SPACE_HEADROOM) {
+            throw GamePatchException(NOT_ENOUGH_SPACE, (length + ISOLATE_SPACE_HEADROOM - usable).toString())
+        }
+        try {
+            source.inputStream().use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(ISOLATE_BUFFER_BYTES)
+                    while (true) {
+                        if (isCancelled()) throw CancellationException("Game patch staging cancelled")
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+        } catch (failure: IOException) {
+            throw GamePatchException(IO, cause = failure)
+        }
     }
 
     /** 把暂存区里的输入挪进本功能的工作目录：解包页清理暂存区时不会删掉待确认的补丁包。 */

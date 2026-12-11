@@ -45,6 +45,7 @@ import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.model.ScanGameIntents
 import com.tyranor.next.core.patch.GamePatchErrorCode
 import com.tyranor.next.core.patch.GamePatchException
+import com.tyranor.next.core.patch.GamePatchRecord
 import com.tyranor.next.core.patch.GamePatchService
 import com.tyranor.next.core.patch.GamePatchState
 import com.tyranor.next.theme.CurrentBookPaperPalette
@@ -152,6 +153,8 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
     var failure by remember { mutableStateOf<GamePatchException?>(null) }
     var pending by remember { mutableStateOf<GamePatchService.Prepared?>(null) }
     var showUninstallConfirm by remember { mutableStateOf(false) }
+    // 用户点「卸载」那一刻看到的记录：确认框可能停留很久，期间别的页面可能换了补丁
+    var uninstallTarget by remember { mutableStateOf<GamePatchRecord?>(null) }
     var showForgetConfirm by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         onDispose {
@@ -421,7 +424,7 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                                 showArrow = false,
                                 drawSurface = false,
                                 indication = null,
-                                onClick = if (canAct) ({ showUninstallConfirm = true }) else null,
+                                onClick = if (canAct) ({ uninstallTarget = record; showUninstallConfirm = true }) else null,
                             )
                         }
                         ExpandVisibility(visible = showForget, label = "patchForget") {
@@ -542,10 +545,14 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                     contentColor = MaterialTheme.colorScheme.error,
                     onClick = {
                         showUninstallConfirm = false
-                        val total = record?.files?.size ?: 0
-                        runTask(label = restoringStatusFormat.format(0, total), format = restoringStatusFormat) { onProgress ->
-                            GamePatchService.uninstall(context, game, onProgress = onProgress)
-                            restoredNotice
+                        // 用点开确认框那一刻的记录做身份，避免把期间被换掉的补丁一起卸掉
+                        val target = uninstallTarget
+                        if (target != null) {
+                            val total = target.files.size
+                            runTask(label = restoringStatusFormat.format(0, total), format = restoringStatusFormat) { onProgress ->
+                                GamePatchService.uninstall(context, game, expect = target, onProgress = onProgress)
+                                restoredNotice
+                            }
                         }
                     },
                 )

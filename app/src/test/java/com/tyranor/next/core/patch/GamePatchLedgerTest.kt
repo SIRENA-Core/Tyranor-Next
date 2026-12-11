@@ -4,6 +4,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -218,6 +219,55 @@ class GamePatchLedgerTest {
     }
 
     private fun ledger(): File = File(temporary.newFolder("game"), GamePatchPaths.LEDGER_FILE)
+
+    @Test
+    fun aLedgerPathOccupiedByADirectoryKeepsTheRecoveryMaterial() {
+        // 安装中断后账本路径若被目录占住，read 返回 null 会让管理页按「未安装」删掉进度日志，
+        // 原文件只剩 .vanilla.bak 却没人知道要还原。必须报类型化错误。
+        val file = ledger()
+        assertTrue(file.mkdirs())
+        val failure = assertThrows(GamePatchException::class.java) { GamePatchLedgerCodec.read(file) }
+        assertEquals(GamePatchErrorCode.LEDGER_CORRUPT, failure.code)
+    }
+
+    @Test
+    fun aSignedExtensionWithAnUnknownStateIsRefused() {
+        // state 不在签名覆盖范围内：改写它后签名仍然有效，读的时候不能退回 INSTALLED，
+        // 否则中断的安装会被当成装好了，回滚被跳过。
+        val file = ledger()
+        GamePatchLedgerCodec.write(file, record("patch.zip", "patch.zip"))
+        val rewritten = file.readText().replace("\"INSTALLED\"", "\"SOMETHING_ELSE\"")
+        assertTrue(rewritten.contains("SOMETHING_ELSE"))
+        file.writeText(rewritten)
+        val failure = assertThrows(GamePatchException::class.java) { GamePatchLedgerCodec.read(file) }
+        assertEquals(GamePatchErrorCode.LEDGER_CORRUPT, failure.code)
+    }
+
+    @Test
+    fun aManifestListingTheBackupOfAnotherEntryIsRefused() {
+        // 外部账本可以把某个原文件的 .vanilla.bak 也列为新增项：卸载会先删备份再报 BACKUP_MISSING，
+        // 原件永久丢失。这种清单在读取阶段就拒绝。
+        val file = ledger()
+        file.writeText(
+            """{"files":[{"path":"Data/CG.afa","original":true},""" +
+                """{"path":"Data/CG.afa.vanilla.bak","original":false}],"version":"v","id":0,"base":0}""",
+        )
+        val failure = assertThrows(GamePatchException::class.java) { GamePatchLedgerCodec.read(file) }
+        assertEquals(GamePatchErrorCode.LEDGER_CORRUPT, failure.code)
+    }
+
+    @Test
+    fun aManifestTargetingTheLedgerOrJournalIsRefused() {
+        // 账本与进度日志是还原依据本身，不能同时作为补丁落点（即使外部账本这么写）。
+        listOf(GamePatchPaths.LEDGER_FILE, GamePatchPaths.JOURNAL_FILE).forEachIndexed { index, reserved ->
+            val file = File(temporary.newFolder("game-$index"), GamePatchPaths.LEDGER_FILE)
+            file.writeText(
+                """{"files":[{"path":"${reserved}","original":false}],"version":"v","id":0,"base":0}""",
+            )
+            val failure = assertThrows(GamePatchException::class.java) { GamePatchLedgerCodec.read(file) }
+            assertEquals(GamePatchErrorCode.LEDGER_CORRUPT, failure.code)
+        }
+    }
 
     private fun record(name: String, version: String) = GamePatchRecord(
         name = name,

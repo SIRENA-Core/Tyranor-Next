@@ -312,6 +312,9 @@ class GamePatchOverlayTest {
             listOf(GamePatchFile("CHS.TBL", false, 3), GamePatchFile("New/x.ald", false, 1)),
             createdDirs = emptyList(),
         )
+        // 真实流程在动文件之前就建好了空日志（journalReset）；这里必须同样存在，
+        // 否则「中间状态缺日志」会被判成恢复依据丢失。
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("")
         File(game, "CHS.TBL").writeText("user data")
 
         val overview = overlay.open()
@@ -319,6 +322,46 @@ class GamePatchOverlayTest {
         assertTrue(overview.recovered)
         assertNull(overview.record)
         assertEquals("user data", File(game, "CHS.TBL").readText())
+    }
+
+    @Test
+    fun anInstallRollbackReportsWhenBothTheOriginalAndItsBackupAreGone() {
+        // 日志只走到 B、落点与备份都不在了：原件已经丢失，不能当作「还没开始备份」跳过，
+        // 否则记录被删、用户再也看不到这条待处理安装。
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        // 日志记到 B 之后进程消失：原文件已被改名搬走，随后备份也被外部删掉
+        assertTrue(File(game, "Data/CG.afa").delete())
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("B Data/CG.afa\n")
+
+        val overview = overlay.open()
+
+        assertFalse(overview.recovered)
+        assertEquals(BACKUP_MISSING, overview.recoveryError!!.code)
+        assertEquals(GamePatchState.INSTALLING, GamePatchLedgerCodec.read(ledgerFile)!!.state)
+    }
+
+    @Test
+    fun aResumedUninstallRefusesADirectorySittingAtTheBackupPath() {
+        // 中断期间备份路径被换成目录：续做不能把目录搬到落点上再删账本，那会把原文件路径变成目录。
+        writeLedger(
+            GamePatchState.REMOVING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa").writeText("patched")
+        File(game, "Data/CG.afa.vanilla.bak").mkdirs()
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("R Data/CG.afa\n")
+
+        val overview = overlay.open()
+
+        assertFalse(overview.recovered)
+        assertEquals(BACKUP_MISSING, overview.recoveryError!!.code)
+        assertEquals(GamePatchState.REMOVING, GamePatchLedgerCodec.read(ledgerFile)!!.state)
+        assertEquals("patched", File(game, "Data/CG.afa").readText())
     }
 
     @Test
@@ -450,6 +493,7 @@ class GamePatchOverlayTest {
             listOf(GamePatchFile("Data/CG.afa", true, 7)),
             createdDirs = emptyList(),
         )
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("")
         // 备份还在、落点却被用户换成了同名文件夹：还原无从下手，也不能把文件夹当文件删
         File(game, "Data/CG.afa").delete()
         File(game, "Data/CG.afa").mkdirs()
