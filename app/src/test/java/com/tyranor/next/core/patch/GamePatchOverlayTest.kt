@@ -122,6 +122,10 @@ class GamePatchOverlayTest {
         // 不能等到写盘时才备份并覆盖用户存档。
         assertCode(UNSAFE_PATH) { overlay.plan(source("SaveData/game.sav" to "x")) }
         assertCode(UNSAFE_PATH) { overlay.plan(source("SaveData/extra.ald" to "x")) }
+        // 关键对照：`slot.ſav`（U+017F）本身不命中 `.sav` 后缀规则，只有解析到磁盘上的
+        // `slot.sav` 之后才命中。若预演错误地只检查 `entry.path`，这条会漏过。
+        File(game, "Data/slot.sav").writeText("user save")
+        assertCode(UNSAFE_PATH) { overlay.plan(source("Data/slot.\u017Fav" to "x")) }
         // 对照：同样在数据目录下、但不在排除清单里的资源仍然可以装（`data/` 只是外壳剥离用的目录名）
         assertTrue(overlay.plan(source("Data/extra.ald" to "x")).files.isNotEmpty())
     }

@@ -340,15 +340,15 @@ internal object GamePatchSourceReader {
             }
             val parts = candidate.parts
             if (parts == null) {
-                // 资源文件解不出名字或路径不合法时不静默丢掉，否则会装出缺文件的补丁
-                if (candidate.anchor) {
-                    throw if (candidate.name == null) {
-                        GamePatchException(ARCHIVE_NAME_ENCODING)
-                    } else {
-                        GamePatchException(UNSAFE_PATH, candidate.name)
-                    }
+                // 名字解不出或路径不合法时一律中止整包，不再区分是否锚点：
+                // `.tbl`/`.dat` 这类非锚点资源被跳过，同样会装出「缺文件但报安装成功」的补丁。
+                // 编码歧义（两种旧编码解出不同名字）由 decodeName 返回 null 表达，报编码错误；
+                // 名字存在但路径不合法（含控制字符、超长等）报路径错误。
+                throw if (candidate.name == null) {
+                    GamePatchException(ARCHIVE_NAME_ENCODING)
+                } else {
+                    GamePatchException(UNSAFE_PATH, candidate.name)
                 }
-                skipped++
             } else if (!GamePatchPaths.isSkipped(parts, profile)) {
                 kept += parts to candidate
             } else {

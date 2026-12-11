@@ -775,12 +775,12 @@
     <string name="game_dir_patch_error_busy">有一个补丁操作正在进行，请稍后再试</string>
     <string name="game_dir_patch_error_conflict">已安装补丁「%1$s」，请先卸载</string>
     <string name="game_dir_patch_error_target_changed">游戏目录在确认期间被改动，请重新选择补丁包：%1$s</string>
-    <string name="game_dir_patch_error_target_changed_recovery">收尾时发现「%1$s」已被另一个文件占用，已保留该文件和原文件备份。请先把该文件移到安全位置，再重新进入本页</string>
+    <string name="game_dir_patch_error_target_changed_recovery">收尾时发现「%1$s」已被另一个文件占用，已保留该文件与现有备份。请先把该文件移到安全位置，再重新进入本页</string>
     <string name="game_dir_patch_error_not_found">没有找到安装记录</string>
     <string name="game_dir_patch_error_unsafe_path">补丁包里的路径不安全：%1$s</string>
   <string name="game_dir_patch_error_protected_target">安装记录里的路径属于受保护文件（存档、点文件或安装器），不能按记录删除：%1$s</string>
   <string name="game_dir_patch_error_name_illegal">补丁包里有文件名含控制字符，无法安全安装，请重命名后重试：%1$s</string>
-  <string name="game_dir_patch_error_too_large">补丁包解出的总大小超过 %1$s 字节，超出可解析上限；这不是存储空间不足，减少补丁内容后重试</string>
+  <string name="game_dir_patch_error_too_large">补丁解出的总大小为 %1$s 字节，已超出可解析上限（64 GiB）；这不是存储空间不足，减少补丁内容后重试</string>
     <string name="game_dir_patch_error_ambiguous">游戏目录里有仅大小写不同的同名文件，无法确定落点：%1$s</string>
     <string name="game_dir_patch_error_path_blocked">路径被同名文件占住：%1$s</string>
     <string name="game_dir_patch_error_target_is_directory">落点是同名文件夹：%1$s</string>

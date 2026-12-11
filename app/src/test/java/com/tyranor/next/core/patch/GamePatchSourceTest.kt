@@ -144,14 +144,18 @@ class GamePatchSourceTest {
 
     @Test
     fun ignoresInvalidPathsOnUnrelatedEntriesButNotOnGameAssets() {
-        val ignored = GamePatchSourceReader.read(zip("a/./b.txt" to "x", "CHS.afa" to "a"), profile)
+        // 名字解不出或路径不合法的条目一律中止整包，不再因为「不是锚点」就静默跳过：
+        // 跳过 `.tbl` 这类资源会装出缺文件的补丁。`a/./b.txt` 就属于路径不合法。
+        assertCode(UNSAFE_PATH) { GamePatchSourceReader.read(zip("a/./b.txt" to "x", "CHS.afa" to "a"), profile) }
+        assertCode(UNSAFE_PATH) { GamePatchSourceReader.read(zip("a//CG.afa" to "x"), profile) }
+        // 对照：名字与路径都合法的无关条目仍然照旧跳过，不影响可安装的资源
+        val ignored = GamePatchSourceReader.read(zip("readme.exe" to "x", "CHS.afa" to "a"), profile)
         try {
             assertEquals(listOf("CHS.afa"), ignored.entries.map { it.path })
             assertEquals(1, ignored.skipped)
         } finally {
             ignored.close()
         }
-        assertCode(UNSAFE_PATH) { GamePatchSourceReader.read(zip("a//CG.afa" to "x"), profile) }
     }
 
     @Test

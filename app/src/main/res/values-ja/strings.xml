@@ -775,12 +775,12 @@
     <string name="game_dir_patch_error_busy">別のパッチ操作が実行中です。しばらくしてからお試しください</string>
     <string name="game_dir_patch_error_conflict">パッチ「%1$s」がインストールされています。先にアンインストールしてください</string>
     <string name="game_dir_patch_error_target_changed">確認中にゲームフォルダが変更されました。パッチを選び直してください：%1$s</string>
-    <string name="game_dir_patch_error_target_changed_recovery">後処理中に「%1$s」が別のファイルに占有されていることを検出しました。そのファイルと元ファイルのバックアップは保持しています。安全な場所へ移動してから、この画面を開き直してください</string>
+    <string name="game_dir_patch_error_target_changed_recovery">後処理中に「%1$s」が別のファイルに占有されていることを検出しました。そのファイルと既存のバックアップは保持しています。安全な場所へ移動してから、この画面を開き直してください</string>
     <string name="game_dir_patch_error_not_found">インストール記録が見つかりません</string>
     <string name="game_dir_patch_error_unsafe_path">パッチ内のパスが安全ではありません：%1$s</string>
   <string name="game_dir_patch_error_protected_target">インストール記録のパスが保護対象（セーブデータ、ドットファイル、インストーラー）に該当するため、記録に従って削除できません：%1$s</string>
   <string name="game_dir_patch_error_name_illegal">パッチ内のファイル名に制御文字が含まれているため安全にインストールできません。名前を変更して再試行してください：%1$s</string>
-  <string name="game_dir_patch_error_too_large">パッチの展開後サイズが %1$s バイトを超え、解析上限を超えています。ストレージ不足ではないため、パッチの内容を減らして再試行してください</string>
+  <string name="game_dir_patch_error_too_large">パッチの展開後サイズは %1$s バイトで、解析上限（64 GiB）を超えています。ストレージ不足ではないため、パッチの内容を減らして再試行してください</string>
     <string name="game_dir_patch_error_ambiguous">大文字小文字だけが異なる同名ファイルがあり、書き込み先を特定できません：%1$s</string>
     <string name="game_dir_patch_error_path_blocked">パスが同名のファイルで塞がれています：%1$s</string>
     <string name="game_dir_patch_error_target_is_directory">書き込み先が同名のフォルダーです：%1$s</string>
