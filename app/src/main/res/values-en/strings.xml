@@ -780,7 +780,7 @@
     <string name="game_dir_patch_error_unsafe_path">Unsafe path in the patch: %1$s</string>
   <string name="game_dir_patch_error_protected_target">The install record points at a protected file (save data, dotfile or installer), so it cannot be deleted from the record: %1$s</string>
   <string name="game_dir_patch_error_name_illegal">The patch contains a file name with control characters, so it cannot be installed safely. Rename it and try again: %1$s</string>
-  <string name="game_dir_patch_error_too_large">The patch reached %1$s bytes in total before exceeding the parse limit (64 GiB). This is not a storage shortage — reduce the patch content and try again</string>
+  <string name="game_dir_patch_error_too_large">The patch exceeded the parse limit (64 GiB) at a cumulative size of %1$s bytes. This is not a storage shortage — reduce the patch content and try again</string>
     <string name="game_dir_patch_error_ambiguous">Files differing only by case make the destination ambiguous: %1$s</string>
     <string name="game_dir_patch_error_path_blocked">The path is blocked by a file of the same name: %1$s</string>
     <string name="game_dir_patch_error_target_is_directory">The destination is a folder of the same name: %1$s</string>

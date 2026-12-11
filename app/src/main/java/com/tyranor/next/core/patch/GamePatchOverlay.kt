@@ -498,7 +498,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
                 // 恢复仍能从日志认出这个空文件是本次占位留下的并清掉它，而不是把它当成原文件。
                 journalAppend(RESERVED_STEP, file.path)
                 journalAppend(WRITE_STEP, file.path)
-                commitReserved(staged, target)
+                commitReserved(staged, target, file.path)
             }
         } finally {
             runCatching { Files.deleteIfExists(staged) }
@@ -567,13 +567,14 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
      */
     private fun undoInstall(file: GamePatchFile, step: Char, facts: RecoveryFacts) {
         val target = safeFileAt(file.path)
+        // 提交被拒（日志有 `X`）说明这条落点从未被本次安装取得：无论是不是覆盖项，
+        // 落点上的文件都可能是「复制耗时期间」别人放下的，回滚一律不碰它。
+        if (file.path in facts.abandoned) throw GamePatchException(TARGET_CHANGED, file.path)
         if (!file.original) {
             // 占位登记与开始写入都说明这条路径上的文件是本次安装建的（占位本身也是我们建的
             // 空文件），两种情况都要清掉，否则中断会留下一个 0 字节文件被下次预演当成原文件。
             // `P`（占位成功）与 `W`（已开始写入）都说明这条路径由本次安装取得：新增文件一定
-            // 先占位再记 `W`。唯一的例外是本次运行中提交被拒（落点被别的程序占住），
-            // 那条路径记在 [abandonedCommits] 里，不能按「已写入」删掉别人的文件。
-            if (file.path in abandonedCommits) throw GamePatchException(TARGET_CHANGED, file.path)
+            // 先占位再记 `W`（提交被拒的情形已在函数开头拦掉）。
             if (step == WRITE_STEP || step == RESERVED_STEP) {
                 val attributes = attributesOrNull(target)
                 if (step == RESERVED_STEP && attributes != null && attributes.size() != 0L) {
@@ -616,7 +617,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         if (step == BACKUP_STEP && attributesOrNull(target) != null) {
             throw GamePatchException(TARGET_CHANGED, file.path)
         }
-        restoreFromBackup(file, target, backup, backupAttributes, facts.targets, facts.targetFingerprints, facts.unreadableTargets)
+        restoreFromBackup(file, target, backup, backupAttributes, facts.targets, facts.targetFingerprints, facts.unreadableTargets, facts.abandoned)
     }
 
     /**
@@ -674,7 +675,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         // 按 NOFOLLOW 认普通文件：中间状态里备份可能是符号链接或目录
         val backupAttributes = attributesOrNull(backup)
         if (backupAttributes?.isRegularFile != true) throw GamePatchException(BACKUP_MISSING, file.path)
-        restoreFromBackup(file, target, backup, backupAttributes, facts.targets, facts.targetFingerprints, facts.unreadableTargets)
+        restoreFromBackup(file, target, backup, backupAttributes, facts.targets, facts.targetFingerprints, facts.unreadableTargets, facts.abandoned)
     }
 
     /**
@@ -695,6 +696,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         targetIdentities: Map<String, Pair<Long, Long>>,
         targetFingerprints: Map<String, String>,
         unreadableTargets: Set<String>,
+        abandonedTargets: Set<String>,
     ) {
         // 还原是「先删目标、再把备份改名回来」。若在这两步之间中断，用户可能已经在空位放进
         // 自己的文件，而下次恢复只看「备份还在」就会把那个文件删掉——它没有自己的备份。
@@ -703,7 +705,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         // 少了「不存在」这一种，恢复时无法区分「首次还原」与「中断后目标已被我们删掉」，
         // 也就无法拒绝在此期间冒出来的占位文件。
         // 「已登记但不可读」不能当成未登记：重新登记会把当前文件当成旧目标删掉。
-        if (file.path in abandonedCommits || (targetIdentities[file.path] == null && file.path in unreadableTargets)) {
+        if (file.path in abandonedTargets || (targetIdentities[file.path] == null && file.path in unreadableTargets)) {
             throw GamePatchException(RECOVERY_FAILED, file.path)
         }
         val recorded = targetIdentities[file.path]
@@ -733,6 +735,8 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
                 // 元数据一致还不够：同一秒内等长改写会得到相同的大小与 mtime。
                 // 有指纹时必须内容也一致；读不出内容按冲突处理（fail-closed）。
                 recordedFingerprint?.let { expected ->
+                    // 命名管道在无写端时 open 会阻塞，管理页会整页挂住；非普通文件一律按冲突处理
+                    if (!current.isRegularFile) throw GamePatchException(TARGET_CHANGED, file.path)
                     if (sampleFingerprint(target) != expected) throw GamePatchException(TARGET_CHANGED, file.path)
                 }
             }
@@ -764,7 +768,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
             if (backupAttributes?.isRegularFile != true) {
                 throw GamePatchException(BACKUP_MISSING, file.path)
             }
-            restoreFromBackup(file, target, backup, backupAttributes, facts.targets, facts.targetFingerprints, facts.unreadableTargets)
+            restoreFromBackup(file, target, backup, backupAttributes, facts.targets, facts.targetFingerprints, facts.unreadableTargets, facts.abandoned)
             return
         }
         // 备份不在时不能仅凭「落点存在」判定已还原：尚未删除的补丁目标同样是普通文件。
@@ -792,16 +796,29 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         }
     }
 
+    /**
+     * 持久化「提交被拒，本路径未取得归属」。
+     *
+     * 只能落盘：提交被拒后账本仍是 `INSTALLING`，真正删文件的是**下一次** `open()` 的回滚，
+     * 那时进程内标记早没了。写失败不改变结论——调用方仍要按 `TARGET_CHANGED` 失败，
+     * 只是这种情况下续做会退化为保守拒绝（`W` + 目标存在 → 保留文件）。
+     */
+    private fun abandon(path: String) {
+        runCatching { journalAppend(ABANDONED_STEP, path) }
+    }
+
     /** 占位成功后才提交内容：此时落点是我们自己的空文件，替换它不会碰到别人的数据。 */
-    private fun commitReserved(from: java.nio.file.Path, to: File) {
+    private fun commitReserved(from: java.nio.file.Path, to: File, path: String) {
         // 占位是我们建的空文件：若这期间被别的程序换成了非空文件，就不再是我们的落点
         val placeholder = attributesOrNull(to)
         if (placeholder != null && !placeholder.isRegularFile) {
             runCatching { Files.deleteIfExists(to.toPath()) }
-            throw GamePatchException(TARGET_CHANGED, relative(to))
+            abandon(path)
+            throw GamePatchException(TARGET_CHANGED, path)
         }
         if (placeholder != null && placeholder.size() != 0L) {
-            throw GamePatchException(TARGET_CHANGED, relative(to))
+            abandon(path)
+            throw GamePatchException(TARGET_CHANGED, path)
         }
         try {
             Files.move(from, to.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
@@ -820,7 +837,9 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
      * `ATOMIC_MOVE` 在 POSIX 上就是 `rename()`，目标已存在时会静默替换——这正是「复制耗时期间
      * 别的程序放下一个文件」被覆盖的原因。这里先用硬链接做原子的「仅当不存在时创建」：
      * 目标已存在即 `FileAlreadyExistsException`，直接判 `TARGET_CHANGED`，那个文件保持原样。
-     * 文件系统不支持硬链接时退回「检查后改名」，并保留原先的原子性。
+     * 文件系统不支持硬链接时退回「检查后改名」：这一步**不**具备原子性，检查与改名之间仍有窗口，
+     * 只是把「整个复制过程」缩短到微秒级；Android 共享存储（FUSE）通常不允许硬链接，真机上
+     * 大概率走这条退化路径，因此设备侧的实际强度低于 JVM。
      */
     private fun commitWithoutReplacing(from: java.nio.file.Path, to: File, path: String) {
         try {
@@ -1050,7 +1069,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
             val (step, path) = if (line.length >= 3 && line[1] == ' ' &&
                 line[0].let {
                     it == BACKUP_STEP || it == WRITE_STEP || it == RESTORE_STEP || it == DIRECTORY_STEP ||
-                    it == RESERVED_STEP || it == RESTORED_STEP || it == TARGET_STEP
+                    it == RESERVED_STEP || it == RESTORED_STEP || it == TARGET_STEP || it == ABANDONED_STEP
                 }
             ) {
                 line[0] to line.substring(2)
@@ -1062,7 +1081,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
             // 目录、原件身份与待删目标身份都不是文件步骤，不进入按路径的最远步骤表。
             // 必须显式排除 `T`：它的载荷含制表符，今天靠「路径段校验失败」侥幸被丢掉，
             // 一旦载荷格式变化就会以 rank 3 覆盖同路径的 `W`/`R`，让回滚走错分支。
-            if (step == DIRECTORY_STEP || step == RESTORED_STEP || step == TARGET_STEP) return@forEach
+            if (step == DIRECTORY_STEP || step == RESTORED_STEP || step == TARGET_STEP || step == ABANDONED_STEP) return@forEach
             if (GamePatchPaths.segments(path) == null) return@forEach
             val previous = steps[path]
             if (previous == null || stepRank(step) > stepRank(previous)) steps[path] = step
@@ -1085,6 +1104,8 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
          * 当成未登记会重新登记当前文件并删除它——而那可能正是中断期间用户放进去的文件。
          */
         val unreadableTargets: Set<String> = emptySet(),
+        /** 提交被拒（`X` 行）的路径：本次安装没有取得这些落点，回滚不得删它们。 */
+        val abandoned: Set<String> = emptySet(),
     ) {
         companion object {
             val EMPTY = RecoveryFacts(emptyMap(), emptyMap())
@@ -1099,9 +1120,16 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
             val targets = HashMap<String, Pair<Long, Long>>()
             val targetFingerprints = HashMap<String, String>()
             val unreadableTargets = HashSet<String>()
+            val abandoned = HashSet<String>()
             journalFile.readText().lineSequence().forEach { line ->
                 if (line.length < 3 || line[1] != ' ') return@forEach
                 val step = line[0]
+                // `X` 行：提交被拒、本路径未取得归属。它不是文件步骤，只用作回滚的拒绝依据。
+                if (step == ABANDONED_STEP) {
+                    val abandonedPath = line.substring(2)
+                    if (GamePatchPaths.segments(abandonedPath) != null) abandoned += abandonedPath
+                    return@forEach
+                }
                 if (step != RESTORED_STEP && step != TARGET_STEP) return@forEach
                 val parts = line.substring(2).split('\t')
                 // 旧版日志只有三列（路径 / 字节数 / mtime），新版多一列内容指纹；两种都要能读。
@@ -1133,7 +1161,7 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
                 // 同一路径多次出现时取最后一条：它描述的是最近一次落盘时的现场
                 bucket[parts[0]] = size to mtime
             }
-            RecoveryFacts(restored, targets, targetFingerprints, unreadableTargets)
+            RecoveryFacts(restored, targets, targetFingerprints, unreadableTargets, abandoned)
         }.getOrDefault(RecoveryFacts.EMPTY)
     }
 
@@ -1476,6 +1504,13 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
      * 不会因为备份仍在就把后者删掉。
      */
     const val TARGET_STEP = 'T'
+    /**
+     * 提交被拒：这条路径**没有**被本次安装取得。
+     *
+     * 必须落盘而不是只记在内存里：提交被拒后记录仍是 `INSTALLING`，真正删文件的是下一次
+     * `open()` 的回滚——那时内存标记早已不存在，只有日志能阻止它把后来出现的文件当补丁内容删掉。
+     */
+    const val ABANDONED_STEP = 'X'
     /**
      * `T` 行里表示「还原开始时这个落点上没有文件」。
      *

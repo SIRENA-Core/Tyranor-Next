@@ -148,6 +148,51 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun aRefusedCommitKeepsTheLateFileInsteadOfDeletingItOnRollback() {
+        // 提交被拒时日志写入 `X`：回滚必须跳过这条路径。
+        // 这里直接构造现场（备份已就位、落点被后来文件占住、日志有 B/W/X），
+        // 验证的是**跨次打开**也会保留——只记内存标记在重启后就失效了。
+        val original = "original cg"
+        writeLedger(
+            GamePatchState.INSTALLING,
+            listOf(GamePatchFile("Data/CG.afa", true, original.length.toLong())),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa.vanilla.bak").writeText(original)
+        File(game, "Data/CG.afa").writeText("late file")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText(
+            "B Data/CG.afa\nW Data/CG.afa\nX Data/CG.afa\n",
+        )
+
+        val overview = overlay.open()
+
+        assertFalse(overview.recovered)
+        assertEquals(TARGET_CHANGED, overview.recoveryError!!.code)
+        assertEquals("late file", File(game, "Data/CG.afa").readText())
+        assertEquals(original, File(game, "Data/CG.afa.vanilla.bak").readText())
+        assertEquals(GamePatchState.INSTALLING, GamePatchLedgerCodec.read(ledgerFile)!!.state)
+    }
+    @Test
+    fun aCorruptedTargetIdentityLineKeepsTheFileInsteadOfRegisteringIt() {
+        // `T` 行存在但数字损坏：这是「已登记、不可读」，不能当成未登记去重新登记并删除。
+        writeLedger(
+            GamePatchState.REMOVING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
+        File(game, "Data/CG.afa").writeText("someone else")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText("T Data/CG.afa\tnotanumber\t0\nR Data/CG.afa\n")
+
+        val overview = overlay.open()
+
+        assertFalse(overview.recovered)
+        assertEquals(RECOVERY_FAILED, overview.recoveryError!!.code)
+        assertEquals("someone else", File(game, "Data/CG.afa").readText())
+        assertEquals("original cg", File(game, "Data/CG.afa.vanilla.bak").readText())
+    }
+
+    @Test
     fun aSameSizeAndMtimeReplacementIsStillRecognisedAsSomebodyElsesFile() {
         // 只比字节数与 mtime 不足以证明「这就是旧目标」：同一秒内等长改写会得到相同元数据。
         // `T` 行多记一列内容指纹，恢复时必须比对它。

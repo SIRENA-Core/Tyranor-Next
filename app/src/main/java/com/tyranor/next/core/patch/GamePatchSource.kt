@@ -6,6 +6,7 @@ import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_NAME_ENCODING
 import com.tyranor.next.core.patch.GamePatchErrorCode.IO
 import com.tyranor.next.core.patch.GamePatchErrorCode.NOT_ENOUGH_SPACE
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_NAME_ILLEGAL
+import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_TOO_MANY_FILES
 import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_TOO_LARGE
 import com.tyranor.next.core.patch.GamePatchErrorCode.UNSAFE_PATH
 import kotlinx.coroutines.CancellationException
@@ -86,7 +87,7 @@ internal object GamePatchSourceReader {
             try {
                 for (entry in zip.entries()) {
                     allEntries += entry
-                    if (allEntries.size > MAX_ENTRIES) throw GamePatchException(ARCHIVE_INVALID, allEntries.size.toString())
+                    if (allEntries.size > MAX_ENTRIES) throw GamePatchException(PATCH_TOO_MANY_FILES, allEntries.size.toString())
                 }
             } catch (failure: IOException) {
                 // 中央目录自相矛盾 / 条目头损坏会在枚举中途抛 ZipException：那是 IOException，
