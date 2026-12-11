@@ -407,7 +407,7 @@ API 29 若隔离包不是 legacy 模式，相关探针会按 assumption 跳过�
 
 `GamePatchOverlayDeviceTest` 在 Android 13+、arm64 真机的共享 `Download` 存储建立随机夹具，验证安装/卸载字节恢复、手工构造的安装与卸载中断现场恢复、路径逃逸拒绝、目录符号链接拒绝、AliceHub 标准账本互操作及较大文件替换。测试要求显式 `patch_device_acceptance=true`、目标包名与 instrumentation target 匹配、`MANAGE_EXTERNAL_STORAGE` 已授权；只接受物理设备，环境不匹配或权限缺失时失败，不把 skip 算验收通过。
 
-2026-12-11 在 iQOO Neo9（V2338A / Android 17 / API 37 / arm64-v8a，serial `10ADCT0KYE000RN`）使用隔离包 `com.tyranor.next.patchtest`、显式 opt-in 与本类过滤执行：runner 终端汇总 `OK (9 tests)`，其中 7 项正常通过、2 项 assumption-skip。符号链接用例因共享存储拒绝创建 symlink 而跳过；设备上虽有哈希匹配的 Rance 10 样本副本，本次命令未传 `patch_source_root`，所以真实样本用例跳过。构建/安装后 runner 的终端输出是本次结果；本机 Gradle 留存的 XML/log 仍是先前漏 opt-in 的旧失败执行，不作为本次结果来源。样本用例尚待按下方命令传入 `patch_source_root` 单独复跑。
+2026-12-11 在 iQOO Neo9（V2338A / Android 17 / API 37 / arm64-v8a，serial `10ADCT0KYE000RN`）使用隔离包 `com.tyranor.next.patchtest`、显式 opt-in 与本类过滤执行：runner 终端汇总 `OK (9 tests)`，其中 7 项正常通过、2 项 assumption-skip。符号链接用例因共享存储拒绝创建 symlink 而跳过；首轮未传 `patch_source_root`，真实样本用例跳过。随后传入设备已有的哈希匹配 Rance 10 v0.491.A base/Ams patch 副本，单独运行 `aliceSoftRance10AmsPatchRestoresMatchedReleaseFilesOnSharedStorage`，runner 汇总 `OK (1 test)`。构建/安装后 runner 的终端输出是本次执行结果；本机 Gradle 留存的 XML/log 是先前漏 opt-in 的旧失败执行，不作为结果来源。样本用例验证共享存储副本上的覆盖、原件备份、补丁内容与字节级卸载还原，不启动商业游戏。
 
 有两处 **assumption-skip**，都不算通过：
 

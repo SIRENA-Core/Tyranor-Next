@@ -768,7 +768,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             if (isBackupPathFailure && (
                 reason.contains("ENAMETOOLONG", ignoreCase = true) ||
                     Regex("\\berrno\\s*36\\b", RegexOption.IGNORE_CASE).containsMatchIn(reason) ||
-                    reason.contains("文件名、目录名或卷标语法不正确", ignoreCase = false)
+                    reason.contains("\u6587\u4ef6\u540d\u3001\u76ee\u5f55\u540d\u6216\u5377\u6807\u8bed\u6cd5\u4e0d\u6b63\u786e", ignoreCase = false)
                 )
             ) {
                 false
