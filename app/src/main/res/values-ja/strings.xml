@@ -787,7 +787,7 @@
     <string name="game_dir_patch_error_backup_exists">バックアップファイルが既に存在します。先に処理してください：%1$s</string>
     <string name="game_dir_patch_error_archive_invalid">パッチが壊れているか、zip 形式ではありません</string>
     <string name="game_dir_patch_error_is_game_dir">選択したフォルダーがゲーム本体のフォルダー（またはその親）です。パッチのフォルダーを選択してください</string>
-    <string name="game_dir_patch_error_name_encoding">パッチ内のファイル名の文字コードを判別できません</string>
+    <string name="game_dir_patch_error_name_encoding">パッチ内にエンコーディングを確定できない名前のエントリがあります（GBK と Shift-JIS で別の名前になる可能性）：%1$s</string>
     <string name="game_dir_patch_error_archive_empty">パッチ内にインストールできるファイルがありません</string>
     <string name="game_dir_patch_error_ledger_corrupt">インストール記録が壊れています</string>
     <string name="game_dir_patch_error_too_many_files">パッチ内のファイルが多すぎます（%1$s 件）。インストール記録が互換上限を超えます。この上限を超える完全なパッチのインストールには対応していないため、不要な内容を減らしてください</string>

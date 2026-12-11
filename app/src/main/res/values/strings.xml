@@ -787,7 +787,7 @@
     <string name="game_dir_patch_error_backup_exists">已存在备份文件，请先处理：%1$s</string>
     <string name="game_dir_patch_error_archive_invalid">补丁包已损坏或不是 zip 格式</string>
     <string name="game_dir_patch_error_is_game_dir">选中的文件夹就是游戏目录（或包含游戏目录），请选择补丁包所在的文件夹</string>
-    <string name="game_dir_patch_error_name_encoding">补丁包里的文件名无法识别编码</string>
+    <string name="game_dir_patch_error_name_encoding">补丁包里有条目的文件名无法确定编码（可能是 GBK 与 Shift-JIS 各自解出了不同的名字）：%1$s</string>
     <string name="game_dir_patch_error_archive_empty">补丁包里没有可安装的文件</string>
     <string name="game_dir_patch_error_ledger_corrupt">安装记录已损坏</string>
     <string name="game_dir_patch_error_too_many_files">补丁包文件过多（%1$s 个），安装记录会超过兼容上限。当前不支持安装超过该上限的完整补丁，请减少补丁包中不需要的内容</string>

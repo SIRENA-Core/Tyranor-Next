@@ -57,6 +57,8 @@ internal object GamePatchSourceReader {
     /** [name] 为 null 表示条目名的编码解不出；[parts] 为 null 表示名字解不出或路径不合法。 */
     private class Candidate(
         val name: String?,
+        /** 条目在来源里的原始写法：编码解不出时只有它能指向具体条目，用于报错定位。 */
+        val rawName: String,
         /** 条目名是绝对路径或含 `..`：不论是不是资源文件都整体拒绝。 */
         val escape: Boolean,
         val parts: List<String>?,
@@ -122,6 +124,7 @@ internal object GamePatchSourceReader {
                     (overlong || GamePatchPaths.escapesRoot(name) || GamePatchPaths.exceedsDepth(name))
                 Candidate(
                     name = name,
+                    rawName = entry.name,
                     escape = rejected,
                     parts = if (name == null || rejected) null else GamePatchPaths.segments(name),
                     size = entry.size,
@@ -264,6 +267,22 @@ internal object GamePatchSourceReader {
     private fun readShortLE(bytes: ByteArray, offset: Int): Int =
         (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
 
+    /**
+     * 把解不出编码的原始条目名转成可读的定位信息：可打印 ASCII 原样保留，
+     * 其余字符转 `\uXXXX`。用户据此能在包里找到那一条。
+     */
+    private fun describeName(raw: String): String {
+        val builder = StringBuilder(minOf(raw.length * 6, 160))
+        for (ch in raw) {
+            if (ch.code in 0x20..0x7E) {
+                builder.append(ch)
+            } else {
+                builder.append("\\u").append(ch.code.toString(16).padStart(4, '0'))
+            }
+            if (builder.length >= 160) break
+        }
+        return builder.toString()
+    }
     /** 名字里是否含控制字符（含 DEL）。这类名字既不能落盘，也不该被当成「无关文件」跳过。 */
     private fun hasControlCharacter(name: String): Boolean =
         name.any { it.code < 0x20 || it.code == 0x7F }
@@ -298,6 +317,7 @@ internal object GamePatchSourceReader {
             val readable = GamePatchPaths.REPLACEMENT !in name
             candidates += Candidate(
                 name = if (readable) name else null,
+                rawName = name,
                 // 目录来源里出现超深或超长路径同样整包拒绝，语义与 ZIP 一致。
                 escape = readable &&
                     (GamePatchPaths.exceedsDepth(name) || GamePatchPaths.hasOverlongSegment(name)),
@@ -346,7 +366,7 @@ internal object GamePatchSourceReader {
                 // 编码歧义（两种旧编码解出不同名字）由 decodeName 返回 null 表达，报编码错误；
                 // 名字存在但路径不合法（含控制字符、超长等）报路径错误。
                 throw if (candidate.name == null) {
-                    GamePatchException(ARCHIVE_NAME_ENCODING)
+                    GamePatchException(ARCHIVE_NAME_ENCODING, describeName(candidate.rawName))
                 } else {
                     GamePatchException(UNSAFE_PATH, candidate.name)
                 }

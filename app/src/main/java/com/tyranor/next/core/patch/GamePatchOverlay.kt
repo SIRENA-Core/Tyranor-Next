@@ -835,29 +835,39 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
      * 把已写好的临时文件提交到落点，**不覆盖**在复制期间出现的文件。
      *
      * `ATOMIC_MOVE` 在 POSIX 上就是 `rename()`，目标已存在时会静默替换——这正是「复制耗时期间
-     * 别的程序放下一个文件」被覆盖的原因。这里先用硬链接做原子的「仅当不存在时创建」：
-     * 目标已存在即 `FileAlreadyExistsException`，直接判 `TARGET_CHANGED`，那个文件保持原样。
-     * 文件系统不支持硬链接时退回「检查后改名」：这一步**不**具备原子性，检查与改名之间仍有窗口，
-     * 只是把「整个复制过程」缩短到微秒级；Android 共享存储（FUSE）通常不允许硬链接，真机上
-     * 大概率走这条退化路径，因此设备侧的实际强度低于 JVM。
+     * 别的程序放下一个文件」被覆盖的原因。这里先用 `Files.createFile` 原子地取得落点
+     * （目标已存在即 `FileAlreadyExistsException`，含 Android FUSE 在内的文件系统都支持），
+     * 再把内容搬到自己刚建的空占位上：不依赖硬链接，也没有「检查后改名」的窗口。
+     *
+     * 残余窗口：从取得落点到搬入之间，别人若**先删掉**我们刚建的空文件再放入自己的文件，
+     * 搬入会替换掉它。这段窗口是微秒级，与新增文件的占位路径同等强度。
      */
     private fun commitWithoutReplacing(from: java.nio.file.Path, to: File, path: String) {
+        val sourceStamp = attributesOrNull(from.toFile())?.lastModifiedTime()?.toMillis()
         try {
-            Files.createLink(to.toPath(), from)
-            runCatching { Files.deleteIfExists(from) }
-            return
+            Files.createFile(to.toPath())
         } catch (_: FileAlreadyExistsException) {
+            abandon(path)
             throw GamePatchException(TARGET_CHANGED, path)
-        } catch (_: UnsupportedOperationException) {
-            // 落到下面的退化路径
-        } catch (_: IOException) {
-            // 某些文件系统不支持硬链接但报的是 IOException：同样退化到检查后改名
+        } catch (failure: IOException) {
+            abandon(path)
+            throw GamePatchException(IO, cause = failure)
         }
-        if (attributesOrNull(to) != null) {
-            abandonedCommits += path
-            throw GamePatchException(TARGET_CHANGED, path)
+        try {
+            Files.move(from, to.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(from, to.toPath(), REPLACE_EXISTING)
+        } catch (failure: IOException) {
+            // 搬不进来就撤掉自己建的空位，不留假的目标
+            runCatching { Files.deleteIfExists(to.toPath()) }
+            abandon(path)
+            throw GamePatchException(IO, cause = failure)
         }
-        move(from.toFile(), to)
+        if (sourceStamp != null) {
+            runCatching {
+                Files.setLastModifiedTime(to.toPath(), java.nio.file.attribute.FileTime.fromMillis(sourceStamp))
+            }
+        }
     }
 
     private fun deleteFile(file: File) {

@@ -148,6 +148,34 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun aFileThatAppearsDuringTheCopyIsNotReplacedAndSurvivesARestart() {
+        // 复制期间（条目 open 的瞬间）往落点放文件：提交用独占创建，必然失败且不覆盖它。
+        // 之后再开一次（模拟进程被杀后重新进页），日志里的 `X` 行必须继续阻止回滚删它。
+        val original = File(game, "Data/CG.afa").readText()
+        val source = GamePatchSource(
+            "patch.zip",
+            listOf(
+                GamePatchFileEntry("Data/CG.afa", 7L) {
+                    File(game, "Data/CG.afa").writeText("late file")
+                    "patched".byteInputStream()
+                },
+            ),
+            0,
+        )
+
+        assertCode(TARGET_CHANGED) { overlay.install(overlay.plan(source)) }
+        assertEquals("late file", File(game, "Data/CG.afa").readText())
+        assertEquals(original, File(game, "Data/CG.afa.vanilla.bak").readText())
+
+        val overview = GamePatchOverlay(game, profile).open()
+        assertFalse(overview.recovered)
+        assertEquals(TARGET_CHANGED, overview.recoveryError!!.code)
+        assertEquals("late file", File(game, "Data/CG.afa").readText())
+        assertEquals(original, File(game, "Data/CG.afa.vanilla.bak").readText())
+        assertEquals(GamePatchState.INSTALLING, GamePatchLedgerCodec.read(ledgerFile)!!.state)
+    }
+
+    @Test
     fun aRefusedCommitKeepsTheLateFileInsteadOfDeletingItOnRollback() {
         // 提交被拒时日志写入 `X`：回滚必须跳过这条路径。
         // 这里直接构造现场（备份已就位、落点被后来文件占住、日志有 B/W/X），

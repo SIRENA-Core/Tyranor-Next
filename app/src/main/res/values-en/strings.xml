@@ -787,7 +787,7 @@
     <string name="game_dir_patch_error_backup_exists">A backup file already exists. Resolve it first: %1$s</string>
     <string name="game_dir_patch_error_archive_invalid">The patch is damaged or is not a zip archive</string>
     <string name="game_dir_patch_error_is_game_dir">The selected folder is the game folder itself (or contains it). Choose the folder holding the patch files</string>
-    <string name="game_dir_patch_error_name_encoding">Cannot detect the encoding of file names in the patch</string>
+    <string name="game_dir_patch_error_name_encoding">An entry name in the patch cannot be decoded unambiguously (GBK and Shift-JIS may yield different names): %1$s</string>
     <string name="game_dir_patch_error_archive_empty">The patch contains no installable files</string>
     <string name="game_dir_patch_error_ledger_corrupt">The install record is damaged</string>
     <string name="game_dir_patch_error_too_many_files">Too many files in the patch (%1$s). The install record would exceed the compatible limit. Installing a complete patch above that limit is not supported, so reduce the patch to the parts you need</string>
