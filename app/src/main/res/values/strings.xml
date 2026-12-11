@@ -780,7 +780,7 @@
     <string name="game_dir_patch_error_unsafe_path">补丁包里的路径不安全：%1$s</string>
   <string name="game_dir_patch_error_protected_target">安装记录里的路径属于受保护文件（存档、点文件或安装器），不能按记录删除：%1$s</string>
   <string name="game_dir_patch_error_name_illegal">补丁包里有文件名含控制字符，无法安全安装，请重命名后重试：%1$s</string>
-  <string name="game_dir_patch_error_too_large">补丁解出的总大小为 %1$s 字节，已超出可解析上限（64 GiB）；这不是存储空间不足，减少补丁内容后重试</string>
+  <string name="game_dir_patch_error_too_large">补丁累计到 %1$s 字节时已超出可解析上限（64 GiB）；这不是存储空间不足，减少补丁内容后重试</string>
     <string name="game_dir_patch_error_ambiguous">游戏目录里有仅大小写不同的同名文件，无法确定落点：%1$s</string>
     <string name="game_dir_patch_error_path_blocked">路径被同名文件占住：%1$s</string>
     <string name="game_dir_patch_error_target_is_directory">落点是同名文件夹：%1$s</string>
