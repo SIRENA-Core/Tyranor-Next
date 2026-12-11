@@ -91,6 +91,9 @@ internal fun GamePatchException.leavesOnlyForgetting(): Boolean = when (code) {
     // 安装记录指向受保护路径（存档/点文件/安装器）：用户改不回来，也不能按记录删，
     // 只能「移除安装记录」收场。
     GamePatchErrorCode.PROTECTED_TARGET,
+    // 中断恢复时落点已被后来文件占用：我们拒绝删除那个文件（它没有备份），
+    // 于是每次进页面都会得到同一结果，必须给「移除安装记录」这条出路。
+    GamePatchErrorCode.TARGET_CHANGED,
     -> true
     else -> false
 }
