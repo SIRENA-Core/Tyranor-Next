@@ -85,6 +85,57 @@ class GamePatchOverlayTest {
     }
 
     @Test
+    fun aRestoreRefusesToDeleteAFileThatTookThePathAfterTheOldTargetWasRemoved() {
+        // 还原是「先删目标、再把备份改名回来」。两步之间中断后，用户可能在空位放进自己的文件：
+        // 它有没自己的备份，恢复不能因为「备份还在」就把它删掉。
+        writeLedger(
+            GamePatchState.REMOVING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
+        // 旧目标（补丁内容）身份已登记，随后被删除，用户放了同长度的自有文件
+        val oldSize = "patched".length
+        val oldMtime = 1_700_000_000_000L
+        File(game, "Data/CG.afa").writeText("my file")
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText(
+            "T Data/CG.afa\t$oldSize\t$oldMtime\nR Data/CG.afa\n",
+        )
+
+        val overview = overlay.open()
+
+        assertFalse(overview.recovered)
+        assertEquals(TARGET_CHANGED, overview.recoveryError!!.code)
+        // 后来者的文件必须原样保留，账本与日志也不能被清掉
+        assertEquals("my file", File(game, "Data/CG.afa").readText())
+        assertEquals(GamePatchState.REMOVING, GamePatchLedgerCodec.read(ledgerFile)!!.state)
+    }
+
+    @Test
+    fun aRestoreStillProceedsWhenTheTargetIsTheSameOldOne() {
+        // 对照：落点仍是当初登记的那个旧目标（身份一致），恢复必须正常删掉它并搬回原件。
+        writeLedger(
+            GamePatchState.REMOVING,
+            listOf(GamePatchFile("Data/CG.afa", true, 7)),
+            createdDirs = emptyList(),
+        )
+        File(game, "Data/CG.afa.vanilla.bak").writeText("original cg")
+        File(game, "Data/CG.afa").writeText("patched")
+        val size = File(game, "Data/CG.afa").length()
+        val mtime = java.nio.file.Files.getLastModifiedTime(File(game, "Data/CG.afa").toPath()).toMillis()
+        File(game, GamePatchPaths.JOURNAL_FILE).writeText(
+            "T Data/CG.afa\t$size\t$mtime\nR Data/CG.afa\n",
+        )
+
+        val overview = overlay.open()
+
+        assertTrue(overview.recovered)
+        assertNull(overview.recoveryError)
+        assertEquals("original cg", File(game, "Data/CG.afa").readText())
+        assertFalse(File(game, "Data/CG.afa.vanilla.bak").exists())
+    }
+
+    @Test
     fun anInstallRollbackInterruptedAgainAfterRestoringResumesFromTheJournal() {
         // 回滚把原件搬回之后、账本清除之前再次中断：日志里只有 F 与 R，没有内存指纹。
         // 仅凭「落点是普通文件」无法区分「已还原」与「补丁还在」，必须靠 F 记录认账。

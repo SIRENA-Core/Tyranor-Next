@@ -369,10 +369,12 @@ internal object GamePatchService {
                 val path = runCatching { resourceRootOf(context, other) }
                     .onFailure { if (it is CancellationException) throw it }
                     .getOrNull()?.path
+                // 先按资源目录重叠规则筛选，只对确实重叠的条目探测运行态：
+                // 不重叠的条目无论是否在运行都不会与本次写盘冲突，没必要付出探测代价。
+                val overlaps = mine != null && path != null && GamePathUtils.pathsOverlap(mine, path)
                 GamePatchResourceGuard.Entry(
                     path = path,
-                    // 路径都拿不到就没必要探测运行态：它不可能与本条目重叠
-                    running = path != null && runCatching { SaveSyncRuntime.isGameRunning(context, other) }
+                    running = overlaps && runCatching { SaveSyncRuntime.isGameRunning(context, other) }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrDefault(true),
                 )

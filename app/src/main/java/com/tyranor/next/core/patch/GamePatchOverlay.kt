@@ -483,7 +483,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         val touched = readJournal()
         // 每次恢复只读一次日志里的原件身份表：逐条重读会让工作量随「条目数 × 日志长度」增长。
         // 只在本轮恢复内有效，不跨 open() 复用——两次调用之间日志可能已变化。
-        val journalStamps = readRestoredStamps()
+        val facts = readRecoveryFacts()
         // 临时文件清理只针对本次事务：记录里的 installedAt 是安装开始时刻，早于它的
         // 同格式文件是用户自己的，不能因为名字像临时文件就删掉。
         val transactionStartedAt = record.installedAt
@@ -491,7 +491,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         val files = record.files.associateBy { it.path }
         touched.entries.toList().asReversed().forEach { (path, step) ->
             val file = files[path] ?: return@forEach
-            undoInstall(file, step, journalStamps)
+            undoInstall(file, step, facts)
         }
         // 日志里的目录记录也是本次安装的归属：崩溃只发生在 mkdir 之后、账本提交之前时，
         // 账本里没有这些目录，但日志有——回滚要用它们补上，不能留下空目录。
@@ -531,7 +531,7 @@ internal class GamePatchOverlay(gameRoot: File) {
      * 只能说明这一步已经做完了——上一次撤销就断在这儿。把它当外部删除报错，会让「撤销中途再被中断」
      * 永久卡在 BACKUP_MISSING，而这正是 SPEC §8 要求能收尾的情形。
      */
-    private fun undoInstall(file: GamePatchFile, step: Char, journalStamps: Map<String, Pair<Long, Long>>) {
+    private fun undoInstall(file: GamePatchFile, step: Char, facts: RecoveryFacts) {
         val target = safeFileAt(file.path)
         if (!file.original) {
             // 占位登记与开始写入都说明这条路径上的文件是本次安装建的（占位本身也是我们建的
@@ -564,7 +564,7 @@ internal class GamePatchOverlay(gameRoot: File) {
                 if (attributesOrNull(target) == null) throw GamePatchException(BACKUP_MISSING, file.path)
                 return
             }
-            if (step == WRITE_STEP || attributesOrNull(target) == null || !matchesOriginalFingerprint(file, target, journalStamps)) {
+            if (step == WRITE_STEP || attributesOrNull(target) == null || !matchesOriginalFingerprint(file, target, facts)) {
                 throw GamePatchException(BACKUP_MISSING, file.path)
             }
             return
@@ -572,7 +572,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         if (!backupIsFile) {
             throw GamePatchException(BACKUP_MISSING, file.path)
         }
-        restoreFromBackup(file, target, backup, backupAttributes)
+        restoreFromBackup(file, target, backup, backupAttributes, facts.targets)
     }
 
     /**
@@ -589,7 +589,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         // 下次中断后这些文件会被重新当成「待还原」，而它们的备份早已改回原名 → BACKUP_MISSING 永久卡死
         // 先读表再重置：顺序反过来时，`started` 为空的分支读到的一定是刚被截断的空日志。
         // 本轮恢复只解析一次原件身份表（逐条重读会让工作量随条目数 × 日志长度增长）。
-        val journalStamps = readRestoredStamps()
+        val facts = readRecoveryFacts()
         if (started.isEmpty()) journalReset()
         // 每次恢复都从干净的内存指纹表开始，避免上一次事务留下的 (size, mtime) 被当成证据
         restoreStamps.clear()
@@ -598,7 +598,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             if (isCancelled()) throw CancellationException("Game patch removal cancelled")
             // 只对「覆盖了原文件」的路径走续做：日志是上一轮留下的，路径可能在当前记录里是新增文件，
             // 那种情况必须照常删除，否则会漏删
-            if (file.original && started.containsKey(file.path)) finishStarted(file, journalStamps) else restore(file)
+            if (file.original && started.containsKey(file.path)) finishStarted(file, facts) else restore(file, facts.targets)
             onProgress(index + 1, total)
         }
         if (record.createdDirs == null) {
@@ -613,7 +613,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         runCatching { deleteJournal() }
     }
 
-    private fun restore(file: GamePatchFile) {
+    private fun restore(file: GamePatchFile, targetIdentities: Map<String, Pair<Long, Long>>) {
         val target = safeFileAt(file.path)
         if (!file.original) {
             deleteFile(target)
@@ -623,7 +623,7 @@ internal class GamePatchOverlay(gameRoot: File) {
         // 按 NOFOLLOW 认普通文件：中间状态里备份可能是符号链接或目录
         val backupAttributes = attributesOrNull(backup)
         if (backupAttributes?.isRegularFile != true) throw GamePatchException(BACKUP_MISSING, file.path)
-        restoreFromBackup(file, target, backup, backupAttributes)
+        restoreFromBackup(file, target, backup, backupAttributes, targetIdentities)
     }
 
     /**
@@ -641,7 +641,22 @@ internal class GamePatchOverlay(gameRoot: File) {
         target: File,
         backup: File,
         backupAttributes: java.nio.file.attribute.BasicFileAttributes,
+        targetIdentities: Map<String, Pair<Long, Long>>,
     ) {
+        // 还原是「先删目标、再把备份改名回来」。若在这两步之间中断，用户可能已经在空位放进
+        // 自己的文件，而下次恢复只看「备份还在」就会把那个文件删掉——它没有自己的备份。
+        // 因此先把待删目标的身份记进日志：再恢复时用它区分「仍是同一个旧目标」与「后来者」。
+        val recorded = targetIdentities[file.path]
+        val current = attributesOrNull(target)
+        if (recorded != null && current != null) {
+            if (current.size() != recorded.first ||
+                current.lastModifiedTime().toMillis() != recorded.second
+            ) {
+                throw GamePatchException(TARGET_CHANGED, file.path)
+            }
+        } else if (recorded == null && current != null) {
+            journalAppend(TARGET_STEP, "${file.path}\t${current.size()}\t${current.lastModifiedTime().toMillis()}")
+        }
         val size = backupAttributes.size()
         val modifiedAt = backupAttributes.lastModifiedTime().toMillis()
         journalAppend(RESTORED_STEP, "${file.path}\t$size\t$modifiedAt")
@@ -652,7 +667,7 @@ internal class GamePatchOverlay(gameRoot: File) {
     }
 
     /** 上次记入日志后中断的原文件：备份还在就补上最后的改名，备份已不在就是已经还原。 */
-    private fun finishStarted(file: GamePatchFile, journalStamps: Map<String, Pair<Long, Long>>) {
+    private fun finishStarted(file: GamePatchFile, facts: RecoveryFacts) {
         val target = safeFileAt(file.path)
         val backup = safeBackupOf(target, file.path)
         if (backup.exists()) {
@@ -662,12 +677,12 @@ internal class GamePatchOverlay(gameRoot: File) {
             if (backupAttributes?.isRegularFile != true) {
                 throw GamePatchException(BACKUP_MISSING, file.path)
             }
-            restoreFromBackup(file, target, backup, backupAttributes)
+            restoreFromBackup(file, target, backup, backupAttributes, facts.targets)
             return
         }
         // 备份不在时不能仅凭「落点存在」判定已还原：尚未删除的补丁目标同样是普通文件。
         // 只有落点与记录里的原始指纹一致，才认这一步确实做完了；否则保留记录报错。
-        if (attributesOrNull(target) == null || !matchesOriginalFingerprint(file, target, journalStamps)) {
+        if (attributesOrNull(target) == null || !matchesOriginalFingerprint(file, target, facts)) {
             throw GamePatchException(BACKUP_MISSING, file.path)
         }
     }
@@ -816,7 +831,7 @@ internal class GamePatchOverlay(gameRoot: File) {
     private fun matchesOriginalFingerprint(
         file: GamePatchFile,
         target: File,
-        journalStamps: Map<String, Pair<Long, Long>>,
+        facts: RecoveryFacts,
     ): Boolean {
         val attributes = attributesOrNull(target) ?: return false
         if (!attributes.isRegularFile) return false
@@ -825,7 +840,7 @@ internal class GamePatchOverlay(gameRoot: File) {
             return attributes.size() == size && attributes.lastModifiedTime().toMillis() == mtime
         }
         // 跨进程：用日志里落盘的原件身份核验（[RESTORED_STEP] 记录），避免只能拿补丁长度瞎猜。
-        journalStamps[file.path]?.let { (size, mtime) ->
+        facts.restored[file.path]?.let { (size, mtime) ->
             return attributes.size() == size && attributes.lastModifiedTime().toMillis() == mtime
         }
         return false
@@ -896,23 +911,41 @@ internal class GamePatchOverlay(gameRoot: File) {
         return steps
     }
 
-    /** 进度日志里落盘的原件身份：路径 → (字节数, mtime)。跨进程续做时用它确认「已经还原」。 */
-    private fun readRestoredStamps(): Map<String, Pair<Long, Long>> {
-        if (!journalFile.isFile) return emptyMap()
-        if (journalFile.length() > MAX_JOURNAL_BYTES) return emptyMap()
+    /**
+     * 本轮恢复需要的两类落盘身份，一次读表拿到：
+     * - [restored]：已经搬回原名的原件身份（`F` 行），跨进程确认「这个路径确实还原过」；
+     * - [targets]：即将被删除的目标身份（`T` 行），区分「旧目标」与「后来占用同一落点的文件」。
+     */
+    private class RecoveryFacts(
+        val restored: Map<String, Pair<Long, Long>>,
+        val targets: Map<String, Pair<Long, Long>>,
+    ) {
+        companion object {
+            val EMPTY = RecoveryFacts(emptyMap(), emptyMap())
+        }
+    }
+
+    private fun readRecoveryFacts(): RecoveryFacts {
+        if (!journalFile.isFile) return RecoveryFacts.EMPTY
+        if (journalFile.length() > MAX_JOURNAL_BYTES) return RecoveryFacts.EMPTY
         return runCatching {
-            val stamps = HashMap<String, Pair<Long, Long>>()
+            val restored = HashMap<String, Pair<Long, Long>>()
+            val targets = HashMap<String, Pair<Long, Long>>()
             journalFile.readText().lineSequence().forEach { line ->
-                if (line.length < 3 || line[0] != RESTORED_STEP || line[1] != ' ') return@forEach
+                if (line.length < 3 || line[1] != ' ') return@forEach
+                val step = line[0]
+                if (step != RESTORED_STEP && step != TARGET_STEP) return@forEach
                 val parts = line.substring(2).split('\t')
                 if (parts.size != 3) return@forEach
                 val size = parts[1].toLongOrNull() ?: return@forEach
                 val mtime = parts[2].toLongOrNull() ?: return@forEach
                 if (GamePatchPaths.segments(parts[0]) == null) return@forEach
-                stamps[parts[0]] = size to mtime
+                val bucket = if (step == RESTORED_STEP) restored else targets
+                // 同一路径多次出现时取最后一条：它描述的是最近一次落盘时的现场
+                bucket[parts[0]] = size to mtime
             }
-            stamps
-        }.getOrDefault(emptyMap())
+            RecoveryFacts(restored, targets)
+        }.getOrDefault(RecoveryFacts.EMPTY)
     }
 
     /** 进度日志里记下的、本次安装新建的目录（按出现顺序去重）。 */
@@ -1189,6 +1222,14 @@ internal class GamePatchOverlay(gameRoot: File) {
     const val RESERVED_STEP = 'P'
     /** 已把备份改名回原名，并记下原件身份：<路径>\t<字节数>\t<mtime>。 */
     const val RESTORED_STEP = 'F'
+    /**
+     * 即将被删除的目标身份：`<路径>\t<字节数>\t<mtime>`。
+     *
+     * 还原是「先删目标、再把备份改名回来」，两步之间中断时用户可能已在空位放入自己的文件。
+     * 有了这条记录，恢复才能区分「仍是同一个旧目标」与「后来占用同一落点的文件」，
+     * 不会因为备份仍在就把后者删掉。
+     */
+    const val TARGET_STEP = 'T'
 
         /** 进度日志的体积上限：正常补丁包远小于它，超过说明文件被写坏。 */
         const val MAX_JOURNAL_BYTES = 8L * 1024 * 1024
