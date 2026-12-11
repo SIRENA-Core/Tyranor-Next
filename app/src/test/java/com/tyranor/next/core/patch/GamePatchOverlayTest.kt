@@ -970,7 +970,7 @@ class GamePatchOverlayTest {
     }
 
     @Test
-    fun aLedgerWrittenByAliceHubCanBeRemoved() {
+    fun anExternalLedgerWithoutDirectoryOwnershipKeepsTheDirectories() {
         ledgerFile.writeText(
             """{"files":[{"path":"CHS.TBL","original":false},{"path":"New/x.ald","original":false}],""" +
                 """"version":"Local archive","id":7,"base":3}""",
@@ -984,7 +984,9 @@ class GamePatchOverlayTest {
         assertEquals("Local archive", removed.name)
         assertEquals(7, removed.id)
         assertFalse(File(game, "CHS.TBL").exists())
-        assertFalse(File(game, "New").exists())
+        // 标准形状的账本没有目录归属信息：只删它列出的文件，不猜哪些目录是补丁建的。
+        // 猜错的代价是删掉用户原有的空目录，所以宁可留下空目录。
+        assertTrue(File(game, "New").isDirectory)
         assertFalse(ledgerFile.exists())
     }
 

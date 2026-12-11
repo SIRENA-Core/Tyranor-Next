@@ -2,6 +2,7 @@ package com.tyranor.next.core.patch
 
 import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_EMPTY
 import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_INVALID
+import com.tyranor.next.core.patch.GamePatchErrorCode.PATCH_TOO_MANY_FILES
 import com.tyranor.next.core.patch.GamePatchErrorCode.ARCHIVE_NAME_ENCODING
 import com.tyranor.next.core.patch.GamePatchErrorCode.UNSAFE_PATH
 import org.junit.Assert.assertEquals
@@ -305,7 +306,9 @@ class GamePatchSourceTest {
             }
         }
 
-        assertCode(ARCHIVE_INVALID) { GamePatchSourceReader.read(zip, GamePatchProfiles.ALICE_SOFT) }
+        // 超限必须保留自己的错误码：GamePatchException 也是 IOException，
+        // 若被通用的 ZIP 损坏捕获吞掉，用户会看到「补丁包已损坏」而不是「文件过多」。
+        assertCode(PATCH_TOO_MANY_FILES) { GamePatchSourceReader.read(zip, GamePatchProfiles.ALICE_SOFT) }
     }
 
     private fun assertCode(code: GamePatchErrorCode, block: () -> Unit) {

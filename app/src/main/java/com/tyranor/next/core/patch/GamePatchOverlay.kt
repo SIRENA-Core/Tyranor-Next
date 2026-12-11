@@ -650,8 +650,10 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
             onProgress(index + 1, total)
         }
         if (record.createdDirs == null) {
-            // AliceHub 写的记录不知道哪些目录是补丁新建的：按它的做法清掉新增文件留下的空父目录
-            record.files.filter { !it.original }.forEach { pruneEmptyParents(safeFileAt(it.path)) }
+            // 记录里没有目录归属信息（外部工具写的标准形状账本即如此）：**不删任何目录**。
+            // 标准账本只证明「这个文件是新增项」，证明不了它的父目录也是补丁建的；
+            // 补丁若把一个文件放进用户原有的空目录，按「新增文件的空父目录」去剪就会删掉用户的目录。
+            // 代价是可能留下空目录——可见且可逆，远好过删掉不属于我们的目录。
         } else {
             removeCreatedDirs(record.createdDirs)
         }
@@ -812,7 +814,8 @@ internal class GamePatchOverlay(gameRoot: File, internal val profile: GamePatchP
         // 占位是我们建的空文件：若这期间被别的程序换成了非空文件，就不再是我们的落点
         val placeholder = attributesOrNull(to)
         if (placeholder != null && !placeholder.isRegularFile) {
-            runCatching { Files.deleteIfExists(to.toPath()) }
+            // 落点被换成同名目录：那不是我们建的（我们建的是 0 字节普通文件），
+            // 删掉就是删别人的目录。只登记拒绝并报错，落点保持原样。
             abandon(path)
             throw GamePatchException(TARGET_CHANGED, path)
         }

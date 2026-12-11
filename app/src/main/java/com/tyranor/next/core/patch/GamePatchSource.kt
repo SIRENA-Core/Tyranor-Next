@@ -91,6 +91,10 @@ internal object GamePatchSourceReader {
                     allEntries += entry
                     if (allEntries.size > MAX_ENTRIES) throw GamePatchException(PATCH_TOO_MANY_FILES, allEntries.size.toString())
                 }
+            } catch (failure: GamePatchException) {
+                // 条目数超限是自己抛的类型化异常：它同样继承 IOException，
+                // 若被下面的通用捕获拦下，错误码会被改写成「压缩包损坏」，用户看不到「文件过多」。
+                throw failure
             } catch (failure: IOException) {
                 // 中央目录自相矛盾 / 条目头损坏会在枚举中途抛 ZipException：那是 IOException，
                 // 不包成 GamePatchException 就会绕过 core→ui 的错误码协议，退化成一句通用 IO
