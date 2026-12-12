@@ -27,7 +27,8 @@ import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.SecondaryTextColor
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
-import com.tyranor.next.ui.common.DialogTextButton
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.collectSettingAsState
 import com.tyranor.next.ui.common.dialogListHeight
 import com.tyranor.next.ui.common.notice.AppNotice
@@ -76,6 +77,7 @@ internal fun QuickLaunchPickerDialog(
             Text(stringResource(R.string.home_quick_launch), style = MaterialTheme.typography.titleMedium)
         },
         text = {
+            exitHandle.capture()
             // 加载中 / 空态 / 列表互相模糊替换；按类别区分，库更新造成的列表内容变化不触发整体替换
             BlurCrossfade(
                 targetState = content,
@@ -130,11 +132,13 @@ internal fun QuickLaunchPickerDialog(
                 }
             }
         },
-        confirmButton = {},
-        dismissButton = {
-            exitHandle.capture()
-            DialogTextButton(text = stringResource(R.string.common_cancel), onClick = onDismiss)
-        },
+        actions = listOf(
+            DialogActionButton(
+                text = stringResource(R.string.common_cancel),
+                role = DialogActionRole.Cancel,
+                onClick = onDismiss,
+            ),
+        ),
     )
 }
 
