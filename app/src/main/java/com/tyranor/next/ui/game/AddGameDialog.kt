@@ -1,5 +1,7 @@
 package com.tyranor.next.ui.game
 
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,7 +15,6 @@ import com.tyranor.next.R
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
-import com.tyranor.next.ui.common.DialogTextButton
 import com.tyranor.next.ui.common.motion.ProvideEntrance
 import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
 import com.tyranor.next.ui.common.motion.staggeredEntrance
@@ -41,6 +42,7 @@ internal fun AddGameDialog(
             )
         },
         text = {
+            exitHandle.capture()
             // 分支入口依次弹入；扫描添加为推荐路径，置于首位
             ProvideEntrance {
             Column(
@@ -77,13 +79,12 @@ internal fun AddGameDialog(
             }
             }
         },
-        confirmButton = {},
-        dismissButton = {
-            exitHandle.capture()
-            DialogTextButton(
+        actions = listOf(
+            DialogActionButton(
                 text = stringResource(R.string.common_cancel),
+                role = DialogActionRole.Cancel,
                 onClick = onDismiss,
-            )
-        },
+            ),
+        ),
     )
 }

@@ -1,5 +1,9 @@
 package com.tyranor.next.ui.game
 
+import com.tyranor.next.ui.common.DialogActionButtons
+import com.tyranor.next.ui.common.limitDialogActionsHeight
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.motion.CoverSurface
 import com.tyranor.next.ui.common.motion.CoverReveal
 import com.tyranor.next.ui.common.motion.listItemMotion
@@ -47,7 +51,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -151,6 +154,7 @@ import com.tyranor.next.core.engine.external.ExternalEngineUpdateChecker
 import com.tyranor.next.core.game.save.RpgSaveFormat
 import com.tyranor.next.core.game.save.sync.SaveSyncService
 import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
+import com.tyranor.next.core.patch.GamePatchService
 import com.tyranor.next.core.game.model.GameTitleTags
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.model.filterGames
@@ -190,14 +194,11 @@ import com.tyranor.next.ui.common.isTabletScreen
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppSearchField
 import com.tyranor.next.ui.common.AppTopBar
-import com.tyranor.next.ui.common.DialogTextButton
 import com.tyranor.next.ui.common.NoIndication
 import com.tyranor.next.ui.common.AppDialogSpec
 import com.tyranor.next.ui.common.LocalAppDialogHost
 import com.tyranor.next.ui.common.dialogListFixedHeight
 import com.tyranor.next.ui.common.dialogListHeight
-import com.tyranor.next.ui.common.LocalDialogExit
-import com.tyranor.next.ui.common.SplitEndsActionRow
 import com.tyranor.next.ui.common.TopBarIcon
 import com.tyranor.next.ui.common.CoachAnchor
 import com.tyranor.next.ui.common.coachAnchor
@@ -1361,6 +1362,7 @@ internal fun GameActions(
     val runtimeCapabilityRetryTitle = stringResource(R.string.runtime_capability_retry)
     val runtimeCapabilityUnavailableSummary = stringResource(R.string.runtime_capability_unavailable)
     val drawerOnlinePatchTitle = stringResource(R.string.game_online_patch)
+    val drawerGamePatchTitle = stringResource(R.string.game_dir_patch)
     val drawerEngineSettingsTitle = stringResource(R.string.settings_engine_settings)
     val drawerPrimaryColor = MaterialTheme.colorScheme.primary
     val saveFormatConvertedFormat = stringResource(R.string.save_format_converted_count)
@@ -1607,6 +1609,18 @@ internal fun GameActions(
                 ),
             )
         }
+        if (GamePatchService.supports(game.engine)) {
+            add(
+                GameActionItem(
+                    key = "game_patch",
+                    title = drawerGamePatchTitle,
+                    icon = R.drawable.ic_sheet_patch,
+                    kind = GameActionKind.Detail,
+                    iconTint = drawerPrimaryColor,
+                    onClick = { navigation.openDetail(GameDetailDestination.GamePatch) },
+                ),
+            )
+        }
         if ((game.engine == EngineType.RUNTIME_MODULE && runtimeModule?.enabled == true &&
                 (runtimeModule.settings?.items?.isNotEmpty() == true || runtimeModule.fileImports.isNotEmpty())) ||
             (game.engine != EngineType.RUNTIME_MODULE && game.engine != EngineType.UNKNOWN)
@@ -1830,7 +1844,9 @@ private fun CoverSourcePickerDialog(
                 }
             }
         },
-        confirmButton = { DialogTextButton(text = stringResource(R.string.common_cancel), onClick = onDismiss) },
+        actions = listOf(
+            DialogActionButton(text = stringResource(R.string.common_cancel), role = DialogActionRole.Cancel, onClick = onDismiss),
+        ),
     )
 }
 
@@ -2132,57 +2148,31 @@ internal fun CoverSearchDialog(
             }
         }
     }
-    // 按钮行：一级「关闭 / 搜索」<-> 二级「返回 / 关闭」整行模糊替换，按钮不再原地跳位。
-    // 只有「关闭」随弹窗（书页）的退场控制器先退场再执行；「搜索」「返回」不关闭，不随退场
-    val actions: @Composable (Modifier, PaddingValues) -> Unit = { modifier, padding ->
-        BlurCrossfade(drillDown != null, modifier = modifier.fillMaxWidth()) { inDrillDown ->
+    val actionButtons: @Composable (Boolean) -> List<DialogActionButton> = { inDrillDown ->
+        listOf(
             if (inDrillDown) {
-                SplitEndsActionRow(
-                    modifier = Modifier.padding(padding),
-                    leading = {
-                        CompositionLocalProvider(LocalDialogExit provides null) {
-                            DialogTextButton(
-                                text = stringResource(R.string.common_back),
-                                enabled = !binding && !isClosing(),
-                                onClick = { if (!binding && !isClosing()) leaveDrillDown() },
-                            )
-                        }
-                    },
-                    trailing = {
-                        // 绑定进行中与遮罩/返回键一致禁用（等待语义见下方 Dialog 注释）
-                        DialogTextButton(
-                            text = stringResource(R.string.common_close),
-                            enabled = !binding && !isClosing(),
-                            onClick = ::dismiss,
-                        )
-                    },
+                DialogActionButton(
+                    text = stringResource(R.string.common_back),
+                    role = DialogActionRole.Primary,
+                    enabled = !binding && !isClosing(),
+                    onClick = { if (!binding && !isClosing()) leaveDrillDown() },
                 )
             } else {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(padding),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // 绑定进行中与遮罩/返回键一致禁用（等待语义见下方 Dialog 注释）
-                    DialogTextButton(
-                        text = stringResource(R.string.common_close),
-                        enabled = !binding && !isClosing(),
-                        onClick = ::dismiss,
-                    )
-                    // 「搜索」<->「搜索中」文案模糊替换
-                    CompositionLocalProvider(LocalDialogExit provides null) {
-                        BlurCrossfade(searching, contentAlignment = Alignment.Center) { isSearching ->
-                            DialogTextButton(
-                                text = if (isSearching) stringResource(R.string.game_searching) else stringResource(R.string.game_search),
-                                enabled = canSearch && !isClosing(),
-                                onClick = { search() },
-                            )
-                        }
-                    }
-                }
-            }
-        }
+                DialogActionButton(
+                    text = stringResource(if (searching) R.string.game_searching else R.string.game_search),
+                    role = DialogActionRole.Primary,
+                    enabled = canSearch && !isClosing(),
+                    animateLabel = true,
+                    onClick = { search() },
+                )
+            },
+            DialogActionButton(
+                text = stringResource(R.string.common_close),
+                role = DialogActionRole.Cancel,
+                enabled = !binding && !isClosing(),
+                onClick = ::dismiss,
+            ),
+        )
     }
 
     if (overlay == null) {
@@ -2200,12 +2190,9 @@ internal fun CoverSearchDialog(
                         }
                     }
                 },
-                confirmButton = { actions(Modifier, PaddingValues(0.dp)) },
-                dismissButton = null,
-                buttonArrangement = Arrangement.End,
+                actions = actionButtons(drillDown != null),
                 textScrollEnabled = false,
                 dismissEnabled = !binding,
-                showButtonRow = true,
             ),
         )
         return
@@ -2300,10 +2287,15 @@ internal fun CoverSearchDialog(
                                     .padding(horizontal = 18.dp, vertical = 12.dp),
                                 GridCells.Adaptive(CoverSearchCandidateMinWidth),
                             )
-                            actions(
-                                Modifier.enterGamePanel(GameOverlay.CoverSearch, GamePanelPart.Actions),
-                                PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            )
+                            BlurCrossfade(
+                                drillDown != null,
+                                modifier = Modifier.limitDialogActionsHeight().enterGamePanel(GameOverlay.CoverSearch, GamePanelPart.Actions),
+                            ) { inDrillDown ->
+                                DialogActionButtons(
+                                    actions = actionButtons(inDrillDown),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                )
+                            }
                         }
                         }
                     }
@@ -2545,19 +2537,19 @@ private fun LaunchFileDialog(
             }
             }
         },
-        confirmButton = {
-            DialogTextButton(
+        actions = listOf(
+            DialogActionButton(
                 text = stringResource(R.string.common_confirm),
+                role = DialogActionRole.Primary,
                 enabled = !loading && (supportsAuto || selected != null),
                 onClick = { onConfirm(selected) },
-            )
-        },
-        dismissButton = {
-            DialogTextButton(
+            ),
+            DialogActionButton(
                 text = stringResource(R.string.common_cancel),
+                role = DialogActionRole.Cancel,
                 onClick = onDismiss,
-            )
-        },
+            ),
+        ),
     )
 }
 
