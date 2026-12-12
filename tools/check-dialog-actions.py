@@ -97,14 +97,14 @@ def call_end(tokens, pairs, start, stop):
 
 
 def body_content(tokens, pairs, aliases, block, stop):
-    """True when the block renders body content outside its buttons."""
-    i = block + 1
+    """Check the token range for body content outside button labels."""
+    i = block
     while i < stop:
         name = aliases.get(tokens[i][0], tokens[i][0])
         if name in TEXT_BUTTONS and i + 1 < stop and tokens[i + 1][0] in {"(", "{"}:
             i = call_end(tokens, pairs, i, stop)
             continue
-        if name in BODY_CONTENT:
+        if name in BODY_CONTENT or name == "DialogActionButtons":
             return True
         i += 1
     return False
@@ -113,9 +113,8 @@ def body_content(tokens, pairs, aliases, block, stop):
 def footer_buttons(tokens, pairs, aliases, opening):
     """Yield text buttons that a self-drawn Dialog lays out in its footer.
 
-    The footer is the block that holds the buttons plus layout only: once the block
-    also renders body content (text, input, list, image, switch…), its text buttons
-    are the body's inline actions and stay allowed.
+    A trailing button group in a Column is a footer even after body content.
+    Mixed rows and lazy-list items can contain inline actions.
     """
     opening_close = pairs.get(opening, len(tokens))
     closing = opening_close
@@ -125,15 +124,17 @@ def footer_buttons(tokens, pairs, aliases, opening):
         closing = pairs.get(opening_close + 1, len(tokens))
     # Keep list ancestry through item/items lambdas, including LazyColumn(...) { ... }.
     list_blocks = set()
+    columns = set()
     stack = []
     for i in range(opening + 1, closing):
         value = tokens[i][0]
-        if aliases.get(value, value) in LIST_CONTAINERS and i + 1 < closing:
+        host = aliases.get(value, value)
+        if (host in LIST_CONTAINERS or host == "Column") and i + 1 < closing:
             block = i + 1
             if tokens[block][0] == "(":
                 block = pairs.get(block, closing) + 1
             if block < closing and tokens[block][0] == "{":
-                list_blocks.add(block)
+                (columns if host == "Column" else list_blocks).add(block)
         if value in OPENERS:
             stack.append(i)
             continue
@@ -149,7 +150,10 @@ def footer_buttons(tokens, pairs, aliases, opening):
             continue
         block = stack[-1] if stack else opening
         stop = pairs.get(block, closing)
-        if body_content(tokens, pairs, aliases, block, stop):
+        # For a direct Column child, only content after the button can make it
+        # an inline action. A preceding Text must not exempt the last button.
+        start = i if block in columns else block + 1
+        if body_content(tokens, pairs, aliases, start, stop):
             continue
         yield tokens[i][1], f"{value} 位于自绘 Dialog 的操作区，请改用 DialogActionButtons 声明底部操作"
 

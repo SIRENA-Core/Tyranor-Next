@@ -1,6 +1,7 @@
 package com.tyranor.next.ui.game
 
 import com.tyranor.next.ui.common.DialogActionButtons
+import com.tyranor.next.ui.common.limitDialogActionsHeight
 import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.DialogActionButton
 import android.graphics.Bitmap
@@ -421,7 +422,7 @@ private fun CropDialogCard(
                     cropFailCount = cropFailCount,
                     onViewportSizeChanged = onViewportSizeChanged,
                     onTransform = onTransform,
-                    // Measure the footer first so it stays reachable in short windows.
+                    // The scrollable footer gets at most half the remaining space, leaving room for the preview.
                     imageModifier = Modifier.weight(1f, fill = false)
                         .align(Alignment.CenterHorizontally).aspectRatio(1f),
                     inAppDialog = false,
@@ -435,7 +436,7 @@ private fun CropDialogCard(
                         onDismiss = onDismiss,
                         onConfirm = onConfirm,
                     ),
-                    modifier = Modifier.enterGamePanel(GameOverlay.ShortcutCrop, GamePanelPart.Actions),
+                    modifier = Modifier.limitDialogActionsHeight().enterGamePanel(GameOverlay.ShortcutCrop, GamePanelPart.Actions),
                 )
             }
             }

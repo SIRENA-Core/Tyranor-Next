@@ -1,6 +1,7 @@
 package com.tyranor.next.ui.game
 
 import com.tyranor.next.ui.common.DialogActionButtons
+import com.tyranor.next.ui.common.limitDialogActionsHeight
 import com.tyranor.next.ui.common.DialogActionButton
 import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.motion.CoverSurface
@@ -2288,7 +2289,7 @@ internal fun CoverSearchDialog(
                             )
                             BlurCrossfade(
                                 drillDown != null,
-                                modifier = Modifier.enterGamePanel(GameOverlay.CoverSearch, GamePanelPart.Actions),
+                                modifier = Modifier.limitDialogActionsHeight().enterGamePanel(GameOverlay.CoverSearch, GamePanelPart.Actions),
                             ) { inDrillDown ->
                                 DialogActionButtons(
                                     actions = actionButtons(inDrillDown),
