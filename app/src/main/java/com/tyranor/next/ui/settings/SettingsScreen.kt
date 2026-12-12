@@ -158,7 +158,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.tyranor.next.ui.common.notice.AppNotice
 
 /** 更新弹窗的下载阶段；null 表示停留在“发现新版本”阶段，四个阶段复用同一个 AppAlertDialog。 */
-private sealed interface UpdateDownloadPhase {
+internal sealed interface UpdateDownloadPhase {
     data class Downloading(val downloadedBytes: Long, val totalBytes: Long) : UpdateDownloadPhase
 
     data class Completed(val apkFile: File) : UpdateDownloadPhase
@@ -827,49 +827,50 @@ fun SettingsScreen(
                 }
               }
             },
-            // 按钮随下载阶段变化：完成 / 失败阶段才多一个独立「取消」。
-            // 版本列表 / 下载中阶段的「取消」原本就在即时回调的 confirm 槽（弹窗直接关闭，不先退场），
-            // 安装与重试同样立即触发；完成 / 失败阶段的次要「取消」保持先退场再关闭。
-            // 同一位置的操作随阶段变化，旧文案退场前不受理新动作，避免重试期间误取消下载。
-            actions = listOfNotNull(
-                when (downloadPhase) {
-                    null -> DialogActionButton(
-                        text = stringResource(R.string.common_cancel),
-                        role = DialogActionRole.Cancel,
-                        animateLabel = true,
-                        waitForLabel = true,
-                        closeBeforeClick = false,
-                    ) { closeUpdateDialog() }
-                    is UpdateDownloadPhase.Downloading -> DialogActionButton(
-                        text = stringResource(R.string.update_download_cancel),
-                        role = DialogActionRole.Cancel,
-                        animateLabel = true,
-                        waitForLabel = true,
-                        closeBeforeClick = false,
-                    ) { closeUpdateDialog() }
-                    is UpdateDownloadPhase.Completed -> DialogActionButton(
-                        text = stringResource(R.string.update_install),
-                        role = DialogActionRole.Primary,
-                        animateLabel = true,
-                        waitForLabel = true,
-                    ) { installUpdateApk(downloadPhase.apkFile) }
-                    is UpdateDownloadPhase.Failed -> DialogActionButton(
-                        text = stringResource(R.string.update_retry),
-                        role = DialogActionRole.Primary,
-                        animateLabel = true,
-                        waitForLabel = true,
-                    ) { activeCandidate?.let { startApkDownload(it) } }
-                },
-                if (downloadPhase is UpdateDownloadPhase.Completed || downloadPhase is UpdateDownloadPhase.Failed) {
-                    DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) {
-                        closeUpdateDialog()
-                    }
-                } else {
-                    null
-                },
+            actions = updateDialogActions(
+                phase = downloadPhase,
+                onRetry = { activeCandidate?.let { startApkDownload(it) } },
+                onInstall = { installUpdateApk(it) },
+                onCancel = { closeUpdateDialog() },
             ),
         )
     }
+}
+
+// 重试、安装和取消各占固定位置。重试退出时不能变成取消下载，取消则始终可用。
+@Composable
+internal fun updateDialogActions(
+    phase: UpdateDownloadPhase?,
+    onRetry: () -> Unit,
+    onInstall: (File) -> Unit,
+    onCancel: () -> Unit,
+): List<DialogActionButton> {
+    val failed = phase is UpdateDownloadPhase.Failed
+    val apk = (phase as? UpdateDownloadPhase.Completed)?.apkFile
+    return listOf(
+        DialogActionButton(
+            text = stringResource(R.string.update_retry),
+            role = DialogActionRole.Primary,
+            visible = failed,
+            enabled = failed,
+            onClick = onRetry,
+        ),
+        DialogActionButton(
+            text = stringResource(R.string.update_install),
+            role = DialogActionRole.Primary,
+            visible = apk != null,
+            enabled = apk != null,
+        ) { apk?.let(onInstall) },
+        DialogActionButton(
+            text = stringResource(
+                if (phase is UpdateDownloadPhase.Downloading) R.string.update_download_cancel else R.string.common_cancel,
+            ),
+            role = DialogActionRole.Cancel,
+            animateLabel = true,
+            closeBeforeClick = failed || apk != null,
+            onClick = onCancel,
+        ),
+    )
 }
 
 /**

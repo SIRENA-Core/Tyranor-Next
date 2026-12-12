@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.res.stringResource
+import com.tyranor.next.ui.settings.UpdateDownloadPhase
+import com.tyranor.next.ui.settings.updateDialogActions
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -63,22 +67,21 @@ class CoverAndSettingsNarrowUiTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun changingActionWaitsForOutgoingLabel() {
-        val downloading = mutableStateOf(false)
+    fun retryNeverBecomesCancelDuringDownloadTransition() {
+        val phase = mutableStateOf<UpdateDownloadPhase>(UpdateDownloadPhase.Failed("failed"))
         val cancels = AtomicInteger()
+        lateinit var retry: String
+        lateinit var cancel: String
         composeRule.setContent {
             TyranorNextTheme {
-                val active = downloading.value
+                retry = stringResource(R.string.update_retry)
+                cancel = stringResource(R.string.update_download_cancel)
                 DialogActionButtons(
-                    actions = listOf(
-                        DialogActionButton(
-                            text = if (active) "Cancel download" else "Retry",
-                            role = if (active) DialogActionRole.Cancel else DialogActionRole.Primary,
-                            animateLabel = true,
-                            waitForLabel = true,
-                        ) {
-                            if (active) cancels.incrementAndGet() else downloading.value = true
-                        },
+                    actions = updateDialogActions(
+                        phase = phase.value,
+                        onRetry = { phase.value = UpdateDownloadPhase.Downloading(0, 1) },
+                        onInstall = { error("Unexpected install") },
+                        onCancel = { cancels.incrementAndGet() },
                     ),
                 )
             }
@@ -86,16 +89,17 @@ class CoverAndSettingsNarrowUiTest {
         composeRule.waitForIdle()
         composeRule.mainClock.autoAdvance = false
         try {
-            composeRule.onNodeWithText("Retry").performClick()
+            composeRule.onNodeWithText(retry).performClick()
             composeRule.mainClock.advanceTimeByFrame()
-            val cancel = composeRule.onNodeWithText("Cancel download")
-            if (composeRule.onAllNodesWithText("Retry").fetchSemanticsNodes().isNotEmpty()) {
-                cancel.assertIsNotEnabled().performTouchInput { click() }
-                assertEquals(0, cancels.get())
+            if (composeRule.onAllNodesWithText(retry).fetchSemanticsNodes().isNotEmpty()) {
+                composeRule.onNodeWithText(retry).assertIsNotEnabled().performTouchInput { click() }
             }
-            composeRule.mainClock.advanceTimeBy(1_500)
-            cancel.performClick()
+            assertEquals(0, cancels.get())
+            composeRule.onNodeWithText(cancel).assertIsEnabled().performTouchInput { click() }
             assertEquals(1, cancels.get())
+            composeRule.mainClock.advanceTimeBy(1_500)
+            composeRule.onNodeWithText(retry).assertDoesNotExist()
+            composeRule.onNodeWithText(cancel).assertIsEnabled()
         } finally {
             composeRule.mainClock.autoAdvance = true
         }

@@ -18,9 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +51,6 @@ internal data class DialogActionButton(
     val closeBeforeClick: Boolean = role == DialogActionRole.Cancel,
     val modifier: Modifier = Modifier,
     val animateLabel: Boolean = false,
-    // 当文案变化也切换操作时，等待旧文案离开组合再接受点击。
-    val waitForLabel: Boolean = false,
     @param:DrawableRes val leadingIcon: Int? = null,
     // null 表示常驻操作，显式传入布尔值时使用展开/收起过渡。
     val visible: Boolean? = null,
@@ -118,21 +113,17 @@ internal fun DialogActionButton(
     val enabledProgress = rememberControlEnabledProgress(action.enabled).value
     val backgroundColor = lerp(neutralSurface, container, enabledProgress)
     val labelColor = lerp(paper?.inkMuted ?: neutralText.copy(alpha = 0.38f), content, enabledProgress)
-    val labels = if (action.animateLabel && action.waitForLabel) {
-        remember { mutableStateMapOf<String, Unit>() }
-    } else null
-    val interactive = action.enabled && labels?.keys?.any { it != action.text } != true
     val shape = AppComponentShape
     Box(
         modifier = modifier.then(action.modifier)
             .fillMaxWidth()
             .heightIn(min = 46.dp)
-            .pressSquish(enabled = interactive, refuse = true)
+            .pressSquish(enabled = action.enabled, refuse = true)
             .clip(shape)
             .background(backgroundColor)
             .then(if (paper == null) Modifier.glassBorder(shape) else Modifier)
             .clickable(
-                enabled = interactive,
+                enabled = action.enabled,
                 role = Role.Button,
                 interactionSource = null,
                 indication = null,
@@ -153,15 +144,7 @@ internal fun DialogActionButton(
                 Icon(painterResource(icon), contentDescription = null, tint = labelColor, modifier = Modifier.size(16.dp))
             }
             if (action.animateLabel) {
-                BlurCrossfade(action.text, contentAlignment = Alignment.Center) { text ->
-                    if (labels != null) {
-                        DisposableEffect(labels, text) {
-                            labels[text] = Unit
-                            onDispose { labels.remove(text) }
-                        }
-                    }
-                    label(text)
-                }
+                BlurCrossfade(action.text, contentAlignment = Alignment.Center) { label(it) }
             } else {
                 label(action.text)
             }
