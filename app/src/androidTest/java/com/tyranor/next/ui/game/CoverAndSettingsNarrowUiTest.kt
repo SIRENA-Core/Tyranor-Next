@@ -11,7 +11,18 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
@@ -116,6 +127,63 @@ class CoverAndSettingsNarrowUiTest {
         }
         composeRule.onNodeWithText(context.getString(R.string.common_close)).assertIsNotEnabled()
         composeRule.onNodeWithText(context.getString(R.string.game_search)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun storedCredentialRemainsEditableWithScrollableActions() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val submitted = java.util.concurrent.atomic.AtomicReference<String>()
+        composeRule.setContent {
+            TyranorNextTheme {
+                CredentialTokenDialog(
+                    titleRes = R.string.auth_vndb_token_title,
+                    instructionsRes = R.string.auth_vndb_token_instructions,
+                    missingRes = R.string.auth_vndb_token_missing,
+                    savedRes = R.string.auth_vndb_token_saved,
+                    authVersion = 1L,
+                    readStoredToken = { "stored_token" },
+                    hasStoredCredential = { true },
+                    clearCredential = {},
+                    confirmToken = { _, token ->
+                        submitted.set(token)
+                        CredentialDialogOutcome.Saved
+                    },
+                    onDismiss = {},
+                )
+            }
+        }
+        val clear = context.getString(R.string.auth_token_clear)
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText(clear).fetchSemanticsNodes().isNotEmpty() }
+        val input = composeRule.onNode(hasSetTextAction(), useUnmergedTree = true)
+        input.performScrollTo().assertIsDisplayed().performClick()
+        // 设备验收时显式要求软键盘，普通测试仍允许使用硬件键盘。
+        if (InstrumentationRegistry.getArguments().getString("require_credential_ime") == "true") {
+            check(android.os.Build.VERSION.SDK_INT >= 30)
+            composeRule.waitUntil(5_000) {
+                composeRule.runOnUiThread {
+                    android.view.inspector.WindowInspector.getGlobalWindowViews().any { view ->
+                        (view.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.ime())?.bottom ?: 0) > 0
+                    }
+                }
+            }
+            // 系统输入法的进场由 Android 驱动，Compose 测试时钟不会等待窗口调整完成。
+            InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(500, 5_000)
+        }
+        composeRule.waitForIdle()
+        input.performScrollTo().assertIsDisplayed().performTextReplacement("edited_token")
+        val cancel = context.getString(R.string.common_cancel)
+        // 合并树会把滚动语义并入全屏遮罩，手势必须落在操作区自身。
+        val actions = composeRule.onNode(hasScrollAction() and hasAnyDescendant(hasText(cancel)), useUnmergedTree = true)
+        val last = composeRule.onNodeWithText(cancel)
+        val first = composeRule.onNodeWithText(context.getString(R.string.common_confirm))
+        // 矮窗口一次手势可能滚不到末尾。
+        repeat(8) { if (!last.isDisplayed()) actions.performTouchInput { swipeUp() } }
+        last.assertIsDisplayed()
+        composeRule.onNodeWithText(clear, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        repeat(8) { if (!first.isDisplayed()) actions.performTouchInput { swipeDown() } }
+        first.assertIsDisplayed().performClick()
+        composeRule.waitUntil(5_000) { submitted.get() != null }
+        assertEquals("edited_token", submitted.get())
     }
 
     @Test

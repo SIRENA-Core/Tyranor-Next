@@ -167,6 +167,7 @@ internal fun CredentialTokenDialog(
         // BK-56）
         onDismissRequest = { if (!busy) onDismiss() },
         dismissEnabled = !busy,
+        textScrollEnabled = true,
         title = { Text(title, style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
