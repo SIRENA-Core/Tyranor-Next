@@ -54,6 +54,8 @@ internal data class DialogActionButton(
     // null 表示常驻操作，显式传入布尔值时使用展开/收起过渡。
     val visible: Boolean? = null,
     val secondaryColor: Color? = null,
+    // 在退场前复查实时状态，避免异步操作开始后、重组前仍能关闭。
+    val enabledNow: (() -> Boolean)? = null,
     val onClick: () -> Unit,
 )
 
@@ -122,6 +124,7 @@ internal fun DialogActionButton(
                 interactionSource = null,
                 indication = null,
                 onClick = {
+                    if (action.enabledNow?.invoke() == false) return@clickable
                     if (action.closeBeforeClick && exit != null) exit.closeThen(action.onClick)
                     else action.onClick()
                 },

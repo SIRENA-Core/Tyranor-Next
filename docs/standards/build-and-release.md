@@ -115,8 +115,22 @@ git restore --worktree --source=HEAD -- \
   | CMVS | 默认路径即比对 | **是** | 无 |
   | Sena | `--local-static` | **是** | **无**（不支持 `--source-root` / `--fetch-source`） |
 
-  对 Ethornell，`--local-static` 校验 provenance 里的 ABI、vendored 头哈希、`Cargo.lock` 哈希字段与
-  运行库哈希，传入 `--apk` 时才额外校验 APK 内运行库字节；只有 `--source-root` 或 `--fetch-source`
+  对 Ethornell，`--local-static` 是**静态 ELF 与打包依赖闭包**门禁，不只是哈希核对：它强制要求
+  `--ndk`（缺参直接拒绝，provenance-only 不算静态验收），并用该 NDK 的工具链解析运行库，检查
+  ELF 头与 ABI、`PT_LOAD` 段按 **16 KiB** 页对齐、动态符号表包含宿主解析的必需符号、以及
+  `DT_NEEDED` 依赖闭包落在允许清单内；此外才校验 provenance 里的 ABI、vendored 头哈希、
+  `Cargo.lock` 哈希字段与运行库哈希，传入 `--apk` 时才额外校验 APK 内运行库字节与其依赖闭包。
+  因此**即使运行库哈希正确**，缺必需符号、段对齐不足或依赖越界仍会让自动发版校验失败——
+  别把哈希与清单检查当成完整门槛。
+  只有 `--source-root` 或 `--fetch-source`
   会遍历源码并比对入库文件。Sena 只有静态路径且会比对本地补丁，因此补丁一旦被改成 CRLF 会直接
   报哈希不符——这也是它同样需要 `eol=lf` 的原因。不要把任一引擎的静态校验当成另一引擎的
   锁文件或补丁完整性门禁。
+## 已知边界（不追，别再当待办重提）
+
+以下几项是当前实现的有意取舍，改动它们需要单独评审，不要在一次构建链或引擎补丁 PR 里顺手改：
+
+- **`--allow-unsynced-fork` 的产物不能作为发版来源。** 它只跳过「fork `master` 是否已包含固定 `FORK_COMMIT`」这项**来源可得性**校验，构建目标提交本身不变，因此不能说产物与 `BUILD.md` 记录的基线不同源。禁用它的理由是：该选项使**来源的持久可得性未经校验确认**——脚本没有验证过 fork 上能否长期取回该提交，别人可能无法据记录复现；即使实际上 fork 已包含它，这次构建也没有确认过。脚本会打印 warning，产物不得作为发版来源。**适用范围**：「目标仍是固定基线」只对默认目标、或显式用 `--ref` 指定 `FORK_COMMIT` 成立；若 `--ref` 指向别的提交，脚本会跳过应用宿主补丁并额外打印 warning——跳过应用不等于移除，若所选提交本身已含这些补丁，产物是否带 Android 宿主选项与引擎修复取决于该提交，此时产物与记录的基线不同，同样不能入库或发版。
+- **`.gitattributes` 只影响之后的检出，不重写已有工作区。** 老 checkout 里的文件仍是 CRLF 时，按上文「行尾属性与旧检出恢复」人工处理；不要在构建脚本里加自动 `git checkout --`/`reset --hard` 去"修好"用户的工作区。
+- **从干净 clone 直接 `assembleDebug` 会失败。** 两个校验任务的输入要求不同，别把前者通过当成两级输入都已就绪：`:app:verifySiglusRuntimePackSources` **只**检查清单里列出的库文件（siglus 为 `libsiglus.so`）是否存在于 `build/siglus-runtime/`（或 `SIGLUS_RUNTIME_DIR` 指向的目录），目录里只有库、没有 `siglus-provenance.json` 时它仍会通过；`:app:verifySiglusRuntimePackContainer` 依赖前者打包出的暂存容器，并额外要求 `siglus-provenance.json` 可被解析（缺失即失败），据此比对容器内 `libsiglus.so` 的 SHA-256，再用 NDK 的 `llvm-nm` 校验宿主解析的动态符号齐全。见 [Siglus 运行库构建说明](../../engine/patches/siglus/README.md)。CI 会准备；本地从零构建必须先做这一步，这是输入缺失而不是构建缺陷。
+- **Ethornell 的 provenance 校验目前不比对补丁文件哈希。** 两种模式覆盖面不同：自动发版用的 `--local-static` 只比对运行库字节与 vendored ABI 头、检查源码清单结构以及清单里记录的两个 `Cargo.lock` 哈希字段是否自洽，**不遍历源码、也不读 `Cargo.lock` 文件本身**；只有 `--source-root` / `--fetch-source` 才遍历源码并逐文件比对（见上文「静态校验与严格来源校验」的区分）。注意严格模式的「逐文件」也**只覆盖 inventory policy 纳入的文件**：`tools/ethornell/verify_provenance.py` 的 `INVENTORY_POLICY`（`cargo-workspace-build-inputs-v1`）按 `EXCLUDED_PARTS`（`target`/`dist`/`raw`/`.git`/`testcase`/`reverse`/`out` 等目录）与 `EXCLUDED_SUFFIXES`（`.so`/`.zip`/字体/归档等）排除条目；被排除目录里若出现 `.rs`/`.sh`/`.h`/`.hpp`/`.toml`/`Cargo.lock` 会 fail-closed 要求复核，其余则不在比对范围内（例如 `raw/` 下的反向工程 C 源码刻意排除在 Rust 构建边界之外）。**该 fail-closed 检查只覆盖 `git ls-files --stage` 枚举到的跟踪文件**——未被 Git 跟踪或被忽略的文件（如 `--source-root` 工作区里的 `target/example.rs`）既不在 inventory 内、也不会触发复核，因此不能把它当作「工作区内所有文件都已被校验」的保证。两种模式都不看 `tools/ethornell/patches/`：那九个补丁被改动不会被这个门禁发现（CMVS 与 Sena 会比对补丁哈希）。在补齐之前，Ethornell 补丁的完整性只能靠评审与 `git diff` 核对。

@@ -320,6 +320,7 @@ failed identity_sha256=<64hex> token=<session token>
 - **本测试独有 close code**=`00 01 80 68 80 69 17`：并非直接把工具 `request-close` profile 当成保证 Closed。
   - `ethornell-script/src/vm_opcode.rs::push_byte`：`00 01` 压入 Int(1)。
   - `ethornell-vm/src/native_call.rs::SYS_SET_NATIVE_CLOSE_MODE`：`80 68` 消费一个 BOOL_VALUE，void，Continue。
+
   - `SYS_REQUEST_WINDOW_CLOSE`：`80 69` 无参数、void，Continue。
   - `ethornell-app/src/lib.rs::handle_host_window_close`：mode 非零才允许 close；默认零仅排 native event2，因此工具原 `request-close` 本身不保证 Closed。
   - `host_runtime.rs::step` 处理 pending close，`close` 排 kind=3；`17` 顶层 ret。
@@ -424,3 +425,32 @@ adb -s $serial shell am instrument -w -r `
 API 29 若隔离包不是 legacy 模式，相关探针会按 assumption 跳过；这表示测试未执行，不算通过。
 
 `folderPickerAcceptsSharedProviderPathAndRejectsPrivateProviderPath` also requires API 29+, while the symlink-boundary test has no SDK gate. The path picker busy-state probes (`saveIsBlockedUntilPathResolutionCompletes`, `backCancelsPendingPathSelectionWithoutApplyingIt`, `closeCancelsPendingPathSelectionWithoutApplyingIt`) use a delayed provider and the same isolated package plus opt-in argument.
+
+## AliceSoft 补丁层共享存储验收
+
+`GamePatchOverlayDeviceTest` 在 Android 13+、arm64 真机的共享 `Download` 存储建立随机夹具，验证安装/卸载字节恢复、手工构造的安装与卸载中断现场恢复、路径逃逸拒绝、目录符号链接拒绝、以及「按手工构造的 AliceHub 格式账本卸载」与较大文件替换。该用例由测试自己写入 JSON，再由本应用卸载；它**不**读取 AliceHub 实际生成的账本，也**未**验证 AliceHub 能否卸载本应用写入的记录，因此真实的双向互操作验证尚未执行。测试要求显式 `patch_device_acceptance=true`、目标包名与 instrumentation target 匹配、`MANAGE_EXTERNAL_STORAGE` 已授权；环境不匹配或权限缺失时失败，不把 skip 算验收通过。注意：代码里的设备筛查只排除模拟器指纹（`generic`/`unknown`），通过该筛查不等于证明了设备是物理设备——「在本机真机上执行」须由操作人员核实并记入验收记录。
+
+2026-12-11 在 iQOO Neo9（V2338A / Android 17 / API 37 / arm64-v8a，serial `10ADCT0KYE000RN`）使用隔离包 `com.tyranor.next.patchtest`、显式 opt-in 与本类过滤执行：runner 终端汇总 `OK (9 tests)`，其中 7 项正常通过、2 项 assumption-skip。符号链接用例因共享存储拒绝创建 symlink 而跳过；首轮未传 `patch_source_root`，真实样本用例跳过。随后传入设备已有的哈希匹配 Rance 10 v0.491.A base/Ams patch 副本，单独运行 `aliceSoftRance10AmsPatchRestoresMatchedReleaseFilesOnSharedStorage`，runner 汇总 `OK (1 test)`。构建/安装后 runner 的终端输出是本次执行结果；本机 Gradle 留存的 XML/log 是先前漏 opt-in 的旧失败执行，不作为结果来源。样本用例验证共享存储副本上的覆盖、原件备份、补丁内容与字节级卸载还原，不启动商业游戏。
+
+有两处 **assumption-skip**，都不算通过：
+
+1. 共享存储不支持创建符号链接时，`aSymlinkedDirectoryInsideTheGameRootIsRefused` 跳过；
+2. 没有通过 `patch_source_root` 提供真实样本时，`aliceSoftRance10AmsPatchRestoresMatchedReleaseFilesOnSharedStorage` 跳过。该用例要求该目录下的 `base/`（`AliceStart.ini`、`Rance10.ain`、`Rance10EX.ex`、`Rance10Pact.afa`）与 `patch/`（`Rance10.ain`、`Rance10EX.ex`、`Rance10AmsIcons.afa`）逐文件 SHA-256 与用例内常量一致，否则直接失败而不是跳过。
+
+恢复用例只验证预先构造的账本/日志/文件状态由 `open(recover=true)` 收尾，不模拟操作系统杀进程，也不证明突然终止时的实际落盘时序。符号链接用例不单独证明 `ATOMIC_MOVE` 一定成功，生产实现允许退化到普通 move；静态链接拒绝也不构成并发替换路径的竞态保证。
+
+```bash
+TYRANOR_APPLICATION_ID=com.tyranor.next.patchtest ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+adb -s '<PDVM00 serial>' install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s '<PDVM00 serial>' install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s '<PDVM00 serial>' shell appops set com.tyranor.next.patchtest MANAGE_EXTERNAL_STORAGE allow
+adb -s '<PDVM00 serial>' shell am instrument -w -r \
+  -e patch_device_acceptance true \
+  -e motion_target_package com.tyranor.next.patchtest \
+  -e class com.tyranor.next.core.patch.GamePatchOverlayDeviceTest \
+  com.tyranor.next.patchtest.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+真实样本用例需要额外传 `-e patch_source_root <存放 base/ 与 patch/ 的目录>`（只接受 `Download/tyn-alicesoft-acceptance/` 之下已存在的目录），因此在 PDVM00 上只跑其余用例时不传该参数即可。
+
+记录设备型号、API、ABI、每项测试通过/跳过情况及 runner 汇总。测试只删除 `Download/tyn-patch-acceptance/<随机名>` 自有夹具；清理失败会使测试失败；进程崩溃时可能残留该夹具，需手工清理。结果仅适用于执行的共享存储与 Android 构建，不能替代 AliceSoft 商业游戏兼容验收。
