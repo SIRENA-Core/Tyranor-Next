@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -109,6 +110,9 @@ internal fun DialogActionButton(
         DialogActionRole.Danger -> DangerFill to OnDangerFill
         DialogActionRole.Cancel -> neutralSurface to neutralText
     }
+    val enabledProgress = rememberControlEnabledProgress(action.enabled).value
+    val backgroundColor = lerp(neutralSurface, container, enabledProgress)
+    val labelColor = lerp(paper?.inkMuted ?: neutralText.copy(alpha = 0.38f), content, enabledProgress)
     val shape = AppComponentShape
     Box(
         modifier = modifier.then(action.modifier)
@@ -116,7 +120,7 @@ internal fun DialogActionButton(
             .heightIn(min = 46.dp)
             .pressSquish(enabled = action.enabled, refuse = true)
             .clip(shape)
-            .background(if (action.enabled) container else neutralSurface)
+            .background(backgroundColor)
             .then(if (paper == null) Modifier.glassBorder(shape) else Modifier)
             .clickable(
                 enabled = action.enabled,
@@ -132,7 +136,6 @@ internal fun DialogActionButton(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val labelColor = if (action.enabled) content else paper?.inkMuted ?: neutralText.copy(alpha = 0.38f)
         val label: @Composable (String) -> Unit = { text ->
             Text(text, color = labelColor, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         }

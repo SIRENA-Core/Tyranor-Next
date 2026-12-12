@@ -21,13 +21,14 @@ TEXT_BUTTONS = {
 DIALOG = "Dialog"
 # Calls that make a self-drawn Dialog container body content. Inline actions in such a
 # container are the documented exception, so its text buttons are not reported.
-BODY_CONTENT = {
+LIST_CONTAINERS = {
+    "LazyColumn", "LazyRow", "LazyVerticalGrid", "LazyHorizontalGrid",
+    "LazyVerticalStaggeredGrid", "LazyHorizontalStaggeredGrid",
+}
+BODY_CONTENT = LIST_CONTAINERS | {
     "Text", "BasicText", "TextField", "OutlinedTextField", "BasicTextField",
-    "SelectionContainer", "Image", "Icon", "AsyncImage", "LazyColumn", "LazyRow",
-    "LazyVerticalGrid", "LazyHorizontalGrid", "LazyVerticalStaggeredGrid",
-    "LazyHorizontalStaggeredGrid", "Switch", "Checkbox", "RadioButton", "Slider",
-    "CircularProgressIndicator", "LinearProgressIndicator", "Divider",
-    "HorizontalDivider", "VerticalDivider",
+    "SelectionContainer", "Image", "Icon", "AsyncImage", "Switch", "Checkbox", "RadioButton", "Slider",
+    "CircularProgressIndicator", "LinearProgressIndicator",
 }
 OPENERS = {"(", "{", "["}
 CLOSERS = {")", "}", "]"}
@@ -122,9 +123,17 @@ def footer_buttons(tokens, pairs, aliases, opening):
     # dialog's content region ends at that lambda's brace, not at the `)`.
     if opening_close + 1 < len(tokens) and tokens[opening_close + 1][0] == "{":
         closing = pairs.get(opening_close + 1, len(tokens))
+    # Keep list ancestry through item/items lambdas, including LazyColumn(...) { ... }.
+    list_blocks = set()
     stack = []
     for i in range(opening + 1, closing):
         value = tokens[i][0]
+        if aliases.get(value, value) in LIST_CONTAINERS and i + 1 < closing:
+            block = i + 1
+            if tokens[block][0] == "(":
+                block = pairs.get(block, closing) + 1
+            if block < closing and tokens[block][0] == "{":
+                list_blocks.add(block)
         if value in OPENERS:
             stack.append(i)
             continue
@@ -135,6 +144,8 @@ def footer_buttons(tokens, pairs, aliases, opening):
         if aliases.get(value, value) not in TEXT_BUTTONS:
             continue
         if i + 1 >= closing or tokens[i + 1][0] not in {"(", "{"}:
+            continue
+        if any(parent in list_blocks for parent in stack):
             continue
         block = stack[-1] if stack else opening
         stop = pairs.get(block, closing)

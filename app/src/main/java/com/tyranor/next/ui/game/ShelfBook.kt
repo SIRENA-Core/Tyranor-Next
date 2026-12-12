@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import com.tyranor.next.ui.common.DialogActionButtons
+import com.tyranor.next.ui.common.limitDialogActionsHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -1481,7 +1482,7 @@ private fun ShelfBookLeafPage(
                         }
                         DialogActionButtons(
                             actions = spec.actions,
-                            modifier = Modifier.padding(top = 10.dp),
+                            modifier = Modifier.limitDialogActionsHeight().padding(top = 10.dp),
                             exit = pages.exit,
                         )
                     }
