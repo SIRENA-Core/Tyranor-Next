@@ -326,6 +326,7 @@
 
     <string name="home_recent_empty">No recently opened games</string>
     <string name="home_quick_launch">Add to Home</string>
+    <string name="home_quick_launch_empty">No games available to add</string>
     <string name="home_empty_slot_content_description">Empty slot</string>
 
     <string name="engine_settings_save_content_description">Save settings</string>
