@@ -18,7 +18,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import com.tyranor.next.ui.common.DialogActionButtons
+import com.tyranor.next.ui.common.limitDialogActionsHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -188,9 +189,7 @@ import com.tyranor.next.theme.warmBookSerif
 import com.tyranor.next.ui.common.BookScrollClaspButton
 import com.tyranor.next.ui.common.LocalAppDialogHost
 import com.tyranor.next.ui.common.LocalDialogBodyExit
-import com.tyranor.next.ui.common.LocalDialogExit
 import com.tyranor.next.ui.common.NoIndication
-import com.tyranor.next.ui.common.SplitEndsActionRow
 import com.tyranor.next.ui.common.collectSettingAsState
 import com.tyranor.next.ui.common.isTabletScreen
 import com.tyranor.next.ui.common.shelfBookClothGrainBrush
@@ -1479,35 +1478,13 @@ private fun ShelfBookLeafPage(
                                 .padding(top = 12.dp)
                                 .then(if (spec.textScrollEnabled) Modifier.verticalScroll(rememberScrollState()) else Modifier),
                         ) {
-                            if (spec.showButtonRow) {
-                                CompositionLocalProvider(LocalDialogBodyExit provides pages.exit) { spec.text() }
-                            } else {
-                                CompositionLocalProvider(LocalDialogExit provides pages.exit, LocalDialogBodyExit provides pages.exit) { spec.text() }
-                            }
+                            CompositionLocalProvider(LocalDialogBodyExit provides pages.exit) { spec.text() }
                         }
-                        if (spec.showButtonRow) {
-                            val dismissButton = spec.dismissButton
-                            val actions = Modifier.fillMaxWidth().padding(top = 10.dp)
-                            if (spec.buttonArrangement == Arrangement.SpaceBetween && dismissButton != null) {
-                                SplitEndsActionRow(
-                                    modifier = actions,
-                                    leading = { CompositionLocalProvider(LocalDialogExit provides pages.exit) { dismissButton() } },
-                                    trailing = { CompositionLocalProvider(LocalDialogExit provides null) { spec.confirmButton() } },
-                                )
-                            } else {
-                                FlowRow(
-                                    modifier = actions,
-                                    horizontalArrangement = spec.buttonArrangement,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    itemVerticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CompositionLocalProvider(LocalDialogExit provides pages.exit) { dismissButton?.invoke() }
-                                    CompositionLocalProvider(LocalDialogExit provides if (dismissButton == null) pages.exit else null) {
-                                        spec.confirmButton()
-                                    }
-                                }
-                            }
-                        }
+                        DialogActionButtons(
+                            actions = spec.actions,
+                            modifier = Modifier.limitDialogActionsHeight().padding(top = 10.dp),
+                            exit = pages.exit,
+                        )
                     }
                 }
             }

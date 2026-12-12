@@ -53,6 +53,7 @@ internal fun RpgSaveFormatDialog(
             Text(stringResource(R.string.save_format_convert_title), style = MaterialTheme.typography.titleMedium)
         },
         text = {
+            exitHandle.capture()
             // 选项依次弹入
             ProvideEntrance {
             Column(
@@ -90,8 +91,6 @@ internal fun RpgSaveFormatDialog(
             }
             }
         },
-        // 选项已用 AppNavItem 承载，confirmButton 槽位必填故传空（只在此捕获弹窗退场控制器，不产生可见内容）
-        confirmButton = { exitHandle.capture() },
     )
 }
 

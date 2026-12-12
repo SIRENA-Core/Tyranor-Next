@@ -1,5 +1,7 @@
 package com.tyranor.next.ui.main
 
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import androidx.activity.compose.BackHandler
 import android.app.Activity
 import android.content.Intent
@@ -80,7 +82,6 @@ import com.tyranor.next.ui.common.MainOverlayLayer
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.RefreshRuntimeModulePlaytime
 import com.tyranor.next.ui.common.AppNavigationRail
-import com.tyranor.next.ui.common.DialogTextButton
 import com.tyranor.next.ui.common.motion.rotationMorphBlock
 import com.tyranor.next.ui.common.motion.LocalPageDepth
 import com.tyranor.next.ui.common.page.LocalBaseCovered
@@ -596,9 +597,9 @@ private fun LibraryCleanupDialog(
       title = { Text(stringResource(R.string.save_operation_failed), style = MaterialTheme.typography.titleMedium) },
       text = { Text(cleanupMessage, style = MaterialTheme.typography.bodyMedium) },
       textScrollEnabled = true,
-      confirmButton = {
-        DialogTextButton(stringResource(R.string.common_confirm), onClick = onDismiss)
-      },
+      actions = listOf(
+          DialogActionButton(stringResource(R.string.common_confirm), role = DialogActionRole.Primary, closeBeforeClick = true, onClick = onDismiss),
+      ),
     )
   }
 }

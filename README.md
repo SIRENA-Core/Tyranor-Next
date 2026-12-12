@@ -25,6 +25,9 @@
 </p>
 
 多种个性化设置（部分展示）
+
+应用弹窗与书页二级弹窗使用纵向通栏按钮，取消或关闭位于最下方。
+
 <p align="center">
   <img src="screenshots/index4.png" alt="Tyranor Next" width="900" />
 </p>

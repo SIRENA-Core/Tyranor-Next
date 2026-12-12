@@ -21,7 +21,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,8 +59,8 @@ import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.AppSectionCard
 import com.tyranor.next.ui.common.BottomInsetSpacer
 import com.tyranor.next.ui.common.ByteFormats
-import com.tyranor.next.ui.common.DialogTextButton
-import com.tyranor.next.ui.common.LocalDialogExit
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.TimeFormats
 import com.tyranor.next.ui.common.motion.BlurCrossfade
 import com.tyranor.next.ui.common.motion.DelayedProgress
@@ -115,15 +114,15 @@ internal fun GamePatchDialog(game: ScanGame, onDismiss: () -> Unit) {
         dismissEnabledNow = canDismiss,
         title = { Text(stringResource(R.string.game_dir_patch_title), style = MaterialTheme.typography.titleMedium) },
         text = { GamePatchContent(game = game, inBook = true, onBusyChange = { busy = it }) },
-        confirmButton = {
-            val exit = LocalDialogExit.current
-            CompositionLocalProvider(LocalDialogExit provides null) {
-                DialogTextButton(text = stringResource(R.string.common_close), enabled = !busy) {
-                    if (!canDismiss()) return@DialogTextButton
-                    if (exit != null) exit.closeThen(onDismiss) else onDismiss()
-                }
-            }
-        },
+        actions = listOf(
+            DialogActionButton(
+                text = stringResource(R.string.common_close),
+                role = DialogActionRole.Cancel,
+                enabled = !busy,
+                enabledNow = canDismiss,
+                onClick = onDismiss,
+            ),
+        ),
     )
 }
 
@@ -517,17 +516,15 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                     Text(stringResource(R.string.game_dir_patch_install_note), style = MaterialTheme.typography.bodyMedium, color = noteInk)
                 }
             },
-            confirmButton = {
-                DialogTextButton(text = stringResource(R.string.game_dir_patch_install_action)) {
+            actions = listOf(
+                DialogActionButton(text = stringResource(R.string.game_dir_patch_install_action), role = DialogActionRole.Primary) {
                     pending = null
                     runTask(label = writingStatusFormat.format(0, plan.files.size), format = writingStatusFormat) { onProgress ->
                         installedNoticeFormat.format(GamePatchService.install(context, game, staged, onProgress = onProgress).name)
                     }
-                }
-            },
-            dismissButton = {
-                DialogTextButton(text = stringResource(R.string.common_cancel), onClick = { discardPending() })
-            },
+                },
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel, onClick = { discardPending() }),
+            ),
         )
     }
 
@@ -543,10 +540,10 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
-            confirmButton = {
-                DialogTextButton(
+            actions = listOf(
+                DialogActionButton(
                     text = stringResource(R.string.game_dir_patch_uninstall_action),
-                    contentColor = MaterialTheme.colorScheme.error,
+                    role = DialogActionRole.Danger,
                     onClick = {
                         showUninstallConfirm = false
                         // 用点开确认框那一刻的记录做身份，避免把期间被换掉的补丁一起卸掉
@@ -559,11 +556,9 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                             }
                         }
                     },
-                )
-            },
-            dismissButton = {
-                DialogTextButton(text = stringResource(R.string.common_cancel), onClick = { showUninstallConfirm = false })
-            },
+                ),
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel, onClick = { showUninstallConfirm = false }),
+            ),
         )
     }
 
@@ -574,10 +569,10 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
             text = {
                 Text(stringResource(R.string.game_dir_patch_forget_message), style = MaterialTheme.typography.bodyMedium)
             },
-            confirmButton = {
-                DialogTextButton(
+            actions = listOf(
+                DialogActionButton(
                     text = stringResource(R.string.game_dir_patch_forget_action),
-                    contentColor = MaterialTheme.colorScheme.error,
+                    role = DialogActionRole.Danger,
                     onClick = {
                         showForgetConfirm = false
                         runTask(label = "") {
@@ -585,11 +580,9 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                             recordRemovedNotice
                         }
                     },
-                )
-            },
-            dismissButton = {
-                DialogTextButton(text = stringResource(R.string.common_cancel), onClick = { showForgetConfirm = false })
-            },
+                ),
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel, onClick = { showForgetConfirm = false }),
+            ),
         )
     }
 }

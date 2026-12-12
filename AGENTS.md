@@ -63,6 +63,7 @@ Room schema 变更须提交 `app/schemas/` 并添加显式 `Migration`；仅既�
 | `python tools/check-hardcoded-ui-strings.py` | 离线检查三语言字符串键与 Kotlin CJK 字面量 |
 | `python tools/check-motion-boundaries.py` | 检查业务页面是否绕开具名动效入口 |
 | `python tools/check-shelf-book-boundaries.py` | 检查「翻开的书」书页边界与禁止全局跳转约束 |
+| `python tools/check-dialog-actions.py` | 检查应用弹窗按钮区是否使用统一按钮声明 |
 | `./gradlew -p buildSrc graphicsResourcesRegression --no-daemon` | 验证图形资源归属与校验逻辑 |
 | `./gradlew :engine:jsHarness --no-daemon` | 用本地 Node.js 验证 Web v2 桥；也接入 `:engine:check`（本地/人工门禁） |
 | `./gradlew :engine:jsSaveIdentityHarness --no-daemon` | 用本地 Node.js 验证 MV v1/v2 存档身份判定；也接入 `:engine:check`（本地/人工门禁，与 `jsHarness` 同受 `-PskipJsHarness` 控制） |

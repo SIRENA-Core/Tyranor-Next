@@ -48,7 +48,8 @@ import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
-import com.tyranor.next.ui.common.DialogTextButton
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.NoRippleTextButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -463,12 +464,12 @@ internal fun RpgMakerRgssSettingsCard(
                 }
                 }
             },
-            confirmButton = {
-                DialogTextButton(text = stringResource(R.string.common_cancel), onClick = {
+            actions = listOf(
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) {
                     showRtpSourceDialog = false
                     pendingRtpType = null
-                })
-            },
+                },
+            ),
         )
     }
 
@@ -482,8 +483,13 @@ internal fun RpgMakerRgssSettingsCard(
                 )
             },
             text = { Text(stringResource(R.string.engine_settings_rpgm_rtp_clear_confirm)) },
-            confirmButton = {
-                DialogTextButton(text = stringResource(R.string.common_confirm), onClick = {
+            actions = listOf(
+                // 递归删目录：确认后立即回调，不动退场（原双按钮 confirm 的直接触发），
+                // 删完才收起弹窗，与「进度不丢」的写法一致
+                DialogActionButton(
+                    text = stringResource(R.string.common_confirm),
+                    role = DialogActionRole.Danger,
+                ) {
                     // clearRtp 会递归删目录：放 IO 线程，避免清除大 RTP 时卡住点击瞬间
                     scope.launch {
                         val cleared = withContext(Dispatchers.IO) {
@@ -502,11 +508,9 @@ internal fun RpgMakerRgssSettingsCard(
                         }
                         AppNotice.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
                     }
-                })
-            },
-            dismissButton = {
-                DialogTextButton(text = stringResource(R.string.common_cancel), onClick = { clearingRtpType = null })
-            },
+                },
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { clearingRtpType = null },
+            ),
         )
     }
 
@@ -520,16 +524,15 @@ internal fun RpgMakerRgssSettingsCard(
                 )
             },
             text = { Text(stringResource(R.string.engine_settings_rpgm_reset_confirm)) },
-            confirmButton = {
-                DialogTextButton(text = stringResource(R.string.common_confirm), onClick = {
+            actions = listOf(
+                // 恢复默认会丢掉用户调好的整节设置：归为危险动作，确认后立即执行
+                DialogActionButton(text = stringResource(R.string.common_confirm), role = DialogActionRole.Danger) {
                     showResetDialog = false
                     advancedExpanded = false
                     onSettings(EngineSettingsStore.RpgMaker())
-                })
-            },
-            dismissButton = {
-                DialogTextButton(text = stringResource(R.string.common_cancel), onClick = { showResetDialog = false })
-            },
+                },
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { showResetDialog = false },
+            ),
         )
     }
 }
