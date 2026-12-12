@@ -6,6 +6,8 @@ import com.tyranor.next.ui.common.DialogActionButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.click
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
@@ -59,6 +61,45 @@ class CoverAndSettingsNarrowUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun changingActionWaitsForOutgoingLabel() {
+        val downloading = mutableStateOf(false)
+        val cancels = AtomicInteger()
+        composeRule.setContent {
+            TyranorNextTheme {
+                val active = downloading.value
+                DialogActionButtons(
+                    actions = listOf(
+                        DialogActionButton(
+                            text = if (active) "Cancel download" else "Retry",
+                            role = if (active) DialogActionRole.Cancel else DialogActionRole.Primary,
+                            animateLabel = true,
+                            waitForLabel = true,
+                        ) {
+                            if (active) cancels.incrementAndGet() else downloading.value = true
+                        },
+                    ),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onNodeWithText("Retry").performClick()
+            composeRule.mainClock.advanceTimeByFrame()
+            val cancel = composeRule.onNodeWithText("Cancel download")
+            if (composeRule.onAllNodesWithText("Retry").fetchSemanticsNodes().isNotEmpty()) {
+                cancel.assertIsNotEnabled().performTouchInput { click() }
+                assertEquals(0, cancels.get())
+            }
+            composeRule.mainClock.advanceTimeBy(1_500)
+            cancel.performClick()
+            assertEquals(1, cancels.get())
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+    }
 
     @Test
     fun inputSettingsProfileButtonsWrapCleanlyAt360DpWidth() {

@@ -830,26 +830,34 @@ fun SettingsScreen(
             // 按钮随下载阶段变化：完成 / 失败阶段才多一个独立「取消」。
             // 版本列表 / 下载中阶段的「取消」原本就在即时回调的 confirm 槽（弹窗直接关闭，不先退场），
             // 安装与重试同样立即触发；完成 / 失败阶段的次要「取消」保持先退场再关闭。
-            // 阶段切换会复用同一按钮位置，文案与点击行为须同步更新，避免重试淡出时误取消下载。
+            // 同一位置的操作随阶段变化，旧文案退场前不受理新动作，避免重试期间误取消下载。
             actions = listOfNotNull(
                 when (downloadPhase) {
                     null -> DialogActionButton(
                         text = stringResource(R.string.common_cancel),
                         role = DialogActionRole.Cancel,
+                        animateLabel = true,
+                        waitForLabel = true,
                         closeBeforeClick = false,
                     ) { closeUpdateDialog() }
                     is UpdateDownloadPhase.Downloading -> DialogActionButton(
                         text = stringResource(R.string.update_download_cancel),
                         role = DialogActionRole.Cancel,
+                        animateLabel = true,
+                        waitForLabel = true,
                         closeBeforeClick = false,
                     ) { closeUpdateDialog() }
                     is UpdateDownloadPhase.Completed -> DialogActionButton(
                         text = stringResource(R.string.update_install),
                         role = DialogActionRole.Primary,
+                        animateLabel = true,
+                        waitForLabel = true,
                     ) { installUpdateApk(downloadPhase.apkFile) }
                     is UpdateDownloadPhase.Failed -> DialogActionButton(
                         text = stringResource(R.string.update_retry),
                         role = DialogActionRole.Primary,
+                        animateLabel = true,
+                        waitForLabel = true,
                     ) { activeCandidate?.let { startApkDownload(it) } }
                 },
                 if (downloadPhase is UpdateDownloadPhase.Completed || downloadPhase is UpdateDownloadPhase.Failed) {
