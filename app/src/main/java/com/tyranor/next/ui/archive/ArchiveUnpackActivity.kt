@@ -709,7 +709,7 @@ private fun ArchiveProgressDialog(vm: ArchiveViewModel, onDismissRequest: () -> 
         },
         actions = listOf(
             if (vm.working) {
-                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel, animateLabel = true) { vm.cancel() }
+                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel, closeBeforeClick = false, animateLabel = true) { vm.cancel() }
             } else {
                 DialogActionButton(
                     stringResource(R.string.common_done), DialogActionRole.Primary,

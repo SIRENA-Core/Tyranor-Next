@@ -595,6 +595,7 @@ internal fun AppAlertDialog(
                                     DialogActionButtons(
                                         actions = actions,
                                         modifier = Modifier
+                                            .limitDialogActionsHeight()
                                             .staggeredEntrance(2, distance = 14.dp, stepMillis = 45L)
                                             .padding(top = 14.dp),
                                         exit = exitController,

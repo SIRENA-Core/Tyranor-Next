@@ -1023,14 +1023,13 @@ private fun PlayStatusPickDialog(
             }
         },
         actions = buildList {
-            if (onRetry != null) {
-                add(
-                    DialogActionButton(
-                        stringResource(R.string.common_retry), DialogActionRole.Primary,
-                        enabled = !writing, leadingIcon = R.drawable.ic_game_scan, onClick = onRetry,
-                    ),
-                )
-            }
+            add(
+                DialogActionButton(
+                    stringResource(R.string.common_retry), DialogActionRole.Primary,
+                    visible = onRetry != null, enabled = !writing && onRetry != null,
+                    leadingIcon = R.drawable.ic_game_scan, onClick = { onRetry?.invoke() },
+                ),
+            )
             add(
                 DialogActionButton(
                     stringResource(R.string.game_play_status_unbind), DialogActionRole.Danger,
@@ -1238,6 +1237,7 @@ internal fun SubjectBindDialog(
             DialogActionButton(
                 text = stringResource(if (searching) R.string.game_searching else R.string.game_search),
                 role = DialogActionRole.Primary,
+                animateLabel = true,
                 enabled = keyword.trim().isNotEmpty() && !searching && !binding,
                 onClick = { search() },
             ),

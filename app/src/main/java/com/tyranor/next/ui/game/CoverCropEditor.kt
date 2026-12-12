@@ -1,5 +1,6 @@
 package com.tyranor.next.ui.game
 
+import com.tyranor.next.ui.common.limitDialogActionsHeight
 import com.tyranor.next.ui.common.DialogActionButtons
 import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.DialogActionButton
@@ -228,14 +229,14 @@ internal fun CoverCropEditor(
                 ),
                 DialogActionButton(
                     stringResource(R.string.game_book_notes_crop_reset), DialogActionRole.Secondary,
-                    enabled = active, onClick = crop::reset,
+                    enabled = active, secondaryColor = CoverCropForeground, onClick = crop::reset,
                 ),
                 DialogActionButton(
                     stringResource(R.string.game_book_notes_crop_cancel), DialogActionRole.Cancel,
                     enabled = active, closeBeforeClick = false, onClick = onCancel,
                 ),
             ),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.limitDialogActionsHeight().padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }
 }

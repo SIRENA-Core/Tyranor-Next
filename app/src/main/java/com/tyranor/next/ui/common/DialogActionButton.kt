@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -35,6 +36,8 @@ import com.tyranor.next.theme.OnDangerFill
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
 import com.tyranor.next.ui.common.motion.BlurCrossfade
+import com.tyranor.next.ui.common.motion.ExpandVisibility
+import com.tyranor.next.ui.common.motion.pressSquish
 
 internal enum class DialogActionRole { Primary, Secondary, Danger, Cancel }
 
@@ -48,8 +51,20 @@ internal data class DialogActionButton(
     val modifier: Modifier = Modifier,
     val animateLabel: Boolean = false,
     @param:DrawableRes val leadingIcon: Int? = null,
+    // null 表示常驻操作，显式传入布尔值时使用展开/收起过渡。
+    val visible: Boolean? = null,
+    val secondaryColor: Color? = null,
     val onClick: () -> Unit,
 )
+
+// Column 先测标题和操作区，再把剩余高度分给正文或取景区。
+internal fun Modifier.limitDialogActionsHeight(): Modifier = layout { measurable, constraints ->
+    val bounds = if (constraints.hasBoundedHeight) {
+        constraints.copy(maxHeight = (constraints.maxHeight / 2).coerceAtLeast(constraints.minHeight))
+    } else constraints
+    val child = measurable.measure(bounds)
+    layout(child.width, child.height) { child.placeRelative(0, 0) }
+}
 
 /** 保留非取消动作的语义顺序，取消类按钮统一放到末尾。 */
 @Composable
@@ -64,7 +79,13 @@ internal fun DialogActionButtons(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (action in actions.sortedBy { it.role == DialogActionRole.Cancel }) {
-            DialogActionButton(action = action, exit = exit)
+            if (action.visible == null) {
+                DialogActionButton(action = action, exit = exit)
+            } else {
+                ExpandVisibility(visible = action.visible) {
+                    DialogActionButton(action = action, exit = exit)
+                }
+            }
         }
     }
 }
@@ -81,7 +102,8 @@ internal fun DialogActionButton(
     val neutralSurface = paper?.washSubtle ?: DialogItemSurface
     val (container, content) = when (action.role) {
         DialogActionRole.Primary -> accent to (paper?.paperSurface ?: Color.White)
-        DialogActionRole.Secondary -> accent.copy(alpha = 0.14f) to (paper?.ink ?: accent)
+        DialogActionRole.Secondary -> (action.secondaryColor ?: accent).copy(alpha = 0.14f) to
+            (action.secondaryColor ?: paper?.ink ?: accent)
         DialogActionRole.Danger -> DangerFill to OnDangerFill
         DialogActionRole.Cancel -> neutralSurface to neutralText
     }
@@ -90,6 +112,7 @@ internal fun DialogActionButton(
         modifier = modifier.then(action.modifier)
             .fillMaxWidth()
             .heightIn(min = 46.dp)
+            .pressSquish(enabled = action.enabled, refuse = true)
             .clip(shape)
             .background(if (action.enabled) container else neutralSurface)
             .then(if (paper == null) Modifier.glassBorder(shape) else Modifier)

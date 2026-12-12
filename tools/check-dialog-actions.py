@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Keep Compose dialog footers on the typed DialogActionButton API."""
+"""Keep Compose dialog footers on the typed DialogActionButton API.
+
+Both the typed entries (AppAlertDialog / AppDialogSpec / DialogActionButtons) and the
+footer of a self-drawn `Dialog(...) { }` are checked; text buttons a self-drawn dialog
+renders inside body content stay allowed as inline actions.
+"""
 
 from pathlib import Path
 import re
@@ -13,6 +18,19 @@ TEXT_BUTTONS = {
     "DialogTextButton", "NoRippleTextButton", "NoRippleActionText", "TextButton",
     "OutlinedButton", "FilledTonalButton", "ElevatedButton", "Button", "NoRippleButton",
 }
+DIALOG = "Dialog"
+# Calls that make a self-drawn Dialog container body content. Inline actions in such a
+# container are the documented exception, so its text buttons are not reported.
+BODY_CONTENT = {
+    "Text", "BasicText", "TextField", "OutlinedTextField", "BasicTextField",
+    "SelectionContainer", "Image", "Icon", "AsyncImage", "LazyColumn", "LazyRow",
+    "LazyVerticalGrid", "LazyHorizontalGrid", "LazyVerticalStaggeredGrid",
+    "LazyHorizontalStaggeredGrid", "Switch", "Checkbox", "RadioButton", "Slider",
+    "CircularProgressIndicator", "LinearProgressIndicator", "Divider",
+    "HorizontalDivider", "VerticalDivider",
+}
+OPENERS = {"(", "{", "["}
+CLOSERS = {")", "}", "]"}
 TOKEN = re.compile(
     r'//[^\n]*|/\*|"""[\s\S]*?(?:"""|\Z)|"(?:\\.|[^"\\\n])*"'
     r"|'(?:\\.|[^'\\\n])*'|`[^\n`]+`|\w+|[^\s]"
@@ -52,18 +70,94 @@ def arguments(tokens, opening):
             if value == ")":
                 return
             start = i + 1
-        elif value in {"(", "{", "["}:
+        elif value in OPENERS:
             depth += 1
-        elif value in {")", "}", "]"}:
+        elif value in CLOSERS:
             depth -= 1
+
+
+def bracket_pairs(tokens):
+    """Map every opening bracket index to its closing bracket index."""
+    pairs, stack = {}, []
+    for i, (value, _) in enumerate(tokens):
+        if value in OPENERS:
+            stack.append(i)
+        elif value in CLOSERS and stack:
+            pairs[stack.pop()] = i
+    return pairs
+
+
+def call_end(tokens, pairs, start, stop):
+    """Index just past the call whose name sits at `start`, trailing lambda included."""
+    end = pairs.get(start + 1, stop)
+    if end + 1 < stop and tokens[end + 1][0] == "{":
+        end = pairs.get(end + 1, end)
+    return min(end + 1, stop)
+
+
+def body_content(tokens, pairs, aliases, block, stop):
+    """True when the block renders body content outside its buttons."""
+    i = block + 1
+    while i < stop:
+        name = aliases.get(tokens[i][0], tokens[i][0])
+        if name in TEXT_BUTTONS and i + 1 < stop and tokens[i + 1][0] in {"(", "{"}:
+            i = call_end(tokens, pairs, i, stop)
+            continue
+        if name in BODY_CONTENT:
+            return True
+        i += 1
+    return False
+
+
+def footer_buttons(tokens, pairs, aliases, opening):
+    """Yield text buttons that a self-drawn Dialog lays out in its footer.
+
+    The footer is the block that holds the buttons plus layout only: once the block
+    also renders body content (text, input, list, image, switch…), its text buttons
+    are the body's inline actions and stay allowed.
+    """
+    opening_close = pairs.get(opening, len(tokens))
+    closing = opening_close
+    # `Dialog(...) { content }`: the trailing lambda sits after the argument list, so the
+    # dialog's content region ends at that lambda's brace, not at the `)`.
+    if opening_close + 1 < len(tokens) and tokens[opening_close + 1][0] == "{":
+        closing = pairs.get(opening_close + 1, len(tokens))
+    stack = []
+    for i in range(opening + 1, closing):
+        value = tokens[i][0]
+        if value in OPENERS:
+            stack.append(i)
+            continue
+        if value in CLOSERS:
+            if stack:
+                stack.pop()
+            continue
+        if aliases.get(value, value) not in TEXT_BUTTONS:
+            continue
+        if i + 1 >= closing or tokens[i + 1][0] not in {"(", "{"}:
+            continue
+        block = stack[-1] if stack else opening
+        stop = pairs.get(block, closing)
+        if body_content(tokens, pairs, aliases, block, stop):
+            continue
+        yield tokens[i][1], f"{value} 位于自绘 Dialog 的操作区，请改用 DialogActionButtons 声明底部操作"
 
 
 def violations(source):
     tokens = list(code_tokens(source))
     aliases = {alias: name for name, alias in IMPORT_ALIAS.findall(source)}
-    for i, (value, start) in enumerate(tokens[:-1]):
+    pairs = bracket_pairs(tokens)
+    reported = set()
+    for i, (value, _) in enumerate(tokens[:-1]):
         host = aliases.get(value, value)
-        if host not in ACTION_POSITION or tokens[i + 1][0] != "(":
+        if tokens[i + 1][0] != "(":
+            continue
+        if host == DIALOG:
+            for offset, error in footer_buttons(tokens, pairs, aliases, i + 1):
+                if offset not in reported:
+                    reported.add(offset)
+                    yield offset, error
+        if host not in ACTION_POSITION:
             continue
         for index, arg in enumerate(arguments(tokens, i + 1)):
             name, offset = arg[0]
@@ -74,9 +168,10 @@ def violations(source):
             if not is_actions:
                 continue
             for j, (button, offset) in enumerate(arg[:-1]):
+                if offset in reported:
+                    continue
                 if aliases.get(button, button) in TEXT_BUTTONS and arg[j + 1][0] in {"(", "{"}:
                     yield offset, f"弹窗按钮区禁止使用 {button}，请声明 DialogActionButton"
-
 
 def main():
     paths = sorted(

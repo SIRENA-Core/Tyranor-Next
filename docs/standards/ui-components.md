@@ -343,7 +343,7 @@ Column(fillMaxSize)                                // 页面根
 
 - 标准应用弹窗及书页二级弹窗的底部操作通过 `actions: List<DialogActionButton>` 声明。自绘弹窗和有确认／取消操作区的底部抽屉复用 `DialogActionButtons`。
 - 每个按钮占满操作区宽度，最小高度 46dp，间距 8dp，统一使用 `AppComponentShape`。主操作使用 `Primary`（主题实底），次要选项使用 `Secondary`（浅色强调底），删除、覆盖等使用 `Danger`（红色实底），取消与关闭使用 `Cancel`（中性底）。声明主操作在前，布局将取消类动作排在最后。
-- 按钮区只接受 `DialogActionButton`，禁止使用 `TextButton`、`NoRippleTextButton` 或另写布局。Android CI 运行 `tools/check-dialog-actions.py`。按钮无涟漪和按压反馈，取消类默认先播放窗口退场或书页翻回再交付动作。关闭前有条件判断或异步处理时，保留既有的回调时机。
+- 按钮区只接受 `DialogActionButton`，禁止使用 `TextButton`、`NoRippleTextButton` 或另写布局。Android CI 运行 `tools/check-dialog-actions.py`。按钮无涟漪，按压反馈使用 `pressSquish`，取消类默认先播放窗口退场或书页翻回再交付动作。关闭前有条件判断或异步处理时，保留既有的回调时机。
 - 弹窗正文中的可点击组件（输入框、列表项、开关、单选等）必须禁用点击反馈：
   - 区域级：外层包 `CompositionLocalProvider(LocalIndication provides NoIndication)`（`NoIndication` 由 `ui/common` 提供）；
   - 单点级：对 `Modifier.clickable` 显式传 `indication = null`；

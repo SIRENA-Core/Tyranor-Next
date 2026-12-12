@@ -85,26 +85,24 @@ class TabletOverlayBoundsDeviceTest {
                 )
             }
         }
-        val choose = compose.onNodeWithText(context.getString(R.string.game_desktop_shortcut_crop_choose_image), useUnmergedTree = true)
+        val choose = compose.onNodeWithText(context.getString(R.string.game_desktop_shortcut_crop_choose_image))
         choose.assertIsDisplayed().performTouchInput { click() }
         compose.runOnIdle { assertEquals(1, picks); assertTrue(open) }
-        compose.onNodeWithText(context.getString(R.string.common_cancel), useUnmergedTree = true).assertIsDisplayed()
-        val confirm = compose.onNodeWithText(context.getString(R.string.common_confirm), useUnmergedTree = true)
+        compose.onNodeWithText(context.getString(R.string.common_cancel)).assertIsDisplayed()
+        val confirm = compose.onNodeWithText(context.getString(R.string.common_confirm))
             .assertIsDisplayed().assertIsNotEnabled() // Missing image: no export should be possible.
-        // The outer actions anchor opposite sides of the row, including in RTL. Test either
-        // side of the card boundary at the same height, clear of the corners and buttons.
+        // 合并语义节点覆盖整行按钮，右边距与卡片内边距一致。
         val first = choose.fetchSemanticsNode().boundsInRoot
         val last = confirm.fetchSemanticsNode().boundsInRoot
-        val rowRight = maxOf(first.right, last.right)
-        val rowWidth = rowRight - minOf(first.left, last.left)
         val density = context.resources.displayMetrics.density
-        assertTrue(rowWidth > 0 && rowWidth <= (420 - 36) * density + 2)
+        assertTrue(first.width > 0 && first.width <= (420 - 36) * density + 2)
+        assertTrue(last.bottom <= first.top)
         val title = compose.onNodeWithText(context.getString(R.string.game_desktop_shortcut_crop_title), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         val dialog = compose.onNode(isDialog())
         val root = dialog.fetchSemanticsNode().boundsInRoot
         val y = (title.center.y + first.center.y) / 2 - root.top
-        val rightEdge = rowRight + 18 * density - root.left
+        val rightEdge = first.right + 18 * density - root.left
         dialog.performTouchInput {
             click(Offset(rightEdge - 8 * density, y))
         }
