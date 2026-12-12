@@ -50,6 +50,10 @@ BOOK_SHARED_FUNCTIONS = {
         "KrkrOnlinePatchContent",
         "PatchEntryCard",
     ),
+    "ui/patch/GamePatchActivity.kt": (
+        "GamePatchDialog",
+        "GamePatchContent",
+    ),
     "ui/settings/PerGameSettingsScreen.kt": (
         "PerGameSettingsDialog",
         "PerGameSettingsView",
