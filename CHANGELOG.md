@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 修复 Bangumi 封面刮削与游玩状态条目绑定搜索无法召回受限（NSFW）条目的问题：`BangumiCoverService.searchCandidates` 透传 `Context`，已授权且未失效时附带 `Authorization: Bearer` 走 v0 `POST /v0/search/subjects`（`filter.nsfw = true`），并在 `401` 时静默回退匿名检索而不置位 `needsReauth`；无有效令牌时优先走匿名可用的旧版 `GET /search/subject/{kw}`（归一化 `http://` 封面地址、清洗路径斜杠，仅在 `404`/`410` 或非法路径段时兜底匿名 v0，避免 `5xx` 重复请求）；`fetchBestCover` 在已有 `bangumiId` 时优先直查 `GET /v0/subjects/{id}`。已通过 JVM 回归、Android CI 及实机验证。
+
 - 修复引擎补丁目录在 Windows `core.autocrlf=true` 下的行尾漂移与 provenance 输入校验不一致；固定来源构建默认验证 xsystem4 fork master 是否包含基线，只有本地验证可显式使用 `--allow-unsynced-fork`（该产物不可作为发版来源）。
 
 - YU-RIS 设置对齐内核 v0.5.9：新增「强制字体」与「兼容模式」（全局 + 单游戏覆盖），分别下发 `font_lock` / `compat_mode`（需宿主 0.2.0 在 `SETTINGS` 白名单转发）；单游戏设置补齐字体选择（跟随全局 / 未选择 / 单游戏字体，#258）；YU-RIS 字体选择保存原始本地路径、不复制，路径去空白后随设置下发（无法解析本地路径或不在共享存储的来源拒绝选择）；旧版本的应用私有字体路径在加载 / 解析时按「未选择」刷新，避免升级后启动失败。
