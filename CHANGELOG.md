@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 修复 Android 11 及以上仅有 SAF 树授权、尚未授予「所有文件访问」时，依赖目录路径的外置引擎与内置引擎因 `File.isDirectory` 或 `MediaStore.Downloads` 查询失败返回 `null` 而跳过权限门禁直接提示目录不可用的问题：共享门禁在缺失权限时回退到同一目录的候选本地路径或 MediaStore 下载判定并拉起授权（同时覆盖 Ren'Py 自动版本未校验分支），保留可移动存储 Kirikiri SAF 镜像免授权与 Ethornell 词法拒收边界。
+
 - 项目许可证由 GPL-2.0-only 升级为 GPL-3.0-or-later；各随包引擎运行库与第三方组件仍按各自许可证分发。
 
 - 构建时从 krsdl3-android 的固定 GitHub Release 下载 krkrsdl3 和 SDL3，校验两份库的 SHA-256。APK 内的运行库版本和分发路径保持不变。

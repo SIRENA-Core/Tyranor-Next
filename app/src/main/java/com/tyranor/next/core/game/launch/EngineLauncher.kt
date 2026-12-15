@@ -500,7 +500,7 @@ object EngineLauncher {
                 // 例外：Ren'Py 自动选版本却读不到 script_version 时，所选模块只来自可能过期的扫描记录
                 // （如只装了 8.6 运行时、库里仍记成 8.5 的游戏）。先申请存储权限，授权后再次启动会重新读取版本。
                 if (renpyModuleChoiceUnverified(game.engine, configuredRenpyVersion, scriptRenpyVersion) &&
-                    module.requiresGameDirectoryPath && path != null
+                    module.requiresGameDirectoryPath
                 ) {
                     requestGameStorageAccess(context, game, path)?.let { return it }
                 }
@@ -1159,34 +1159,53 @@ object EngineLauncher {
         a == b
     }
 
+    private fun openAllFilesAccessSettings(context: Context): LaunchResult.Failure =
+        if (AllFilesAccess.openSettings(context)) {
+            LaunchResult.Failure.AllFilesAccessRequested
+        } else {
+            LaunchResult.Failure.AllFilesAccessMissing
+        }
+
     /**
      * Native engines receive a real /storage path, so SAF tree grants are not enough on Android 11+.
      * Match RinneMobile's requirement: ask the user to enable "Manage all files" before launching.
      */
     private fun requestAllFilesAccessIfNeeded(context: Context, game: ScanGame, path: String): LaunchResult.Failure? {
-        if (!AllFilesAccess.isMissing()) return null
-        // A persisted SAF tree grant is sufficient for the mirror itself. Direct
-        // directory/MediaStore supplementation remains best-effort on restricted ROMs.
-        if (game.engine == EngineType.KIRIKIRI && GamePathUtils.isRemovableStoragePath(path)) return null
-        if (!needsAllFilesAccess(path)) return null
-
-        return if (AllFilesAccess.openSettings(context)) {
-            LaunchResult.Failure.AllFilesAccessRequested
-        } else {
-            LaunchResult.Failure.AllFilesAccessMissing
-        }
+        if (!shouldRequestAllFilesAccess(
+                engine = game.engine,
+                resolvedPath = path,
+                candidatePath = path,
+                isMediaStoreDownload = false,
+                allFilesAccessMissing = AllFilesAccess.isMissing(),
+            )
+        ) return null
+        return openAllFilesAccessSettings(context)
     }
 
     private fun requestGameStorageAccess(context: Context, game: ScanGame, path: String?): LaunchResult.Failure? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            return path?.let { requestAllFilesAccessIfNeeded(context, game, it) }
-        }
         if (path == null && game.engine == EngineType.ETHORNELL) return null
+        val uriText = game.uri.trim()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!AllFilesAccess.isMissing()) return null
+            // Android 11+ 仅有 SAF 树授权时，File.isDirectory 与 MediaStore 查询都可能因缺少「所有文件访问」
+            // 而返回 null；回退到同一目录的候选本地路径或 MediaStore 下载判定，避免跳过授权直接报 GameDirUnresolved。
+            val candidate = path ?: GamePathUtils.resolveLocalDirectoryCandidate(context, uriText)
+            val isDownload = candidate == null && GamePathUtils.isMediaStoreDownload(uriText)
+            if (!shouldRequestAllFilesAccess(
+                    engine = game.engine,
+                    resolvedPath = path,
+                    candidatePath = candidate,
+                    isMediaStoreDownload = isDownload,
+                    allFilesAccessMissing = true,
+                )
+            ) return null
+            return openAllFilesAccessSettings(context)
+        }
         // File.isDirectory 和 MediaStore 查询都可能因缺少旧版存储权限而失败。
-        val candidate = path ?: GamePathUtils.safUriToPath(game.uri)
+        val candidate = path ?: GamePathUtils.resolveLocalDirectoryCandidate(context, uriText)
         if (candidate == null) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-                !GamePathUtils.isMediaStoreDownload(game.uri)
+                !GamePathUtils.isMediaStoreDownload(uriText)
             ) return null
         } else {
             if (!needsAllFilesAccess(candidate)) return null
@@ -1315,14 +1334,38 @@ object EngineLauncher {
         }
     }
 
+    /** 判断 Android 11+ 启动前是否应请求「所有文件访问」权限（纯决策，供 JVM 单测）。 */
+    internal fun shouldRequestAllFilesAccess(
+        engine: EngineType,
+        resolvedPath: String?,
+        candidatePath: String?,
+        isMediaStoreDownload: Boolean,
+        allFilesAccessMissing: Boolean,
+        primaryRoot: String = PrimaryStorageRoot.get(),
+    ): Boolean {
+        if (!allFilesAccessMissing) return false
+        if (resolvedPath == null && engine == EngineType.ETHORNELL) return false
+        val target = resolvedPath ?: candidatePath
+        if (target == null) return isMediaStoreDownload
+        // A persisted SAF tree grant is sufficient for the mirror itself. Direct
+        // directory/MediaStore supplementation remains best-effort on restricted ROMs.
+        if (engine == EngineType.KIRIKIRI && GamePathUtils.isRemovableStoragePath(target)) return false
+        return needsAllFilesAccess(target, primaryRoot)
+    }
+
     /** 判断路径是否位于共享存储（原生引擎无法仅凭 SAF 授权读取），供启动前与手动添加目录共用。 */
-    internal fun needsAllFilesAccess(path: String): Boolean {
+    internal fun needsAllFilesAccess(
+        path: String,
+        primaryRoot: String = PrimaryStorageRoot.get(),
+    ): Boolean {
         val normalized = path.replace('\\', '/')
-        val primaryRoot = PrimaryStorageRoot.get()
+        val normalizedPrimaryRoot = primaryRoot.replace('\\', '/').trimEnd('/')
         return normalized == "/sdcard" ||
             normalized.startsWith("/sdcard/") ||
-            normalized == primaryRoot ||
-            normalized.startsWith("$primaryRoot/") ||
+            (normalizedPrimaryRoot.isNotEmpty() && (
+                normalized == normalizedPrimaryRoot ||
+                    normalized.startsWith("$normalizedPrimaryRoot/")
+                )) ||
             GamePathUtils.isRemovableStoragePath(normalized)
     }
 

@@ -47,7 +47,7 @@ object GamePathUtils {
     internal fun resolveLocalPath(context: Context, uriText: String, allowOtherProviders: Boolean = true): String? {
         safUriToPath(uriText)?.takeIf { it.startsWith('/') }?.let { return it }
         val uri = Uri.parse(uriText)
-        if (uri.scheme != "content") return null
+        if (!uri.scheme.equals("content", ignoreCase = true)) return null
         if (uri.authority == DOWNLOADS_AUTHORITY) {
             val id = documentId(uri) ?: return null
             // OEM provider 若对旧数字下载 ID 提供 _data，可继续使用该路径。
@@ -60,19 +60,33 @@ object GamePathUtils {
         return if (allowOtherProviders) queryDataPath(context, uri) else null
     }
 
-    /** 启动与存档共用实际目录判断，可移动存储上的 Kirikiri 可通过 SAF 镜像访问。 */
-    internal fun resolveLocalDirectory(context: Context, uriText: String, allowSafOnly: Boolean): String? {
+    /**
+     * 解析游戏 URI 对应的候选本地路径（不检查 `File.isDirectory`）。
+     * 供 [resolveLocalDirectory] 与缺少存储权限时的授权门禁共用，保持同一 provider 校验口径。
+     */
+    internal fun resolveLocalDirectoryCandidate(context: Context, uriText: String): String? {
         return try {
             val uri = Uri.parse(uriText)
             val externalStorage = uri.authority == EXTERNAL_STORAGE_AUTHORITY
-            if (uri.scheme == "content" && !externalStorage && uri.authority != DOWNLOADS_AUTHORITY &&
+            if (uri.scheme.equals("content", ignoreCase = true) && !externalStorage && uri.authority != DOWNLOADS_AUTHORITY &&
                 (!DocumentsContract.isTreeUri(uri) || DocumentFile.fromTreeUri(context, uri)?.exists() != true)
             ) return null
-            val path = resolveLocalPath(context, uriText) ?: return null
+            resolveLocalPath(context, uriText)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    /** 启动与存档共用实际目录判断，可移动存储上的 Kirikiri 可通过 SAF 镜像访问。 */
+    internal fun resolveLocalDirectory(context: Context, uriText: String, allowSafOnly: Boolean): String? {
+        return try {
+            val path = resolveLocalDirectoryCandidate(context, uriText) ?: return null
             if (File(path).isDirectory) return path
-            if (!allowSafOnly || !externalStorage || !isRemovableStoragePath(path) ||
-                !DocumentsContract.isTreeUri(uri)
-            ) return null
+            if (!allowSafOnly || !isRemovableStoragePath(path)) return null
+            val uri = Uri.parse(uriText)
+            if (uri.authority != EXTERNAL_STORAGE_AUTHORITY || !DocumentsContract.isTreeUri(uri)) return null
             path.takeIf { DocumentFile.fromTreeUri(context, uri)?.isDirectory == true }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -81,10 +95,14 @@ object GamePathUtils {
         }
     }
 
-    internal fun isMediaStoreDownload(uriText: String): Boolean {
+    internal fun isMediaStoreDownload(uriText: String): Boolean = try {
         val uri = Uri.parse(uriText)
-        return uri.scheme == "content" && uri.authority == DOWNLOADS_AUTHORITY &&
+        uri.scheme.equals("content", ignoreCase = true) && uri.authority == DOWNLOADS_AUTHORITY &&
             documentId(uri)?.let(::downloadMediaId) != null
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: RuntimeException) {
+        false
     }
 
     private fun documentId(uri: Uri): String? = try {
