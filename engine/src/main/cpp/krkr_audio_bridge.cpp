@@ -28,6 +28,7 @@ using CloseDevice = char (*)(AlcDevice*);
 using CurrentContext = AlcContext* (*)();
 using ContextDevice = AlcDevice* (*)(AlcContext*);
 using DeviceAction = void (*)(AlcDevice*);
+using ContextAction = void (*)(AlcContext*);
 
 std::atomic<bool> audioPaused{true};
 std::atomic<bool> oboeFramesSuppressed{false};
@@ -39,7 +40,10 @@ CurrentContext currentContext = nullptr;
 ContextDevice contextDevice = nullptr;
 DeviceAction pauseDevice = nullptr;
 DeviceAction resumeDevice = nullptr;
+ContextAction suspendContext = nullptr;
+ContextAction processContext = nullptr;
 std::vector<AlcDevice*> pausedDevices;
+std::vector<AlcContext*> suspendedContexts;
 
 int32_t onOboeAudioReady(void* callback, void* stream, void* output, int32_t frames) {
     if (!audioPaused.load(std::memory_order_acquire)) {
@@ -57,10 +61,17 @@ int32_t onOboeAudioReady(void* callback, void* stream, void* output, int32_t fra
 
 void pauseOpenAl(AlcContext* context) {
     if (!context) return;
-    AlcDevice* device = contextDevice(context);
-    if (!device || std::find(pausedDevices.begin(), pausedDevices.end(), device) != pausedDevices.end()) return;
-    pausedDevices.push_back(device);
-    pauseDevice(device);
+    if (pauseDevice) {
+        AlcDevice* device = contextDevice(context);
+        if (!device || std::find(pausedDevices.begin(), pausedDevices.end(), device) != pausedDevices.end()) return;
+        pausedDevices.push_back(device);
+        pauseDevice(device);
+        return;
+    }
+    if (!suspendContext) return;
+    if (std::find(suspendedContexts.begin(), suspendedContexts.end(), context) != suspendedContexts.end()) return;
+    suspendedContexts.push_back(context);
+    suspendContext(context);
 }
 
 char onMakeCurrent(AlcContext* context) {
@@ -76,6 +87,12 @@ char onCloseDevice(AlcDevice* device) {
     if (result) {
         auto found = std::find(pausedDevices.begin(), pausedDevices.end(), device);
         if (found != pausedDevices.end()) pausedDevices.erase(found);
+        if (contextDevice) {
+            suspendedContexts.erase(
+                std::remove_if(suspendedContexts.begin(), suspendedContexts.end(),
+                               [device](AlcContext* context) { return contextDevice(context) == device; }),
+                suspendedContexts.end());
+        }
     }
     return result;
 }
@@ -87,7 +104,18 @@ bool installOpenAl(const Image& image, Kernel kernel, void* handle) {
     contextDevice = reinterpret_cast<ContextDevice>(dlsym(handle, "alcGetContextsDevice"));
     pauseDevice = reinterpret_cast<DeviceAction>(dlsym(handle, "alcDevicePauseSOFT"));
     resumeDevice = reinterpret_cast<DeviceAction>(dlsym(handle, "alcDeviceResumeSOFT"));
-    if (!makeCurrent || !closeDevice || !currentContext || !contextDevice || !pauseDevice || !resumeDevice) return false;
+    suspendContext = reinterpret_cast<ContextAction>(dlsym(handle, "alcSuspendContext"));
+    processContext = reinterpret_cast<ContextAction>(dlsym(handle, "alcProcessContext"));
+    if (!makeCurrent || !closeDevice || !currentContext || !contextDevice) return false;
+    if ((!pauseDevice || !resumeDevice) && (!suspendContext || !processContext)) return false;
+    if (!pauseDevice || !resumeDevice) {
+        pauseDevice = nullptr;
+        resumeDevice = nullptr;
+    }
+    if (!suspendContext || !processContext) {
+        suspendContext = nullptr;
+        processContext = nullptr;
+    }
 
     // These are the checked JUMP_SLOT relocations of each identified library.
     const uintptr_t closeSlot = kernel == Kernel::V139 ? 0x1a924b8 : 0x1a0ec38;
@@ -163,8 +191,10 @@ Java_org_tvp_kirikiri2_KR2Activity_nativeSetAudioPaused(JNIEnv*, jclass, jboolea
         __android_log_print(ANDROID_LOG_DEBUG, kTag, "Background audio paused, OpenAL devices=%zu", pausedDevices.size());
     } else {
         for (AlcDevice* device : pausedDevices) resumeDevice(device);
-        __android_log_print(ANDROID_LOG_DEBUG, kTag, "Foreground audio restored, OpenAL devices=%zu Oboe PCM held=%d",
-                            pausedDevices.size(), oboeFramesSuppressed.exchange(false, std::memory_order_relaxed));
+        for (AlcContext* context : suspendedContexts) processContext(context);
+        __android_log_print(ANDROID_LOG_DEBUG, kTag, "Foreground audio restored, OpenAL devices=%zu contexts=%zu Oboe PCM held=%d",
+                            pausedDevices.size(), suspendedContexts.size(), oboeFramesSuppressed.exchange(false, std::memory_order_relaxed));
         pausedDevices.clear();
+        suspendedContexts.clear();
     }
 }
