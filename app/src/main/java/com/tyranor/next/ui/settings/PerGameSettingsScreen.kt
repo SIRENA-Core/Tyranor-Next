@@ -1,16 +1,12 @@
 package com.tyranor.next.ui.settings
 
-import com.tyranor.next.ui.common.motion.ExpandVisibility
-import com.tyranor.next.ui.common.motion.staggeredEntrance
-import com.tyranor.next.ui.common.motion.listItemMotion
-import com.tyranor.next.ui.common.motion.PressSquishDefaults
-import com.tyranor.next.ui.common.motion.MotionMode
-import com.tyranor.next.ui.common.motion.pressSquish
-import com.tyranor.next.ui.common.motion.pressSquishGroup
+import android.content.Context
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,10 +33,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -51,9 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import android.content.Context
 import com.tyranor.next.R
-import androidx.compose.ui.graphics.Color as ComposeColor
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.engine.external.EmulatorLaunchStyle
 import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
@@ -63,77 +60,81 @@ import com.tyranor.next.core.game.launch.EngineLauncher
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.save.GameSaveManager
+import com.tyranor.next.core.game.scan.ImpactoGameCatalog
+import com.tyranor.next.core.input.InputRemapRepository
+import com.tyranor.next.core.settings.AgeSettings
+import com.tyranor.next.core.settings.EasyRpgOverride
+import com.tyranor.next.core.settings.EffectiveEngineSettings
+import com.tyranor.next.core.settings.EngineSettingsStore
+import com.tyranor.next.core.settings.GodotSettings
 import com.tyranor.next.core.settings.GraphicsCapabilities
 import com.tyranor.next.core.settings.GraphicsFamily
 import com.tyranor.next.core.settings.GraphicsOverride
-import com.tyranor.next.core.settings.graphicsFamily
-import com.tyranor.next.core.input.InputRemapRepository
-import com.tyranor.next.core.settings.EngineSettingsStore
-import com.tyranor.next.core.settings.EffectiveEngineSettings
-import com.tyranor.next.core.settings.PerGameSettingsStore
-import com.tyranor.next.core.settings.GodotSettings
-import com.tyranor.next.core.settings.AgeSettings
-import com.tyranor.next.core.settings.MinoriSettings
-import com.tyranor.next.core.settings.ShiinaRioSettings
-import com.tyranor.next.core.game.scan.ImpactoGameCatalog
-import com.tyranor.next.core.settings.EasyRpgOverride
 import com.tyranor.next.core.settings.ImpactoOverride
+import com.tyranor.next.core.settings.MajiroSettings
+import com.tyranor.next.core.settings.MinoriSettings
+import com.tyranor.next.core.settings.PerGameSettingsStore
 import com.tyranor.next.core.settings.RenPy86Override
 import com.tyranor.next.core.settings.RenPyOverride
 import com.tyranor.next.core.settings.RpgMakerOverride
 import com.tyranor.next.core.settings.RuffleOverride
+import com.tyranor.next.core.settings.ShiinaRioSettings
 import com.tyranor.next.core.settings.WinlatorOverride
 import com.tyranor.next.core.settings.Xs4AdvancedSettings
 import com.tyranor.next.core.settings.YurisOverride
-import com.tyranor.next.theme.PageTextColor
-import com.tyranor.next.theme.MiuixSettingsTheme
-import com.tyranor.next.theme.NavWhite
+import com.tyranor.next.core.settings.graphicsFamily
+import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.LocalAppDialogContent
+import com.tyranor.next.theme.MiuixSettingsTheme
+import com.tyranor.next.theme.NavWhite
+import com.tyranor.next.theme.PageTextColor
 import com.tyranor.next.theme.glassBorder
-import com.tyranor.next.theme.AppComponentCornerRadius
-import com.tyranor.next.ui.save.description
 import com.tyranor.next.ui.common.AppAlertDialog
-import com.tyranor.next.ui.common.LaunchErrorDialog
-import com.tyranor.next.ui.common.LaunchErrorState
-import com.tyranor.next.ui.common.toErrorState
-import com.tyranor.next.ui.common.NoIndication
-import com.tyranor.next.ui.common.DialogActionButton
-import com.tyranor.next.ui.common.DialogActionRole
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.LocalIndication
 import com.tyranor.next.ui.common.AppNavItem
-import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
 import com.tyranor.next.ui.common.AppSearchField
 import com.tyranor.next.ui.common.AppSecondaryTopBar
+import com.tyranor.next.ui.common.ArrowPreference
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
+import com.tyranor.next.ui.common.LaunchErrorDialog
+import com.tyranor.next.ui.common.LaunchErrorState
+import com.tyranor.next.ui.common.NoIndication
+import com.tyranor.next.ui.common.NoRippleTextButton
+import com.tyranor.next.ui.common.OverlayDropdownPreference
+import com.tyranor.next.ui.common.SliderRow
+import com.tyranor.next.ui.common.SwitchPreference
+import com.tyranor.next.ui.common.SwitchPreference
 import com.tyranor.next.ui.common.TopBarIcon
+import com.tyranor.next.ui.common.motion.BlurCrossfade
+import com.tyranor.next.ui.common.motion.ExpandVisibility
+import com.tyranor.next.ui.common.motion.MotionMode
+import com.tyranor.next.ui.common.motion.PressSquishDefaults
+import com.tyranor.next.ui.common.motion.bounceOnChange
+import com.tyranor.next.ui.common.motion.breathing
+import com.tyranor.next.ui.common.motion.listItemMotion
+import com.tyranor.next.ui.common.motion.pressSquish
+import com.tyranor.next.ui.common.motion.pressSquishGroup
+import com.tyranor.next.ui.common.motion.rememberEntranceOrder
+import com.tyranor.next.ui.common.motion.rememberLastNonNull
+import com.tyranor.next.ui.common.motion.shakeOnTrigger
+import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
+import com.tyranor.next.ui.common.motion.staggeredEntrance
+import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
+import com.tyranor.next.ui.common.notice.AppNotice
+import com.tyranor.next.ui.common.toErrorState
 import com.tyranor.next.ui.runtime.RuntimeModuleSettingsDialog
+import com.tyranor.next.ui.save.description
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
-import com.tyranor.next.ui.common.ArrowPreference
-import com.tyranor.next.ui.common.SwitchPreference
-import com.tyranor.next.ui.common.OverlayDropdownPreference
-import com.tyranor.next.ui.common.SliderRow
-import com.tyranor.next.ui.common.NoRippleTextButton
-import com.tyranor.next.ui.common.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.tyranor.next.ui.common.motion.rememberEntranceOrder
-import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
-import com.tyranor.next.ui.common.motion.BlurCrossfade
-import com.tyranor.next.ui.common.motion.bounceOnChange
-import com.tyranor.next.ui.common.motion.breathing
-import com.tyranor.next.ui.common.motion.rememberLastNonNull
-import com.tyranor.next.ui.common.motion.shakeOnTrigger
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import com.tyranor.next.ui.common.notice.AppNotice
 
 /**
  * 单游戏（应用级）引擎设置页。每项基于「覆盖 ?: 全局」，可单独切回“跟随全局”。
@@ -394,6 +395,15 @@ private fun PerGameSettingsView(
                 PerGameSettingsStore.toMinoriOverride(overrideBlob)
             } else {
                 MinoriSettings()
+            },
+        )
+    }
+    var majiro by remember(gid, game.engine) {
+        mutableStateOf(
+            if (game.engine == EngineType.MAJIRO) {
+                PerGameSettingsStore.toMajiroOverride(overrideBlob)
+            } else {
+                MajiroSettings()
             },
         )
     }
@@ -851,6 +861,10 @@ private fun PerGameSettingsView(
         }
         if (game.engine == EngineType.MINORI) {
             PerGameSettingsStore.setMinoriOverride(ctx, gid, minori)
+            return
+        }
+        if (game.engine == EngineType.MAJIRO) {
+            PerGameSettingsStore.setMajiroOverride(ctx, gid, majiro)
             return
         }
         if (game.engine == EngineType.AGE) {
@@ -2078,6 +2092,18 @@ private fun PerGameSettingsView(
                             MinoriSettingsRows(minori, global) { minori = it }
                             Text(
                                 stringResource(R.string.external_minori_settings_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                    EngineType.MAJIRO -> item {
+                        val global = remember { EngineSettingsStore.loadMajiro(ctx) }
+                        SectionCard(stringResource(R.string.engine_settings_majiro_title)) {
+                            MajiroSettingsRows(majiro, global) { majiro = it }
+                            Text(
+                                stringResource(R.string.external_majiro_settings_hint),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),

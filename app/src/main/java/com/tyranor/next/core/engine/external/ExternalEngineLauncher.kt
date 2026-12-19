@@ -8,12 +8,30 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
-import com.tyranor.next.core.engine.graphics.putDisabledGraphicsRequest
+import com.tyranor.next.core.engine.graphics.GraphicsLaunchPolicy
+import com.tyranor.next.core.engine.graphics.putGraphicsExtras
 import kotlinx.coroutines.CancellationException
 
 /** 外置 APK 引擎启动与安装状态检查。 */
 object ExternalEngineLauncher {
     private const val TAG = "ExternalEngineLaunch"
+
+    internal fun dispatchIntent(
+        context: Context,
+        module: ExternalEngineModule,
+        request: ExternalEngineLaunchRequest,
+    ): Intent = module.buildLaunchIntent(context, request).apply {
+        addFlags(dispatchFlags(module))
+        putGraphicsExtras(dispatchGraphics(module, extras?.keySet().orEmpty()))
+    }
+
+    internal fun dispatchFlags(module: ExternalEngineModule): Int =
+        Intent.FLAG_ACTIVITY_NEW_TASK or if (module.grantsLaunchUriPermissions) {
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        } else 0
+
+    internal fun dispatchGraphics(module: ExternalEngineModule, keys: Set<String>): Map<String, Any> =
+        if (module.acceptsGraphicsExtras) GraphicsLaunchPolicy.missingDisabledExtras(keys) else emptyMap()
 
     /** [prepareRequest] 的类型化结果：失败与就绪二选一，消除「请求与失败双可空」的歧义。 */
     internal sealed class PreparedLaunchRequest {
@@ -46,8 +64,11 @@ object ExternalEngineLauncher {
         context: Context,
         module: ExternalEngineModule,
         launchTarget: String? = null,
-    ): ExternalEngineLaunchResult? =
-        try {
+    ): ExternalEngineLaunchResult? {
+        module.unsupportedSystemMessage()?.let {
+            return ExternalEngineLaunchResult.failure(ExternalEngineErrorCode.PREPARE_FAILED, messageRes = it)
+        }
+        return try {
             val packageInfo = packageInfo(context, module)
             val installedVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 packageInfo.longVersionCode
@@ -76,6 +97,7 @@ object ExternalEngineLauncher {
                 installUrl = module.installUrl,
             )
         }
+    }
 
     internal fun isVersionCodeSupported(installed: Long, minimum: Long): Boolean =
         minimum <= 0L || installed >= minimum
@@ -126,12 +148,7 @@ object ExternalEngineLauncher {
             is PreparedLaunchRequest.Ready -> prepared.request
         }
 
-        val intent = module.buildLaunchIntent(context, resolvedRequest).addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-        )
-        intent.putDisabledGraphicsRequest(onlyMissing = true)
+        val intent = dispatchIntent(context, module, resolvedRequest)
         cancellationCheck?.invoke()
         return try {
             context.applicationContext.startActivity(intent)
@@ -218,7 +235,7 @@ object ExternalEngineLauncher {
         }
 
     fun openInstallPage(context: Context, module: ExternalEngineModule): Boolean =
-        module.installUrl?.let { openInstallPage(context, it) } ?: false
+        module.unsupportedSystemMessage() == null && module.installUrl?.let { openInstallPage(context, it) } == true
 
     fun openInstallPage(context: Context, url: String): Boolean {
         if (url.isBlank()) return false

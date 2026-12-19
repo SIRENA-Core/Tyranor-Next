@@ -1681,6 +1681,16 @@ object EngineSettingsStore {
         prefs(context).edit().putString(KEY_MINORI_SETTINGS, settings.toJson().toString()).apply()
     }
 
+    private const val KEY_MAJIRO_SETTINGS = "majiro_settings"
+
+    fun loadMajiro(context: Context): MajiroSettings =
+        MajiroSettings.fromStoredJson(prefs(context).getString(KEY_MAJIRO_SETTINGS, null))
+            .withFallback(MajiroSettings.Defaults)
+
+    fun saveMajiro(context: Context, settings: MajiroSettings) {
+        prefs(context).edit().putString(KEY_MAJIRO_SETTINGS, settings.toJson().toString()).apply()
+    }
+
     private const val KEY_SHIINARIO_SETTINGS = "shiinario_settings"
 
     fun loadShiinaRio(context: Context): ShiinaRioSettings =

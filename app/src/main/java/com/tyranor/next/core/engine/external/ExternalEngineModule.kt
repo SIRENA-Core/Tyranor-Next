@@ -44,6 +44,12 @@ interface ExternalEngineModule {
      */
     val launchEntryIsFile: Boolean get() = false
 
+    @StringRes
+    fun unsupportedSystemMessage(sdk: Int = android.os.Build.VERSION.SDK_INT): Int? = null
+
+    val grantsLaunchUriPermissions: Boolean get() = true
+    val acceptsGraphicsExtras: Boolean get() = true
+
     fun prepareForLaunch(context: Context, request: ExternalEngineLaunchRequest): ExternalEngineLaunchResult? = null
 
     fun buildLaunchIntent(context: Context, request: ExternalEngineLaunchRequest): Intent
