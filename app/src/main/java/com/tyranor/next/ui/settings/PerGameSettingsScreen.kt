@@ -2076,10 +2076,13 @@ private fun PerGameSettingsView(
                             )
                         }
                     }
-                    EngineType.NINTENDO_SWITCH -> item {
+                    EngineType.N2SYSTEM, EngineType.NINTENDO_SWITCH -> item {
                         SectionCard(game.engine.displayName) {
                             Text(
-                                stringResource(R.string.engine_settings_external_emulator_hint),
+                                stringResource(
+                                    if (game.engine == EngineType.N2SYSTEM) R.string.engine_settings_n2system_module_description
+                                    else R.string.engine_settings_external_emulator_hint,
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),

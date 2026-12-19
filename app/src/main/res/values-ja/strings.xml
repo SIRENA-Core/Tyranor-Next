@@ -1009,10 +1009,13 @@
     <string name="external_minori_module_name">Minori</string>
     <string name="external_majiro_requires_android_11">Majiro 外部モジュールには Android 11 以降が必要です。</string>
     <string name="external_majiro_module_name">Majiro</string>
+    <string name="external_n2system_requires_android_11">N2System 外部モジュールには Android 11 以降が必要です。</string>
+    <string name="external_n2system_module_name">N2System</string>
     <string name="engine_settings_minori_title">Minori エンジン設定</string>
     <string name="engine_settings_majiro_title">Majiro エンジン設定</string>
     <string name="engine_settings_minori_card">Minori 外部モジュール</string>
     <string name="engine_settings_majiro_card">Majiro 外部モジュール</string>
+    <string name="engine_settings_n2system_module_description">N2System 外部モジュールは nss.npa を読み込み、旧形式の PAK v3 と game.ini または sys.ini にも対応します。</string>
     <string name="engine_settings_host_runtime">ゲーム設定</string>
     <string name="engine_settings_host_follow_game">ゲーム内の設定に従う</string>
     <string name="engine_settings_minori_restore_follow_game">ゲーム内の設定に戻す</string>

@@ -1074,6 +1074,7 @@ private fun engineIconRes(engine: EngineType): Int = when (engine) {
     EngineType.AGE -> R.drawable.ic_engine_card_age
     EngineType.MINORI -> R.drawable.ic_engine_card_minori
     EngineType.MAJIRO -> R.drawable.ic_engine_card_majiro
+    EngineType.N2SYSTEM -> R.drawable.ic_engine_card_n2system
     EngineType.YURIS -> R.drawable.ic_engine_card_yuris
     EngineType.CATSYSTEM2 -> R.drawable.ic_engine_card_catsystem2
     EngineType.PC -> R.drawable.ic_engine_card_pc
@@ -1153,7 +1154,7 @@ private fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
     EngineType.REALLIVE, EngineType.AVG32, EngineType.XSYS35, EngineType.XSYS4, EngineType.UK2, EngineType.FVP,
     EngineType.ETHORNELL, EngineType.CMVS, EngineType.SYSTEMNNN,
     EngineType.SOFTPAL,
-    EngineType.RENPY, EngineType.YURIS, EngineType.CATSYSTEM2, EngineType.IMPACTO, EngineType.SHIINARIO, EngineType.AGE, EngineType.MINORI, EngineType.MAJIRO -> EngineTab.GAL
+    EngineType.RENPY, EngineType.YURIS, EngineType.CATSYSTEM2, EngineType.IMPACTO, EngineType.SHIINARIO, EngineType.AGE, EngineType.MINORI, EngineType.MAJIRO, EngineType.N2SYSTEM -> EngineTab.GAL
     // PC（手动添加，经 Winlator 运行）与主机模拟器同属「主机」分类
     EngineType.PSP, EngineType.NINTENDO_SWITCH, EngineType.PC,
     EngineType.GODOT3, EngineType.GODOT4 -> EngineTab.CONSOLE
