@@ -66,6 +66,27 @@ fun versionCodeOf(name: String): Int {
 
 val appVersionCode = versionCodeOf(appVersionName)
 
+/**
+ * 调试包的提交标记：`1.84-g6cb8bfc4`，工作区存在未提交的受跟踪改动时追加 `-dirty`。
+ * Git 输出在配置阶段读取，Gradle 会把它记入配置缓存失效判定，切换提交后自动重算，
+ * 不会沿用旧哈希；没有 git 或没有提交信息（源码包构建）时后缀为空，版本名保持 `1.84`。
+ * 未跟踪文件不计入 dirty：仓库常驻未跟踪文档与导出物，且它们不改变 APK 内容。
+ */
+fun gitOutput(vararg arguments: String): String? = runCatching {
+    providers.exec {
+        commandLine("git", *arguments)
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrNull()
+
+val gitShortRevision = gitOutput("rev-parse", "--short=8", "HEAD").orEmpty()
+val gitHasTrackedChanges = gitOutput("status", "--porcelain", "--untracked-files=no").orEmpty().isNotBlank()
+val debugVersionNameSuffix = when {
+    gitShortRevision.isBlank() -> ""
+    gitHasTrackedChanges -> "-g$gitShortRevision-dirty"
+    else -> "-g$gitShortRevision"
+}
+
 /** 供 CI 与本地核对：输出 "versionName versionCode"。 */
 abstract class PrintAppVersionTask : DefaultTask() {
     @get:Input
@@ -130,7 +151,11 @@ val nextmoeClientId = configValue("NEXTMOE_CLIENT_ID")
 // 桌面应用名（android:label）占位符：默认沿用 @string/app_name，可由 TYRANOR_APP_LABEL 注入
 // 字面量（隔离变体的应用改名，如 Tyranor PlayStatus），不改动上游 strings.xml
 val launcherLabel = configValue("TYRANOR_APP_LABEL").ifBlank { "@string/app_name" }
-val tyranorApplicationId = configValue("TYRANOR_APPLICATION_ID").ifBlank { "com.tyranor.next" }
+val tyranorApplicationIdOverride = configValue("TYRANOR_APPLICATION_ID")
+val tyranorApplicationId = tyranorApplicationIdOverride.ifBlank { "com.tyranor.next" }
+// 默认调试包与正式包共存：只有未指定隔离包名时才追加 `.debug`，让设备验收与 WebDAV 探针
+// 既有的包名、`am instrument` 命令保持有效（隔离包禁止以 `.test` 结尾，见 MotionDeviceAcceptance）。
+val debugApplicationIdSuffix = if (tyranorApplicationIdOverride.isBlank()) ".debug" else ""
 val webdavDeviceProbe = providers.gradleProperty("webdavDeviceProbe").orNull.let { value ->
     require(value == null || value == "true" || value == "false") { "webdavDeviceProbe must be true or false" }
     value == "true"
@@ -448,6 +473,12 @@ android {
                 if (hasCiReleaseSigning) "ciRelease" else "debug"
             )
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        getByName("debug") {
+            // 调试包与正式包共存（默认 com.tyranor.next.debug），版本名带上提交标记；
+            // TYRANOR_APPLICATION_ID 指定隔离包时两者都不追加，保持既有验收命令不变。
+            applicationIdSuffix = debugApplicationIdSuffix
+            versionNameSuffix = debugVersionNameSuffix
         }
     }
     compileOptions {
