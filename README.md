@@ -138,7 +138,7 @@
 
 ## 构建
 
-Gradle 首次打包时自动从 [krsdl3-android Release](https://github.com/SIRENA-Core/krsdl3-android/releases/tag/native-arm64-c297e76-3) 下载 arm64-v8a 的 `libkrkrsdl3.so`，按[锁定的 SHA-256](gradle/krkrsdl3.properties) 校验。可提前运行 `./gradlew fetchKrkrsdl3Runtime`，详见[离线构建与更新](docs/standards/build-and-release.md#krkrsdl3-运行库)。
+Gradle 首次打包时自动从 [krsdl3-android Release](https://github.com/SIRENA-Core/krsdl3-android/releases/tag/native-arm64-fcc72d4-4) 下载 arm64-v8a 的 `libkrkrsdl3.so`，按[锁定的 SHA-256](gradle/krkrsdl3.properties) 校验。可提前运行 `./gradlew fetchKrkrsdl3Runtime`，详见[离线构建与更新](docs/standards/build-and-release.md#krkrsdl3-运行库)。
 
 Android 17 及以上版本会向系统请求优先使用 ANGLE，由系统决定是否用 Vulkan 执行 GLES。krkrsdl3 默认使用 [wgpu](docs/standards/build-and-release.md#krkrsdl3-渲染器)（Android 10/API 29 及以上绑定独立输出图层，wgpu 初始化失败时请求 `SoftwareOutput` 软件输出），可在全局或单游戏设置中选择软件渲染。GLES 舞台画质滤镜不适用于该原生单库发布内核。
 
