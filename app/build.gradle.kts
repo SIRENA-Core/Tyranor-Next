@@ -66,24 +66,37 @@ fun versionCodeOf(name: String): Int {
 
 val appVersionCode = versionCodeOf(appVersionName)
 
+/** 在配置阶段读取 git 输出；只读命令，失败（git 缺失、仓库损坏、非零退出）返回 null 而不抛错。 */
+fun gitOutput(vararg arguments: String): String? {
+    val execution = runCatching {
+        providers.exec {
+            commandLine("git", *arguments)
+            isIgnoreExitValue = true
+        }
+    }.getOrNull() ?: return null
+    val text = runCatching { execution.standardOutput.asText.get() }.getOrNull() ?: return null
+    return text.trim().takeIf { execution.result.get().exitValue == 0 }
+}
+
 /**
  * 调试包的提交标记：`1.84-g6cb8bfc4`，工作区存在未提交的受跟踪改动时追加 `-dirty`。
  * Git 输出在配置阶段读取，Gradle 会把它记入配置缓存失效判定，切换提交后自动重算，
  * 不会沿用旧哈希；没有 git 或没有提交信息（源码包构建）时后缀为空，版本名保持 `1.84`。
- * 未跟踪文件不计入 dirty：仓库常驻未跟踪文档与导出物，且它们不改变 APK 内容。
+ * 未跟踪文件不纳入 dirty 判定（仓库常驻未跟踪文档与导出物），影响构建的新文件请先 `git add`。
+ * `git status` 失败按「可能有改动」处理，避免把不确定的构建标成干净。
+ *
+ * 格式契约：`-g<短提交>[-dirty]` 与 `AppVersionOrdering`（core/updater，解析侧）及
+ * `AppVersionOrderingTest` 的边界用例互相绑定，改动任一处都必须同步另外两处。
  */
-fun gitOutput(vararg arguments: String): String? = runCatching {
-    providers.exec {
-        commandLine("git", *arguments)
-        isIgnoreExitValue = true
-    }.standardOutput.asText.get().trim()
-}.getOrNull()
-
 val gitShortRevision = gitOutput("rev-parse", "--short=8", "HEAD").orEmpty()
-val gitHasTrackedChanges = gitOutput("status", "--porcelain", "--untracked-files=no").orEmpty().isNotBlank()
+val gitWorkTreeDirty = gitOutput("status", "--porcelain", "--untracked-files=no")
+    ?.let { it.isNotBlank() } ?: true
+if (gitShortRevision.isBlank()) {
+    logger.warn("tyranor: 无法读取 git 提交（无 git 或缺少 git 元数据），调试版本名不带提交标记")
+}
 val debugVersionNameSuffix = when {
     gitShortRevision.isBlank() -> ""
-    gitHasTrackedChanges -> "-g$gitShortRevision-dirty"
+    gitWorkTreeDirty -> "-g$gitShortRevision-dirty"
     else -> "-g$gitShortRevision"
 }
 
@@ -476,7 +489,8 @@ android {
         }
         getByName("debug") {
             // 调试包与正式包共存（默认 com.tyranor.next.debug），版本名带上提交标记；
-            // TYRANOR_APPLICATION_ID 指定隔离包时两者都不追加，保持既有验收命令不变。
+            // TYRANOR_APPLICATION_ID 指定隔离包时只跳过 `.debug` 包名后缀（版本名仍带标记），
+            // 保持设备验收与 WebDAV 探针的既有包名、命令不变。
             applicationIdSuffix = debugApplicationIdSuffix
             versionNameSuffix = debugVersionNameSuffix
         }

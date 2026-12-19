@@ -36,7 +36,7 @@ Debug 和 Release 共用锁定版本。原生宿主要求 Android 10（API 29）
 
 ### 调试包与正式包共存
 
-默认 Debug 包的 applicationId 追加 `.debug`（`com.tyranor.next.debug`），版本名追加提交标记 `-g<8 位短提交>`，工作区存在未提交的受跟踪改动时追加 `-dirty`（如 `1.84-g6cb8bfc4`、`1.84-g6cb8bfc4-dirty`）；versionCode 仍取 `appVersionCode`，不随提交变化。调试包与正式包因此可以同时安装、互不覆盖，About 页与 `dumpsys package` 能直接看出构建自哪个提交。
+默认 Debug 包的 applicationId 追加 `.debug`（`com.tyranor.next.debug`），版本名追加提交标记 `-g<至少 8 位短提交>`（对象前缀冲突时 git 会给出更多位），工作区存在未提交的受跟踪改动时追加 `-dirty`（如 `1.84-g6cb8bfc4`、`1.84-g6cb8bfc4-dirty`）；versionCode 仍取 `appVersionCode`，不随提交变化。调试包与正式包因此可以同时安装、互不覆盖，About 页与 `dumpsys package` 能直接看出构建自哪个提交。更新检查的比较逻辑会剥离该标记，同一 minor 的补丁版本仍会提示更新。
 
 提交标记在配置阶段用 `git` 读取，Gradle 会把它作为配置缓存失效条件（切换提交后自动重算，不会沿用旧哈希）；没有 git 或缺少提交信息时后缀为空，版本名保持发版号。未跟踪文件不计入 `-dirty`。
 

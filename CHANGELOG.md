@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- 调试包改为与正式包共存：默认 Debug 包的 applicationId 追加 `.debug`，版本名追加提交标记 `-g<8 位短提交>`（存在未提交的受跟踪改动时为 `-dirty`），versionCode 仍取发版号推导值；用 `TYRANOR_APPLICATION_ID` 指定隔离包时两者都不追加，设备验收与 WebDAV 探针的既有包名命令不变。
+- 调试包改为与正式包共存：默认 Debug 包的 applicationId 追加 `.debug`，版本名追加提交标记 `-g<至少 8 位短提交>`（存在未提交的受跟踪改动时为 `-dirty`），versionCode 仍取发版号推导值；用 `TYRANOR_APPLICATION_ID` 指定隔离包时只跳过 `.debug` 包名后缀（版本名仍带标记），设备验收与 WebDAV 探针的既有包名命令不变。更新检查比较版本时剥离该标记，同一 minor 的补丁版本仍会提示。
 - krkrsdl3 升级到 `native-arm64-c297e76-3`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-8b08627-2` 清理仓库遗留并移除单库 GL/EGL 依赖，继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。
 - 新增[过时 API 与旧写法审计](docs/过时API与旧写法审计.md)，列出引擎 Java 弃用警告、App 与 Web 脚本的兼容分支及迁移建议。
 
