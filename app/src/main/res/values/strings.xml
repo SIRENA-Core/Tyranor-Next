@@ -1015,7 +1015,7 @@
     <string name="engine_settings_majiro_title">Majiro 引擎设置</string>
     <string name="engine_settings_minori_card">Minori 外置模块</string>
     <string name="engine_settings_majiro_card">Majiro 外置模块</string>
-    <string name="engine_settings_n2system_module_description">N2System 外置模块读取 nss.npa 数据包，同时支持旧版 PAK v3 格式与 game.ini 或 sys.ini 配置。</string>
+    <string name="engine_settings_n2system_module_description">N2System 外置模块按宿主配置识别游戏，目前支持 CHAOS;HEAD NOAH。</string>
     <string name="engine_settings_host_runtime">游戏设置</string>
     <string name="engine_settings_host_follow_game">跟随游戏内设置</string>
     <string name="engine_settings_minori_restore_follow_game">恢复跟随游戏内设置</string>

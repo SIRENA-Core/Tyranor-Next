@@ -91,6 +91,7 @@ object EngineScanner {
         val runtimeModules = RuntimeModuleRegistry.scanIndex(context.applicationContext)
         // MAGES. 识别规则同样在开始时从已安装的宿主读取一次。
         ImpactoGameCatalog.refresh(context)
+        N2SystemGameCatalog.refresh(context)
         val shiinaRioCatalog = ShiinaRioGameCatalog.load(context)
         val ageCatalog = AgeGameCatalog.load(context)
         // 多个存储卷可以并行扫描，但限制为 2，避免同时向 DocumentsProvider 发起过多查询。
@@ -311,6 +312,7 @@ object EngineScanner {
         val runtimeModules = RuntimeModuleRegistry.scanIndex(context.applicationContext)
         return runInterruptible(Dispatchers.IO) {
             ImpactoGameCatalog.refresh(context)
+            N2SystemGameCatalog.refresh(context)
             val shiinaRioCatalog = ShiinaRioGameCatalog.load(context)
             val ageCatalog = AgeGameCatalog.load(context)
             val existing = GameLibraryFacade.loadGames(context)
@@ -390,6 +392,7 @@ object EngineScanner {
         val runtimeModules = RuntimeModuleRegistry.scanIndex(context.applicationContext)
         return runInterruptible(Dispatchers.IO) {
             ImpactoGameCatalog.refresh(context)
+            N2SystemGameCatalog.refresh(context)
             scanRootInternal(
                 context.applicationContext, rootUriStr, maxDepth, runtimeModules,
                 ShiinaRioGameCatalog.load(context), AgeGameCatalog.load(context),
@@ -1327,10 +1330,8 @@ object EngineScanner {
         val shiinaRioTargetNames = mutableListOf<String>()
         var sys4IniNode: T? = null
         var hasAgeAlf = false
-        var hasN2Boot = false
-        var hasN2Ini = false
-        var n2Archive: T? = null
-        val n2Paks = mutableListOf<T>()
+        val n2Rules = N2SystemGameCatalog.rules
+        val n2Files = HashSet<String>()
         var hasMajiroStart = false
         val majiroArchives = mutableListOf<T>()
         val minoriCorePazNodes = mutableMapOf<String, MutableList<T>>()
@@ -1358,15 +1359,18 @@ object EngineScanner {
                         }
                     }
                 }
+                if (rel.isEmpty() && lower in n2Rules.subdirectoryNames) {
+                    childrenOf(entry).forEach { child ->
+                        val childName = nameOf(child)
+                        if (childName.lowercase(Locale.ROOT) in n2Rules.subdirectoryEntryNames && !isDirectory(child)) {
+                            n2Files.add("${nameOf(entry)}/$childName")
+                        }
+                    }
+                }
                 if (lower == "tyrano") hasTyranoDir = true
                 if (lower == "renpy") hasRenpyDir = true
                 if (lower == "game") hasGameDir = true
                 if (lower == "app.asar" || childRel.endsWith("/app.asar")) hasAppAsar = true
-                if (rel.isEmpty() && lower == "nss") {
-                    hasN2Boot = childrenOf(entry).any {
-                        !isDirectory(it) && nameOf(it).equals("boot.nss", ignoreCase = true)
-                    }
-                }
                 if (rel.isEmpty() && lower == "spt") {
                     hasSystemNnnEntry = hasSystemNnnEntry || childrenOf(entry).any {
                         !isDirectory(it) && nameOf(it).equals("sys.spt", ignoreCase = true)
@@ -1447,11 +1451,7 @@ object EngineScanner {
                 return
             }
             if (rel.isEmpty()) {
-                when {
-                    lower == "nss.npa" -> n2Archive = entry
-                    lower == "game.ini" || lower == "sys.ini" -> hasN2Ini = true
-                    lower.endsWith(".pak") -> n2Paks.add(entry)
-                }
+                n2Files.add(nameOf(entry))
                 if (lower == "start.mjo") hasMajiroStart = true
                 if (lower.endsWith(".arc")) majiroArchives.add(entry)
                 if (lower == "rio.ini") hasRioIni = true
@@ -1771,11 +1771,8 @@ object EngineScanner {
         }
         // Minori：与 AGE 同理，先算出结果作为网页类判定的护栏（汉化版常附带网页说明），最终返回仍排在所有既有引擎之后。
         val isMinori = MinoriPazProbe.isValidMinoriDirectory(minoriCorePazNodes, headOf, sizeOf, lengthUpTo)
+        val isN2System = N2SystemGameCatalog.matches(n2Files, n2Rules)
         // 只在需要消歧网页附件或专用引擎均未命中时读取 ARC，首个匹配即停止。
-        val isN2System by lazy(LazyThreadSafetyMode.NONE) {
-            hasN2Boot || n2Archive?.let { N2SystemProbe.isNpa(headOf(it)) } == true ||
-                (hasN2Ini && n2Paks.any { N2SystemProbe.isLegacyPak(headOf(it)) })
-        }
         val isMajiro by lazy(LazyThreadSafetyMode.NONE) {
             hasMajiroStart || majiroArchives.any { MajiroArcProbe.matches(arcHeadOf(it)) }
         }

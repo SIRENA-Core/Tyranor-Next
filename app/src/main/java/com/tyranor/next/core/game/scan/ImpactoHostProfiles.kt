@@ -47,9 +47,11 @@ object ImpactoHostProfiles {
     }
 
     /** 读取已安装宿主的规则（不抛出）。 */
-    fun load(context: Context): Load {
+    fun load(context: Context): Load = load(context, HOST_PACKAGE)
+
+    internal fun load(context: Context, hostPackage: String): Load {
         val text = try {
-            val resources = context.packageManager.getResourcesForApplication(HOST_PACKAGE)
+            val resources = context.packageManager.getResourcesForApplication(hostPackage)
             resources.assets.open(ASSET_PATH).use { input ->
                 val bytes = input.readNBytesCompat(MAX_BYTES + 1)
                 if (bytes.size > MAX_BYTES) {

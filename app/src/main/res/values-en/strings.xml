@@ -1015,7 +1015,7 @@
     <string name="engine_settings_majiro_title">Majiro engine settings</string>
     <string name="engine_settings_minori_card">Minori external module</string>
     <string name="engine_settings_majiro_card">Majiro external module</string>
-    <string name="engine_settings_n2system_module_description">The N2System module reads the nss.npa archive and also supports the older PAK v3 format with game.ini or sys.ini.</string>
+    <string name="engine_settings_n2system_module_description">The N2System module uses host profiles to identify games such as CHAOS;HEAD NOAH.</string>
     <string name="engine_settings_host_runtime">Game settings</string>
     <string name="engine_settings_host_follow_game">Follow in-game setting</string>
     <string name="engine_settings_minori_restore_follow_game">Restore in-game setting</string>
