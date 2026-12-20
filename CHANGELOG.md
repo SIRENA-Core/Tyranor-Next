@@ -3,7 +3,13 @@
 ## 未发布
 
 - 调试包改为与正式包共存：默认 Debug 包的 applicationId 追加 `.debug`，版本名追加提交标记 `-g<至少 8 位短提交>`（存在未提交的受跟踪改动时为 `-dirty`），versionCode 仍取发版号推导值；用 `TYRANOR_APPLICATION_ID` 指定隔离包时只跳过 `.debug` 包名后缀（版本名仍带标记），设备验收与 WebDAV 探针的既有包名命令不变。更新检查比较版本时剥离该标记，同一 minor 的补丁版本仍会提示。
-- krkrsdl3 升级到 `native-arm64-c297e76-3`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-8b08627-2` 清理仓库遗留并移除单库 GL/EGL 依赖，继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。
+
+- krkrsdl3 升级到 `native-arm64-c297e76-3`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-8b08627-2` 清理仓库遗留并移除单库 GL/EGL 依赖，继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。 - krkrsdl3 升级到 `native-arm64-fcc72d4-4`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-c297e76-3` 补齐 kirikiroid2-web 的 lzfs/psd/psbfile/motionplayer（Emote 全量替换）、DrawDeviceD3D/D3DEmote、TextRender/AlphaMovie 等插件能力，并修复 wgpu 着色器校验、错误上报与目标上传方向（修复横线伪影）；继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。
+
+- 新增 Majiro 外置引擎，支持扫描、安装与更新检查、启动和全局或单游戏的语言、音量设置。游戏目录中的 `savedata/` 支持导入、导出、删除、版本管理和 WebDAV 同步。
+
+- krkrsdl3 升级到 `native-arm64-fcc72d4-4`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-c297e76-3` 补齐 kirikiroid2-web 的 lzfs/psd/psbfile/motionplayer（Emote 全量替换）、DrawDeviceD3D/D3DEmote、TextRender/AlphaMovie 等插件能力，并修复 wgpu 着色器校验、错误上报与目标上传方向（修复横线伪影）；继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。
+
 - 新增[过时 API 与旧写法审计](docs/过时API与旧写法审计.md)，列出引擎 Java 弃用警告、App 与 Web 脚本的兼容分支及迁移建议。
 
 - 默认主题粒子新增「随风飘雪」样式：所有粒子均为六臂雪花，沿固定斜向轨迹飘落并带轻微左右摆动；浅色模式使用较深的冰蓝雪色（浅冰蓝 / 冰蓝 / 深冰蓝）与加深的冷灰蓝衬底，深色模式保持白、冷白与淡冰蓝雪色，均不随主题色换色；约 30fps，遵循「默认主题粒子」开关与系统关闭动画设置，样式选择重启后保留。
@@ -11,6 +17,7 @@
 - 新增「流光玻璃」外观主题：以 `drawable-nodpi/bg_flow_glass.jpg` 为重度模糊底图（运行期 64dp 高斯模糊 + 72% 深暖压暗膜 + 轻暗角），页面条目为约 13% 白色薄膜、仅上下缘 0.5dp 白色发丝高光、无投影，条目正文与页面顶栏均为近白；页面背景叠加 3 团缓慢漂移与明暗起伏的柔和光晕（主题色 / 暖红 / 冷白，约 30fps，系统关闭动画时静止；弹窗与抽屉面板保持静态）；弹窗 / 抽屉面板用同一张底图 + 40dp 模糊 + 77% 压暗膜；底部默认导航栏与平板侧栏同步使用白色薄膜 + 上下缘发丝高光材质；外观模式在该主题下禁用，圆角仍取统一应用圆角设置。
 
 - Ethornell / BGI 新增本地补丁 0010：为 Android 共享存储上的大小写不敏感路径解析缓存目录项（2 秒 TTL，写入/删除/改名后失效），修复《巧克甜恋3》启动时反复枚举存档目录导致 `step` 超过 15 秒看门狗预算而退出的问题。
+
 - Ethornell / BGI 新增本地补丁 0011–0012：修复《巧克甜恋3》从标题选择路线进入剧本时的问题，包括 BCS F7 标签与 1.678 扩展指令解析、UTF-8 汉化剧本解码、BP 帧复用保留路线名以及 Graph90:58/过渡位图尺寸兼容。
 
 - krkrsdl3 升级到 `tyn-arm64-d81a2b9-5`：宿主渲染入口收窄为 wgpu（默认）与软件渲染，移除 OpenGL/Vulkan 实验选项，并通过 `EngineOutput` 独立输出图层适配 wgpu（Android 10 及以上，失败或未绑定时回退软件渲染）；内核修复读档黑屏并加入 GPU 网格/遮罩/目标渲染。krkrsdl3 的画质滤镜暂不适用于该发布内核（保留已保存链）。Android 17 起请求系统优先使用 ANGLE。
