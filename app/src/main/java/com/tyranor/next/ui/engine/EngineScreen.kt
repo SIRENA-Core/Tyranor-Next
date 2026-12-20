@@ -401,7 +401,7 @@ fun EngineScreen(
                         R.string.engine_module_partial
 
                     module != null ->
-                        if (installed) R.string.engine_module_installed
+                        module.unsupportedSystemMessage() ?: if (installed) R.string.engine_module_installed
                         else if (module.maximumVersionCode < Long.MAX_VALUE) R.string.engine_module_version_required
                         else if (module.minimumVersionCode > 0) R.string.engine_module_install_or_update
                         else R.string.engine_module_not_installed
@@ -1073,6 +1073,7 @@ private fun engineIconRes(engine: EngineType): Int = when (engine) {
     EngineType.SHIINARIO -> R.drawable.ic_engine_card_shiinario
     EngineType.AGE -> R.drawable.ic_engine_card_age
     EngineType.MINORI -> R.drawable.ic_engine_card_minori
+    EngineType.MAJIRO -> R.drawable.ic_engine_card_majiro
     EngineType.YURIS -> R.drawable.ic_engine_card_yuris
     EngineType.CATSYSTEM2 -> R.drawable.ic_engine_card_catsystem2
     EngineType.PC -> R.drawable.ic_engine_card_pc
@@ -1152,7 +1153,7 @@ private fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
     EngineType.REALLIVE, EngineType.AVG32, EngineType.XSYS35, EngineType.XSYS4, EngineType.UK2, EngineType.FVP,
     EngineType.ETHORNELL, EngineType.CMVS, EngineType.SYSTEMNNN,
     EngineType.SOFTPAL,
-    EngineType.RENPY, EngineType.YURIS, EngineType.CATSYSTEM2, EngineType.IMPACTO, EngineType.SHIINARIO, EngineType.AGE, EngineType.MINORI -> EngineTab.GAL
+    EngineType.RENPY, EngineType.YURIS, EngineType.CATSYSTEM2, EngineType.IMPACTO, EngineType.SHIINARIO, EngineType.AGE, EngineType.MINORI, EngineType.MAJIRO -> EngineTab.GAL
     // PC（手动添加，经 Winlator 运行）与主机模拟器同属「主机」分类
     EngineType.PSP, EngineType.NINTENDO_SWITCH, EngineType.PC,
     EngineType.GODOT3, EngineType.GODOT4 -> EngineTab.CONSOLE
@@ -1262,12 +1263,12 @@ private fun engineDialogEntries(
             EngineDialogEntry(
                 id = module.id,
                 title = module.displayName(context),
-                summaryRes = if (installed) R.string.engine_module_installed
+                summaryRes = module.unsupportedSystemMessage() ?: if (installed) R.string.engine_module_installed
                     else if (module.maximumVersionCode < Long.MAX_VALUE) R.string.engine_module_version_required
                     else if (module.minimumVersionCode > 0) R.string.engine_module_install_or_update
                     else R.string.engine_module_not_installed,
                 installed = installed,
-                installUrl = module.installUrl,
+                installUrl = module.installUrl.takeIf { module.unsupportedSystemMessage() == null },
             )
         }
     }

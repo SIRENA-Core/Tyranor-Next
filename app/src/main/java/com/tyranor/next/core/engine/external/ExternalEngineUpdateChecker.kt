@@ -39,6 +39,7 @@ object ExternalEngineUpdateChecker {
 
     /** 返回已安装模块可下载的较新正式版。安装状态每次重读，发布结果由所有入口共享。 */
     suspend fun check(context: Context, module: ExternalEngineModule): ExternalEngineUpdate? {
+        if (module.unsupportedSystemMessage() != null) return null
         val source = module.updateSource ?: return null
         return withContext(Dispatchers.IO) {
             val installed = try {

@@ -35,12 +35,25 @@ internal fun requiresExternalSaveExitConfirmation(
 ): Boolean = engine == EngineType.YURIS ||
     engine == EngineType.EASYRPG ||
     engine == EngineType.AGE ||
+    engine == EngineType.MAJIRO ||
     engine == EngineType.SHIINARIO ||
     (engine == EngineType.RENPY && sdkInt >= Build.VERSION_CODES.R)
 
 /** 首次启动可写入旧存档，关闭 WebDAV 也要按实际目录保护外置交接。 */
 internal fun migratesSavesOnExternalLaunch(engine: EngineType): Boolean =
-    engine == EngineType.AGE || engine == EngineType.SHIINARIO
+    engine == EngineType.AGE || engine == EngineType.SHIINARIO || engine == EngineType.MAJIRO
+
+/** 启动前须确认物理目录、恢复交换并持久化运行标记。其他宿主保留既有交接策略。 */
+internal fun requiresPhysicalSaveHandoff(engine: EngineType): Boolean = engine == EngineType.MAJIRO
+
+internal fun missingRequiredSaveKey(engine: EngineType, key: String?): Boolean =
+    requiresPhysicalSaveHandoff(engine) && key == null
+
+internal fun storagePermissionCandidate(engine: EngineType, path: String?, mapUri: () -> String?): String? =
+    path ?: if (requiresPhysicalSaveHandoff(engine)) mapUri() else null
+
+internal fun requiresDurableLaunch(engine: EngineType, runtimeModulePackageName: String?): Boolean =
+    runtimeModulePackageName != null || requiresPhysicalSaveHandoff(engine)
 
 /** Launch admission and whole-library sync only manage engines with a usable save interface. */
 internal fun supportsManagedSave(engine: EngineType, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =

@@ -85,6 +85,9 @@ import com.tyranor.next.core.game.save.sync.SaveSyncLocks
 import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
 import com.tyranor.next.core.game.save.sync.SaveSyncException
 import com.tyranor.next.core.game.save.sync.SaveSyncError
+import com.tyranor.next.core.game.save.sync.missingRequiredSaveKey
+import com.tyranor.next.core.game.save.sync.requiresPhysicalSaveHandoff
+import com.tyranor.next.core.game.save.sync.storagePermissionCandidate
 import com.tyranor.next.core.game.save.sync.withSaveSyncLaunchAdmission
 import com.tyranor.next.core.game.scan.EngineScanner
 import com.tyranor.next.core.game.storage.GameLibraryFacade
@@ -180,6 +183,7 @@ object EngineLauncher {
         EngineType.SHIINARIO,
         EngineType.AGE,
         EngineType.MINORI,
+        EngineType.MAJIRO,
         // YURIS 走外置宿主；CatSystem2 / PC 仍经外置 Winlator（GAL 分组），引擎页条目点击进入引擎专属弹窗
         EngineType.YURIS,
         EngineType.CATSYSTEM2,
@@ -509,6 +513,9 @@ object EngineLauncher {
             if (module.requiresGameDirectoryPath) {
                 requestGameStorageAccess(context, game, path)?.let { return it }
                 if (path == null) return LaunchResult.Failure.GameDirUnresolved
+                if (missingRequiredSaveKey(game.engine, expectedSaveDirectoryKey)) {
+                    return LaunchResult.Failure.SavePreparationFailed(SaveSyncError.SAVE_UNAVAILABLE)
+                }
             }
             val launchContext = currentCoroutineContext()
             launchContext.ensureActive()
@@ -1179,7 +1186,9 @@ object EngineLauncher {
 
     private fun requestGameStorageAccess(context: Context, game: ScanGame, path: String?): LaunchResult.Failure? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            return path?.let { requestAllFilesAccessIfNeeded(context, game, it) }
+            // 权限撤销时 isDirectory 可能失败。此处仅用系统映射请求权限，绝不把回退路径交给宿主。
+            val candidate = storagePermissionCandidate(game.engine, path) { GamePathUtils.safUriToPath(game.uri) }
+            return candidate?.let { requestAllFilesAccessIfNeeded(context, game, it) }
         }
         if (path == null && game.engine == EngineType.ETHORNELL) return null
         // File.isDirectory 和 MediaStore 查询都可能因缺少旧版存储权限而失败。
@@ -1463,6 +1472,7 @@ object EngineLauncher {
             EngineType.SHIINARIO,
             EngineType.AGE,
             EngineType.MINORI,
+            EngineType.MAJIRO,
             EngineType.YURIS -> error("${engine.displayName} is handled by external engine launcher")
 
             EngineType.RUNTIME_MODULE -> error("${engine.displayName} is handled by RuntimeModuleLauncher")
@@ -3051,6 +3061,7 @@ object EngineLauncher {
             }
         }
 
+        if (requiresPhysicalSaveHandoff(game.engine)) return GamePathUtils.resolveMajiroDirectory(context, uriText)
         return GamePathUtils.resolveLocalDirectory(context, uriText, allowSafOnly = game.engine == EngineType.KIRIKIRI)
     }
 }

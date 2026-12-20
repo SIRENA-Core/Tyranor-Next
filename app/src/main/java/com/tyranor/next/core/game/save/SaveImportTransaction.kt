@@ -9,8 +9,8 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /** The marker moves with staging; a recreated destination cannot prove the swap committed. */
-internal class SaveImportTransaction(private val destination: File, private val gameUri: String) {
-    private val record = File(destination.parentFile, destination.name + ".import_transaction")
+internal class SaveImportTransaction(private val destination: File, private val gameUri: String, private val physicalIdentity: Boolean = false) {
+    private val record = File(destination.parentFile, destination.name + RECORD_SUFFIX)
     private val marker get() = File(destination, MARKER)
 
     fun prepare(staging: File, preservePrevious: Boolean = false) {
@@ -28,6 +28,52 @@ internal class SaveImportTransaction(private val destination: File, private val 
         } finally { temp.delete() }
     }
 
+    /** A backup and its sidecar belong to the physical directory, even when opened via another URI. */
+    fun hasPendingBackup(): Boolean {
+        val backup = File(destination.parentFile, destination.name + BACKUP_SUFFIX)
+        if (Files.notExists(backup.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
+            Files.notExists(record.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        ) return false
+        val valid = try {
+            !Files.isSymbolicLink(backup.toPath()) && backup.isDirectory &&
+                !Files.isSymbolicLink(record.toPath()) && record.isFile && record.length() <= 4096 &&
+                JSONObject(record.readText()).let { state ->
+                    (state.opt("uri") as? String)?.isNotBlank() == true && (state.opt("token") as? String)?.isNotBlank() == true
+                }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+        if (!valid) throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
+        return true
+    }
+
+    /** Recover a physical save directory under its launch lock, even through a different URI. */
+    fun restoreMissingForLaunch() {
+        if (!hasPendingBackup() || committed()) return
+        val backup = File(destination.parentFile, destination.name + BACKUP_SUFFIX)
+        SavePathSafety.requirePlainDirectoryEntry(backup)
+        SavePathSafety.requirePlainDirectoryEntry(destination)
+        if (destination.exists()) {
+            val names = destination.list() ?: throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
+            if (names.isNotEmpty()) {
+                // Keep the live files and park the previous saves using the existing bounded recovery slots.
+                preserveUnprovenBackup(backup)
+                retireRecord()
+                return
+            }
+            if (!destination.delete()) throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
+        }
+        if (!backup.renameTo(destination)) throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
+        retireRecord()
+    }
+
+    private fun retireRecord() {
+        // A leftover sidecar without its backup is inert.
+        try { record.delete() } catch (_: SecurityException) { /* best effort */ }
+    }
+
     fun committed(): Boolean = committedRecord() != null
 
     private fun committedRecord(): JSONObject? = try {
@@ -41,7 +87,8 @@ internal class SaveImportTransaction(private val destination: File, private val 
                     expected.getBoolean("preservePrevious") == actual.getBoolean("preservePrevious")
             } else true
             expected.takeIf {
-                preserveMatches && expected.getString("uri") == gameUri && actual.getString("uri") == gameUri &&
+                preserveMatches && (physicalIdentity || expected.getString("uri") == gameUri) &&
+                    actual.getString("uri") == expected.getString("uri") &&
                     expected.getString("token").isNotBlank() && expected.getString("token") == actual.getString("token")
             }
         }
@@ -133,8 +180,14 @@ internal class SaveImportTransaction(private val destination: File, private val 
     }
 
     fun clear() {
-        if (marker.exists() && !marker.delete()) throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
-        if (record.exists() && !record.delete()) throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
+        // Only physical-directory launch recovery relies on the sidecar disappearing first.
+        if (physicalIdentity) deleteProof(record)
+        deleteProof(marker)
+        if (!physicalIdentity) deleteProof(record)
+    }
+
+    private fun deleteProof(file: File) {
+        if (file.exists() && !file.delete()) throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
     }
 
     private fun writeSynced(file: File, value: String) {
@@ -145,6 +198,20 @@ internal class SaveImportTransaction(private val destination: File, private val 
     }
 
     companion object {
+        const val BACKUP_SUFFIX = ".import_backup"
+        private const val RECORD_SUFFIX = ".import_transaction"
+
+        fun pendingDirectoryName(root: File, names: Array<String>, name: String, gameUri: String): String? {
+            val pending = names.asSequence()
+                .filter { it.endsWith(RECORD_SUFFIX) }
+                .map { it.removeSuffix(RECORD_SUFFIX) }
+                .filter { it.equals(name, ignoreCase = true) }
+                .filter { SaveImportTransaction(File(root, it), gameUri).hasPendingBackup() }
+                .take(2).toList()
+            if (pending.size > 1) throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
+            return pending.singleOrNull()
+        }
+
         const val MARKER = ".tyranor_import_commit"
         internal const val MAX_RECOVERY_COPIES = 3
 

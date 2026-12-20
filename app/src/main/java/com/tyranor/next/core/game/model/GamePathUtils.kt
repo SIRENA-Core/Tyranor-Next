@@ -81,6 +81,30 @@ object GamePathUtils {
         }
     }
 
+    /** Majiro 会直接读写游戏目录，不能把第三方提供方的 _data 当成本地写入授权。 */
+    internal fun resolveMajiroDirectory(context: Context, uriText: String): String? {
+        return try {
+            val uri = Uri.parse(uriText)
+            val mapped = resolveLocalPath(context, uriText, allowOtherProviders = false) ?: return null
+            if (!isAbsoluteDocumentPath(mapped)) return null
+            val directory = File(mapped).canonicalFile
+            if (!directory.path.startsWith("/storage/") || !directory.isDirectory) return null
+            if (uri.scheme == "content") {
+                if (!DocumentsContract.isTreeUri(uri)) return null
+                val tree = DocumentsContract.buildTreeDocumentUri(uri.authority, DocumentsContract.getTreeDocumentId(uri))
+                val root = resolveLocalPath(context, tree.toString(), allowOtherProviders = false) ?: return null
+                if (!directory.toPath().startsWith(File(root).canonicalFile.toPath())) return null
+            }
+            directory.path
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
     internal fun isMediaStoreDownload(uriText: String): Boolean {
         val uri = Uri.parse(uriText)
         return uri.scheme == "content" && uri.authority == DOWNLOADS_AUTHORITY &&

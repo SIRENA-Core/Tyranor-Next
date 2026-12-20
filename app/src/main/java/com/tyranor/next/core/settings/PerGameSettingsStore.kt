@@ -350,6 +350,16 @@ object PerGameSettingsStore {
         }
     }
 
+    fun toMajiroOverride(blob: JSONObject?): MajiroSettings =
+        MajiroSettings.fromJson(blob?.optJSONObject(GameOverridePartitions.KEY_MAJIRO_SETTINGS))
+
+    fun setMajiroOverride(context: Context, gameId: String, settings: MajiroSettings) {
+        val values = settings.toJson()
+        update(context, gameId) {
+            put(GameOverridePartitions.KEY_MAJIRO_SETTINGS, values.takeIf { it.length() > 0 })
+        }
+    }
+
     fun toAgeOverride(blob: JSONObject?): AgeSettings =
         AgeSettings.fromJson(blob?.optJSONObject(GameOverridePartitions.KEY_AGE_SETTINGS))
 

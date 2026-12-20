@@ -9,9 +9,25 @@ import org.junit.Test
 
 class SaveSyncRuntimePolicyTest {
     @Test
+    fun physicalSaveRequirementsDoNotChangeOtherEngines() {
+        for (engine in EngineType.entries) {
+            val required = engine == EngineType.MAJIRO
+            assertEquals(required, missingRequiredSaveKey(engine, null))
+            assertFalse(missingRequiredSaveKey(engine, "directory"))
+            assertEquals(required, requiresDurableLaunch(engine, null))
+            assertTrue(requiresDurableLaunch(engine, "third.party"))
+            assertEquals(if (required) "mapped" else null, storagePermissionCandidate(engine, null) { "mapped" })
+            assertEquals("resolved", storagePermissionCandidate(engine, "resolved") { error("unexpected mapping") })
+        }
+    }
+
+    @Test
     fun migratingHostsRequireDirectoryProtectionWithoutWebDav() {
         assertTrue(migratesSavesOnExternalLaunch(EngineType.SHIINARIO))
         assertTrue(migratesSavesOnExternalLaunch(EngineType.AGE))
+        assertTrue(migratesSavesOnExternalLaunch(EngineType.MAJIRO))
+        assertTrue(supportsManagedSave(EngineType.MAJIRO, 30))
+        assertTrue(requiresExternalSaveExitConfirmation(EngineType.MAJIRO, 30))
         assertFalse(migratesSavesOnExternalLaunch(EngineType.EASYRPG))
     }
 

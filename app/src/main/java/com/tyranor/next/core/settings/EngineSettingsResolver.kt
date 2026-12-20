@@ -412,6 +412,11 @@ object EngineSettingsResolver {
             } else {
                 MinoriSettings.Defaults
             },
+            majiro = if (game.engine == EngineType.MAJIRO) {
+                PerGameSettingsStore.toMajiroOverride(override).withFallback(EngineSettingsStore.loadMajiro(app))
+            } else {
+                MajiroSettings.Defaults
+            },
             easyRpg = EffectiveEngineSettings.mergeEasyRpg(
                 EngineSettingsStore.loadEasyRpg(app),
                 PerGameSettingsStore.toEasyRpgOverride(override),
@@ -580,6 +585,7 @@ data class ResolvedEngineSettings(
     val shiinaRio: ShiinaRioSettings = ShiinaRioSettings.Defaults,
     val age: AgeSettings = AgeSettings.Defaults,
     val minori: MinoriSettings = MinoriSettings.Defaults,
+    val majiro: MajiroSettings = MajiroSettings.Defaults,
     val godot: GodotSettings = GodotSettings.Defaults,
 )
 
