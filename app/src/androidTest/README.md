@@ -359,7 +359,7 @@ adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s <serial> install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb -s <serial> shell am instrument -w \
   -e class com.core.input.VirtualMouseLayerMultiTouchTest \
-  com.tyranor.next.test/androidx.test.runner.AndroidJUnitRunner
+  com.tyranor.next.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
 ## 第三方运行时模块游玩时长回归
 

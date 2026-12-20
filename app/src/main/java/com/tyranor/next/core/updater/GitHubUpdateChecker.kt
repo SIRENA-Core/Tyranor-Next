@@ -168,17 +168,7 @@ object GitHubUpdateChecker {
             .ifBlank { release.name }
     }
 
-    private fun compareVersions(left: String, right: String): Int {
-        val leftParts = Regex("\\d+").findAll(left).map { it.value.toIntOrNull() ?: 0 }.toList()
-        val rightParts = Regex("\\d+").findAll(right).map { it.value.toIntOrNull() ?: 0 }.toList()
-        val max = maxOf(leftParts.size, rightParts.size)
-        for (index in 0 until max) {
-            val l = leftParts.getOrElse(index) { 0 }
-            val r = rightParts.getOrElse(index) { 0 }
-            if (l != r) return l.compareTo(r)
-        }
-        return 0
-    }
+    private fun compareVersions(left: String, right: String): Int = AppVersionOrdering.compare(left, right)
 
     /**
      * 从 release 的资产列表中选出适合当前设备的 APK：

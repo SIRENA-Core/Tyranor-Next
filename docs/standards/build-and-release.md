@@ -34,6 +34,16 @@ Debug 和 Release 共用锁定版本。原生宿主要求 Android 10（API 29）
 
 `TYRANOR_APP_LABEL` 可按同一来源（环境/local.properties/Gradle 属性）注入 launcher 应用名占位符，默认回落 `@string/app_name`（见 `app/build.gradle.kts` 的 `launcherLabel`）。
 
+### 调试包与正式包共存
+
+默认 Debug 包的 applicationId 追加 `.debug`（`com.tyranor.next.debug`），版本名追加提交标记 `-g<至少 8 位短提交>`（对象前缀冲突时 git 会给出更多位），工作区存在未提交的受跟踪改动时追加 `-dirty`（如 `1.84-g6cb8bfc4`、`1.84-g6cb8bfc4-dirty`）；versionCode 仍取 `appVersionCode`，不随提交变化。调试包与正式包因此可以同时安装、互不覆盖，About 页与 `dumpsys package` 能直接看出构建自哪个提交。更新检查的比较逻辑会剥离该标记，同一 minor 的补丁版本仍会提示更新。
+
+提交标记在配置阶段用 `git` 读取，Gradle 会把它作为配置缓存失效条件（切换提交后自动重算，不会沿用旧哈希）；没有 git 或缺少提交信息时后缀为空，版本名保持发版号。未跟踪文件不计入 `-dirty`。
+
+用 `TYRANOR_APPLICATION_ID` 指定隔离包（设备验收、WebDAV 探针）时只跳过 `.debug` 包名后缀，版本名照常带提交标记；instrumentation 的 `.test` 包名不受影响，[androidTest](../../app/src/androidTest/README.md) 与 [WebDAV 设备记录](../WebDAV-device-acceptance.md) 中的现有包名与 `am instrument` 命令保持有效（releaseProbe 走 release 变体，包名与版本名都不追加）。注意 `.test` 不能用作包名后缀：它既是 AGP 给测试 APK 的固定后缀，也被 `MotionDeviceAcceptance` 明确拒绝。
+
+调试包与正式包同时安装时都会声明 `tyranornext://oauth/*` 回调，第三方登录的回跳可能需要系统先选择目标应用；只装一个包不受影响。
+
 ## 行尾属性与旧检出恢复
 
 补丁与两个受校验文件固定为 LF（`*.patch text eol=lf` 等，见根 `.gitattributes` 与各目录下的副本），

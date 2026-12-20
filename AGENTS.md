@@ -81,6 +81,10 @@ Windows PowerShell 使用 `./gradlew.bat`；Linux/macOS 使用 `./gradlew`。Pyt
 - 发版规则（issue #79）：只修改 `app/build.gradle.kts` 的 `appVersionName`；`versionCode` 由 `versionCodeOf()` 自动推导
   （`major*1_000_000 + minor*1_000 + patch`，minor/patch 必须 < 1000），禁止手写或回退 `versionCode`。
   beta-release workflow 会前置校验 versionCode 严格递增，并在构建后核对 APK 实际 versionCode（不一致即失败）。
+- 调试包标识：默认 Debug 包 applicationId 为 `com.tyranor.next.debug`，版本名为 `<发版号>-g<短提交>[-dirty]`
+  （工作区有未提交的受跟踪改动时带 `-dirty`），版本码仍取 `appVersionCode`，可与正式包共存安装。
+  用 `TYRANOR_APPLICATION_ID` 指定隔离包时只跳过 `.debug` 包名后缀（版本名仍带提交标记），
+  既有设备验收命令与包名保持不变。
 
 ## 按改动范围阅读规范
 
