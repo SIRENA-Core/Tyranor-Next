@@ -72,6 +72,7 @@ import com.tyranor.next.core.settings.GraphicsFamily
 import com.tyranor.next.core.settings.GraphicsOverride
 import com.tyranor.next.core.settings.ImpactoOverride
 import com.tyranor.next.core.settings.MajiroSettings
+import com.tyranor.next.core.settings.N2SystemSettings
 import com.tyranor.next.core.settings.MinoriSettings
 import com.tyranor.next.core.settings.PerGameSettingsStore
 import com.tyranor.next.core.settings.RenPy86Override
@@ -404,6 +405,15 @@ private fun PerGameSettingsView(
                 PerGameSettingsStore.toMajiroOverride(overrideBlob)
             } else {
                 MajiroSettings()
+            },
+        )
+    }
+    var n2system by remember(gid, game.engine) {
+        mutableStateOf(
+            if (game.engine == EngineType.N2SYSTEM) {
+                PerGameSettingsStore.toN2SystemOverride(overrideBlob)
+            } else {
+                N2SystemSettings()
             },
         )
     }
@@ -865,6 +875,10 @@ private fun PerGameSettingsView(
         }
         if (game.engine == EngineType.MAJIRO) {
             PerGameSettingsStore.setMajiroOverride(ctx, gid, majiro)
+            return
+        }
+        if (game.engine == EngineType.N2SYSTEM) {
+            PerGameSettingsStore.setN2SystemOverride(ctx, gid, n2system)
             return
         }
         if (game.engine == EngineType.AGE) {
@@ -2076,13 +2090,10 @@ private fun PerGameSettingsView(
                             )
                         }
                     }
-                    EngineType.N2SYSTEM, EngineType.NINTENDO_SWITCH -> item {
+                    EngineType.NINTENDO_SWITCH -> item {
                         SectionCard(game.engine.displayName) {
                             Text(
-                                stringResource(
-                                    if (game.engine == EngineType.N2SYSTEM) R.string.engine_settings_n2system_module_description
-                                    else R.string.engine_settings_external_emulator_hint,
-                                ),
+                                stringResource(R.string.engine_settings_external_emulator_hint),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -2107,6 +2118,18 @@ private fun PerGameSettingsView(
                             MajiroSettingsRows(majiro, global) { majiro = it }
                             Text(
                                 stringResource(R.string.external_majiro_settings_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                    EngineType.N2SYSTEM -> item {
+                        val global = remember { EngineSettingsStore.loadN2System(ctx) }
+                        SectionCard(stringResource(R.string.engine_settings_n2system_title)) {
+                            N2SystemSettingsRows(n2system, global) { n2system = it }
+                            Text(
+                                stringResource(R.string.engine_settings_n2system_module_description),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),

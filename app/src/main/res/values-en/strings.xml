@@ -1015,6 +1015,10 @@
     <string name="engine_settings_majiro_title">Majiro engine settings</string>
     <string name="engine_settings_minori_card">Minori external module</string>
     <string name="engine_settings_majiro_card">Majiro external module</string>
+    <string name="engine_settings_n2system_title">N2System settings</string>
+    <string name="engine_settings_n2system_card">N2System external module</string>
+    <string name="engine_settings_n2system_swap">Swap gamepad confirm and cancel</string>
+    <string name="engine_settings_n2system_gles">Prefer OpenGL ES 3</string>
     <string name="engine_settings_n2system_module_description">The N2System module uses host profiles to identify games such as CHAOS;HEAD NOAH.</string>
     <string name="engine_settings_host_runtime">Game settings</string>
     <string name="engine_settings_host_follow_game">Follow in-game setting</string>

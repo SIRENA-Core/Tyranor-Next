@@ -89,6 +89,7 @@
 | AGE                  | 根目录存在 `S4IC` 头的 `SYS4INI.BIN`（排除 `XSYS4`）；匹配宿主 `tyn/profiles.json`（回退内置 13 作品）或同目录含 `.alf` 封包 | 外置 [OpenMaidEngine 宿主 APK](https://github.com/SIRENA-Core/Tyranor-Next-AGE/releases)（至少 v1.2.0，可在引擎页更新）。支持存档管理与 WebDAV 同步 |
 | Majiro               | 游戏根目录有 Majiro V1/V2/V3 格式的 `.arc` 或 `start.mjo` | 外置 [Majiro 宿主 APK](https://github.com/SIRENA-Core/Tyranor-Next-Majiro/releases)（Android 11+，`versionCode` ≥ 3）。可设置游戏语言和音乐、语音、音效音量。管理游戏目录的 `savedata/`，支持 WebDAV 同步。详见[启动协议](docs/Majiro宿主启动协议.md) |
 | Minori               | 根目录存在 `scr.paz` 与至少 2 个伴生核心 `.paz`（`bg/sys/bgm/voice/se/mov/st.paz`，忽略大小写），且全部通过 PAZ（v1+ 36 字节 / v0 4 字节）XOR 与 8 字节对齐头部校验 | 外置 [Minori 宿主 APK](https://github.com/SIRENA-Core/Tyranor-Next-Minori/releases)（Android 11+，需宿主 `versionCode` ≥ 2，语言以外的设置需 ≥ 3；不按作品限制启动，能否运行由宿主判定；有汉化默认进中文版；全局与单游戏引擎设置可调语言、速度、音量等，见[启动协议](docs/Minori宿主启动协议.md)） |
+| N2System             | 按精确大小写匹配宿主 `tyn/profiles.json` 的 `detect.allOf` 条目（如 `nss/boot.nss`、`cg.npa`、`system.npa`、`bgm.afs`、`voice.afs`），`noneOf` 命中的目录不算；宿主未安装时用内置表（当前只有 `ch-noah` 一条） | 外置 N2System 宿主 APK（Android 11+，从引擎页下载）。全局与单游戏引擎设置可调画面拉伸、帧率上限、交换手柄确认 / 取消键与渲染后端偏好 |
 | PSP                  | `.pbp`、`.cso`、`.iso`、`.chd`                                         | 外置 PPSSPP 模拟器                 |
 | Nintendo Switch      | `.nsp`、`.xci`、`.nca`、`.nro`                                         | 外置 Eden 模拟器                   |
 

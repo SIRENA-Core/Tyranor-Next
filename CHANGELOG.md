@@ -3,6 +3,7 @@
 ## 未发布
 
 - 新增 Majiro 外置引擎，支持扫描、安装与更新检查、启动和全局或单游戏的语言、音量设置。游戏目录中的 `savedata/` 支持导入、导出、删除、版本管理和 WebDAV 同步。
+- 新增 N2System 外置引擎：按宿主 `tyn/profiles.json` 的 `detect` 规则（宿主未安装时用内置表，当前只有 `ch-noah`）扫描识别，引擎页展示安装状态与下载入口，按协议版本 1 显式启动宿主；新增全局与单游戏设置，可调画面拉伸、帧率上限、交换手柄确认 / 取消键与渲染后端偏好，随启动以 `SETTINGS_JSON` 下发；存档与兼容性由宿主决定，主 App 不提供文件存档管理。
 - krkrsdl3 升级到 `native-arm64-fcc72d4-4`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-c297e76-3` 补齐 kirikiroid2-web 的 lzfs/psd/psbfile/motionplayer（Emote 全量替换）、DrawDeviceD3D/D3DEmote、TextRender/AlphaMovie 等插件能力，并修复 wgpu 着色器校验、错误上报与目标上传方向（修复横线伪影）；继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。
 - 新增[过时 API 与旧写法审计](docs/过时API与旧写法审计.md)，列出引擎 Java 弃用警告、App 与 Web 脚本的兼容分支及迁移建议。
 

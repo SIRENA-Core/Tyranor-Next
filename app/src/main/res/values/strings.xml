@@ -1015,6 +1015,10 @@
     <string name="engine_settings_majiro_title">Majiro 引擎设置</string>
     <string name="engine_settings_minori_card">Minori 外置模块</string>
     <string name="engine_settings_majiro_card">Majiro 外置模块</string>
+    <string name="engine_settings_n2system_title">N2System 引擎设置</string>
+    <string name="engine_settings_n2system_card">N2System 外置模块</string>
+    <string name="engine_settings_n2system_swap">交换手柄确认 / 取消键</string>
+    <string name="engine_settings_n2system_gles">优先 OpenGL ES 3</string>
     <string name="engine_settings_n2system_module_description">N2System 外置模块按宿主配置识别游戏，目前支持 CHAOS;HEAD NOAH。</string>
     <string name="engine_settings_host_runtime">游戏设置</string>
     <string name="engine_settings_host_follow_game">跟随游戏内设置</string>

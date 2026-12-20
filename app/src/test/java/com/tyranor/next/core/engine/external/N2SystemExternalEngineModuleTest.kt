@@ -3,6 +3,12 @@ package com.tyranor.next.core.engine.external
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.scan.EngineScanner
+import com.tyranor.next.core.game.storage.GameOverridePartitions
+import com.tyranor.next.core.settings.N2SystemSettings
+import com.tyranor.next.core.settings.PerGameSettingsStore
+import com.tyranor.next.ui.settings.EngineSettingsKind
+import com.tyranor.next.ui.settings.engineSettingsKindOf
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -30,9 +36,39 @@ class N2SystemExternalEngineModuleTest {
         assertEquals("com.tyranor.next.n2system.action.RUN", spec.action)
         assertEquals(mapOf(
             "PROTOCOL_VERSION" to 1, "ENGINE" to "n2system", "GAME_DIR" to dir,
-            "GAME_ID" to "game-id", "GAME_NAME" to "Test", "LOCALE" to "ja", "SETTINGS_JSON" to "{}",
+            "GAME_ID" to "game-id", "GAME_NAME" to "Test", "LOCALE" to "ja", "SETTINGS_JSON" to N2SystemSettings.Defaults.toJson().toString(),
         ).mapKeys { "com.tyranor.next.extra.${it.key}" }, spec.extras)
+        assertEquals(EngineSettingsKind.N2SYSTEM, engineSettingsKindOf(EngineType.N2SYSTEM))
+        val custom = N2SystemSettings(true, 45, true, "gles")
+        val launch = module.buildLaunchIntentSpec(request, "ja", custom)
+        val json = JSONObject(launch.extras.getValue(N2SystemHostContract.EXTRA_SETTINGS_JSON) as String)
+        assertEquals(4, json.length())
+        assertEquals(true, json.get("stretch"))
+        assertEquals(45, json.get("fpsLimit"))
+        assertEquals(true, json.get("swapConfirmCancel"))
+        assertEquals("gles", json.get("renderBackend"))
         assertFalse(module.isValidGameDirectory("content://tree/game"))
         assertFalse(module.isValidGameDirectory("/storage/emulated/0/Android/obb/game"))
+    }
+
+    @Test
+    fun storedSettingsMergeWithoutLosingFalseOrUnspecifiedFields() {
+        val global = N2SystemSettings(true, 30, true, "gles")
+        assertEquals(global, N2SystemSettings.fromStoredJson(global.toJson().toString()))
+        val blob = JSONObject().put(GameOverridePartitions.KEY_N2SYSTEM_SETTINGS, N2SystemSettings(false, 15).toJson())
+        val merged = PerGameSettingsStore.toN2SystemOverride(blob).withFallback(global)
+        assertEquals(N2SystemSettings(false, 15, true, "gles"), merged)
+        assertEquals(0, N2SystemSettings().toJson().length())
+    }
+
+    @Test
+    fun invalidFieldsFallBackIndependently() {
+        val defaults = N2SystemSettings(false, 60, false, "auto")
+        for (fps in listOf("24", "60.0", "\"45\"")) {
+            val raw = """{"stretch":"true","fpsLimit":$fps,"swapConfirmCancel":1,"renderBackend":"AUTO"}"""
+            assertEquals(defaults, N2SystemSettings.fromStoredJson(raw).withFallback(N2SystemSettings.Defaults))
+        }
+        assertEquals(defaults, N2SystemSettings.fromStoredJson("{").withFallback(N2SystemSettings.Defaults))
+        assertEquals(N2SystemSettings(true), N2SystemSettings.fromStoredJson("""{"stretch":true,"fpsLimit":24}"""))
     }
 }

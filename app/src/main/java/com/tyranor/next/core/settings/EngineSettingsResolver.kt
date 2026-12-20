@@ -417,6 +417,11 @@ object EngineSettingsResolver {
             } else {
                 MajiroSettings.Defaults
             },
+            n2system = if (game.engine == EngineType.N2SYSTEM) {
+                PerGameSettingsStore.toN2SystemOverride(override).withFallback(EngineSettingsStore.loadN2System(app))
+            } else {
+                N2SystemSettings.Defaults
+            },
             easyRpg = EffectiveEngineSettings.mergeEasyRpg(
                 EngineSettingsStore.loadEasyRpg(app),
                 PerGameSettingsStore.toEasyRpgOverride(override),
@@ -586,6 +591,7 @@ data class ResolvedEngineSettings(
     val age: AgeSettings = AgeSettings.Defaults,
     val minori: MinoriSettings = MinoriSettings.Defaults,
     val majiro: MajiroSettings = MajiroSettings.Defaults,
+    val n2system: N2SystemSettings = N2SystemSettings.Defaults,
     val godot: GodotSettings = GodotSettings.Defaults,
 )
 

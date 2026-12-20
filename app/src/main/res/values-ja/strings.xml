@@ -1015,6 +1015,10 @@
     <string name="engine_settings_majiro_title">Majiro エンジン設定</string>
     <string name="engine_settings_minori_card">Minori 外部モジュール</string>
     <string name="engine_settings_majiro_card">Majiro 外部モジュール</string>
+    <string name="engine_settings_n2system_title">N2System エンジン設定</string>
+    <string name="engine_settings_n2system_card">N2System 外部モジュール</string>
+    <string name="engine_settings_n2system_swap">ゲームパッドの決定とキャンセルを入れ替える</string>
+    <string name="engine_settings_n2system_gles">OpenGL ES 3 を優先</string>
     <string name="engine_settings_n2system_module_description">N2System 外部モジュールはホストのプロファイルで CHAOS;HEAD NOAH などを識別します。</string>
     <string name="engine_settings_host_runtime">ゲーム設定</string>
     <string name="engine_settings_host_follow_game">ゲーム内の設定に従う</string>

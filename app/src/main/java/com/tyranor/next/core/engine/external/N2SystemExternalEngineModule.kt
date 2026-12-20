@@ -7,6 +7,7 @@ import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.game.scan.EngineScanner
 import com.tyranor.next.core.i18n.AppLocaleController
+import com.tyranor.next.core.settings.N2SystemSettings
 import java.io.File
 import java.util.Locale
 
@@ -76,6 +77,7 @@ object N2SystemExternalEngineModule : ExternalEngineModule {
     internal fun buildLaunchIntentSpec(
         request: ExternalEngineLaunchRequest,
         locale: String,
+        resolved: N2SystemSettings = request.resolvedSettings?.n2system ?: N2SystemSettings.Defaults,
     ): LaunchIntentSpec {
         val canonicalDir = canonicalGameDirectory(normalizeGameDirectory(request.gameDirectoryPath))
         val extras = linkedMapOf<String, Any>(
@@ -85,7 +87,7 @@ object N2SystemExternalEngineModule : ExternalEngineModule {
             N2SystemHostContract.EXTRA_GAME_NAME to
                 request.game.title.trim().takeIf { it.length <= N2SystemHostContract.MAX_TITLE_LENGTH }.orEmpty(),
             N2SystemHostContract.EXTRA_GAME_DIR to canonicalDir,
-            N2SystemHostContract.EXTRA_SETTINGS_JSON to "{}",
+            N2SystemHostContract.EXTRA_SETTINGS_JSON to resolved.withFallback(N2SystemSettings.Defaults).toJson().toString(),
             N2SystemHostContract.EXTRA_LOCALE to locale,
         )
         return LaunchIntentSpec(
