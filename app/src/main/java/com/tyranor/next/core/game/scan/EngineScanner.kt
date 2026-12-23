@@ -128,6 +128,15 @@ object EngineScanner {
         // 在合并扫描结果前核对旧绑定，并恢复已重新启用的原模块。
         RuntimeModuleBindings.reconcile(context.applicationContext, restoreReenabled = true)
         val batch = scanAllRoots(context)
+        // 在注册锁外查证旧目录，不能因宿主卸载或降级直接丢弃快捷启动。
+        val missingN2 = if (batch.n2CatalogAvailable) emptySet() else {
+            val found = batch.games.mapTo(HashSet()) { it.uri }
+            GameLibraryFacade.loadGames(context).asSequence()
+                .filter { it.engine == EngineType.N2SYSTEM && it.uri !in found }
+                .map { it.uri }
+                .filter { directoryConfirmedMissing(context, it) }
+                .toSet()
+        }
         val refreshed = GameLibraryFacade.registerGames(context) { currentGames ->
             // 扫描或等待资源清理期间可能移除目录。只登记仍属于活动扫描根的结果。
             val activeRoots = GameLibraryFacade.loadRoots(context)
@@ -140,7 +149,9 @@ object EngineScanner {
                 AppSettingsStore.getEnabledRuntimeModules(context),
             )
             // 模块暂时不可用时保留原绑定，扫描根移除后不再保留关联条目。
-            val kept = retainUnconfirmedN2Games(currentGames, merged, activeRoots, batch.n2CatalogAvailable).filter { game ->
+            val kept = retainUnconfirmedN2Games(
+                currentGames, merged, activeRoots, batch.n2CatalogAvailable, missingN2,
+            ).filter { game ->
                 !game.isRuntimeModuleBound() ||
                     activeRoots.any { root -> isGameUnderRoot(root, game.uri) }
             }
@@ -240,17 +251,34 @@ object EngineScanner {
         return manual + scanned
     }
 
-    /** 宿主读取暂时失败时只保留仍在扫描根内、且没有被其他扫描结果替代的旧 N2 条目。 */
+    private fun directoryConfirmedMissing(context: Context, path: String): Boolean = try {
+        if (File(path).isAbsolute) {
+            java.nio.file.Files.notExists(File(path).toPath())
+        } else {
+            val uri = Uri.parse(path)
+            DocumentsContract.isDocumentUri(context, uri) &&
+                context.contentResolver.query(
+                    uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null,
+                )?.use { !it.moveToFirst() && !it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) } == true
+        }
+    } catch (cancelled: java.util.concurrent.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false // 提供方不可访问不等于目录已删除。
+    }
+
+    /** 清单不可用时只保留仍在扫描根内、未确认删除且没有被其他扫描结果替代的旧 N2 条目。 */
     internal fun retainUnconfirmedN2Games(
         saved: List<ScanGame>,
         merged: List<ScanGame>,
         activeRoots: List<String>,
         catalogAvailable: Boolean,
+        missingUris: Set<String> = emptySet(),
     ): List<ScanGame> {
         if (catalogAvailable) return merged
         val seen = merged.mapTo(HashSet()) { it.uri }
         return merged + saved.filter { game ->
-            game.engine == EngineType.N2SYSTEM && game.uri !in seen &&
+            game.engine == EngineType.N2SYSTEM && game.uri !in seen && game.uri !in missingUris &&
                 activeRoots.any { isGameUnderRoot(it, game.uri) }
         }
     }
@@ -1256,6 +1284,7 @@ object EngineScanner {
         seenArchiveKind: (T) -> EngineType? = { null },
         shiinaRioCatalog: ShiinaRioGameCatalog = ShiinaRioGameCatalog.EMPTY,
         ageCatalog: AgeGameCatalog = AgeGameCatalog.BUILTIN,
+        n2Rules: ImpactoGameCatalog.Rules = N2SystemGameCatalog.rules,
         arcHeadOf: (T) -> ByteArray? = headOf,
     ): Detection {
 
@@ -1356,7 +1385,6 @@ object EngineScanner {
         val shiinaRioTargetNames = mutableListOf<String>()
         var sys4IniNode: T? = null
         var hasAgeAlf = false
-        val n2Rules = N2SystemGameCatalog.rules
         val n2Files = HashSet<String>()
         var hasMajiroStart = false
         val majiroArchives = mutableListOf<T>()

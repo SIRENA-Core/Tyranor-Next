@@ -27,6 +27,7 @@ class EngineScannerManualGameTest {
         val saved = listOf(n2, other, removed)
         val roots = listOf("/games")
         assertEquals(listOf(n2), EngineScanner.retainUnconfirmedN2Games(saved, emptyList(), roots, false))
+        assertTrue(EngineScanner.retainUnconfirmedN2Games(saved, emptyList(), roots, false, setOf(n2.uri)).isEmpty())
         assertTrue(EngineScanner.retainUnconfirmedN2Games(saved, emptyList(), roots, true).isEmpty())
         val replacement = listOf(n2.copy(engine = EngineType.MAJIRO))
         assertEquals(replacement, EngineScanner.retainUnconfirmedN2Games(saved, replacement, roots, false))

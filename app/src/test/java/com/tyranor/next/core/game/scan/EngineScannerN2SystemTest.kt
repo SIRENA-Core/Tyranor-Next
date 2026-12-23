@@ -71,12 +71,23 @@ class EngineScannerN2SystemTest {
         assertEquals(EngineType.KIRIKIRI, EngineScanner.detectEngine(fixture(noah + "data.xp3")).engine)
     }
 
+    private fun scan(files: Set<String>, rules: ImpactoGameCatalog.Rules) = EngineScanner.detectEngine(
+        children = fixture(files).listFiles().orEmpty().asIterable(),
+        nameOf = { it.name },
+        isDirectory = { it.isDirectory },
+        childrenOf = { it.listFiles().orEmpty().asIterable() },
+        n2Rules = rules,
+    )
+
     @Test
     fun newHostProfileCanAddAnotherDirectoryAndExclusion() {
         val rules = requireNotNull(ImpactoHostProfiles.parse(
             """{"profiles":[{"id":"new","name":"New","detect":{"allOf":["other/start"],"noneOf":["skip"]}}]}"""
         ))
         assertEquals(setOf("other"), rules.subdirectoryNames)
+        assertEquals(EngineType.N2SYSTEM, scan(setOf("other/start"), rules).engine)
+        assertNotEquals(EngineType.N2SYSTEM, scan(setOf("other/Start"), rules).engine)
+        assertNotEquals(EngineType.N2SYSTEM, scan(setOf("other/start", "skip"), rules).engine)
         assertTrue(N2SystemGameCatalog.matches(setOf("other/start"), rules))
         assertFalse(N2SystemGameCatalog.matches(setOf("other/start", "skip"), rules))
         assertFalse(N2SystemGameCatalog.matches(noah, rules))
@@ -94,6 +105,10 @@ class EngineScannerN2SystemTest {
         val extra = ImpactoGameCatalog.Rules(listOf(rules.games.last()), emptyList())
         val files = setOf("data.arc")
         val marked = files + "extras/marker.dat"
+        assertEquals(EngineType.N2SYSTEM, scan(files, base).engine)
+        assertNotEquals(EngineType.N2SYSTEM, scan(marked, base).engine)
+        assertEquals(EngineType.N2SYSTEM, scan(marked, extra).engine)
+        assertNotEquals(EngineType.N2SYSTEM, scan(files, extra).engine)
         assertEquals(setOf("extras"), base.subdirectoryNames)
         assertEquals(setOf("marker.dat"), base.subdirectoryEntryNames)
         assertTrue(N2SystemGameCatalog.matches(files, base))

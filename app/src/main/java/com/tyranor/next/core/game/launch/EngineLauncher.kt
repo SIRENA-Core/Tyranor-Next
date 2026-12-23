@@ -1596,7 +1596,10 @@ object EngineLauncher {
             }
         }
 
-        if (requiresPhysicalSaveHandoff(game.engine)) return GamePathUtils.resolveMajiroDirectory(context, uriText)
+        // N2System 不托管存档，但与 Majiro 一样允许宿主直接写入所选目录。
+        if (requiresPhysicalSaveHandoff(game.engine) || game.engine == EngineType.N2SYSTEM) {
+            return GamePathUtils.resolveMajiroDirectory(context, uriText)
+        }
         return GamePathUtils.resolveLocalDirectory(context, uriText, allowSafOnly = game.engine == EngineType.KIRIKIRI)
     }
 }
