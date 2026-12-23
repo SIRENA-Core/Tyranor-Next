@@ -396,7 +396,11 @@ object EngineScanner {
             nextmoeId = previous.nextmoeId,
             metadataTitle = previous.metadataTitle,
             titles = previous.titles.afterScan(current.title),
-            externalModuleAlias = previous.externalModuleAlias ?: current.externalModuleAlias,
+            externalModuleAlias = if (previous.engine == current.engine) {
+                previous.externalModuleAlias ?: current.externalModuleAlias
+            } else {
+                current.externalModuleAlias
+            },
             runtimeModulePackage = if (current.engine == EngineType.RUNTIME_MODULE) {
                 previous.runtimeModulePackage?.takeIf { previous.engine == EngineType.RUNTIME_MODULE && it in allowedModules }
                     ?: current.runtimeModulePackage

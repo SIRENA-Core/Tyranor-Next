@@ -20,6 +20,26 @@ class EngineScannerManualGameTest {
     )
 
     @Test
+    fun reclassifiedRuffleUsesNewEngineAliasEvenWhenAbsent() {
+        val saved = game("/games/one", EngineType.RUFFLE).copy(externalModuleAlias = "internal.flash")
+        val n2 = game(saved.uri, EngineType.N2SYSTEM).copy(externalModuleAlias = "internal.n2system")
+        val merged = EngineScanner.mergeScannedGame(n2, saved, emptySet(), true)
+        assertEquals(EngineType.N2SYSTEM, merged.engine)
+        assertEquals("internal.n2system", merged.externalModuleAlias)
+        val web = game(saved.uri, EngineType.WEB_OTHER)
+        assertEquals(null, EngineScanner.mergeScannedGame(web, saved, emptySet(), true).externalModuleAlias)
+    }
+
+    @Test
+    fun sameEngineKeepsSavedAliasOrFallsBackToScannedAlias() {
+        val current = game("/games/one", EngineType.RUFFLE).copy(externalModuleAlias = "internal.flash")
+        val saved = current.copy(externalModuleAlias = "custom.flash")
+        assertEquals("custom.flash", EngineScanner.mergeScannedGame(current, saved, emptySet(), true).externalModuleAlias)
+        val unbound = saved.copy(externalModuleAlias = null)
+        assertEquals("internal.flash", EngineScanner.mergeScannedGame(current, unbound, emptySet(), true).externalModuleAlias)
+    }
+
+    @Test
     fun catalogChangesKeepOnlyExistingN2GamesUnderActiveRoots() {
         val n2 = game("/games/one", EngineType.N2SYSTEM)
         val other = game("/games/other", EngineType.MAJIRO)
