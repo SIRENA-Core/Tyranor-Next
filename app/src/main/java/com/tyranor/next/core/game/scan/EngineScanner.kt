@@ -83,7 +83,11 @@ object EngineScanner {
     // ============ 扫描游戏 ============
 
     /** 全量扫描所有根目录（结果以本次扫描为准，用于首次/无数据场景）。 */
-    suspend fun scanAll(context: Context): List<ScanGame> = withContext(Dispatchers.IO) {
+    suspend fun scanAll(context: Context): List<ScanGame> = scanAllRoots(context).games
+
+    private data class ScanBatch(val games: List<ScanGame>, val n2CatalogAvailable: Boolean)
+
+    private suspend fun scanAllRoots(context: Context): ScanBatch = withContext(Dispatchers.IO) {
         val startedAt = SystemClock.elapsedRealtime()
         val maxDepth = AppSettingsStore.getScanDepth(context)
         val roots = GameLibraryFacade.loadRoots(context)
@@ -91,7 +95,7 @@ object EngineScanner {
         val runtimeModules = RuntimeModuleRegistry.scanIndex(context.applicationContext)
         // MAGES. 识别规则同样在开始时从已安装的宿主读取一次。
         ImpactoGameCatalog.refresh(context)
-        N2SystemGameCatalog.refresh(context)
+        val n2CatalogAvailable = N2SystemGameCatalog.refresh(context)
         val shiinaRioCatalog = ShiinaRioGameCatalog.load(context)
         val ageCatalog = AgeGameCatalog.load(context)
         // 多个存储卷可以并行扫描，但限制为 2，避免同时向 DocumentsProvider 发起过多查询。
@@ -110,24 +114,24 @@ object EngineScanner {
             }.awaitAll().flatten()
         }
         val seen = mutableSetOf<String>()
-        all.filter { seen.add(it.uri) }.also { games ->
-            Log.i(
-                TAG,
-                "scanAll roots=${roots.size} games=${games.size} depth=$maxDepth " +
-                    "elapsedMs=${SystemClock.elapsedRealtime() - startedAt}",
-            )
-        }
+        val games = all.filter { seen.add(it.uri) }
+        Log.i(
+            TAG,
+            "scanAll roots=${roots.size} games=${games.size} depth=$maxDepth " +
+                "elapsedMs=${SystemClock.elapsedRealtime() - startedAt}",
+        )
+        ScanBatch(games, n2CatalogAvailable)
     }
 
     /** 全量刷新游戏库：以当前扫描结果为准，移除已删除/改名路径的旧缓存条目。 */
     suspend fun rescanLibrary(context: Context): List<ScanGame> = withContext(Dispatchers.IO) {
         // 在合并扫描结果前核对旧绑定，并恢复已重新启用的原模块。
         RuntimeModuleBindings.reconcile(context.applicationContext, restoreReenabled = true)
-        val scanned = scanAll(context)
+        val batch = scanAllRoots(context)
         val refreshed = GameLibraryFacade.registerGames(context) { currentGames ->
             // 扫描或等待资源清理期间可能移除目录。只登记仍属于活动扫描根的结果。
             val activeRoots = GameLibraryFacade.loadRoots(context)
-            val activeScanned = scanned.filter { game ->
+            val activeScanned = batch.games.filter { game ->
                 activeRoots.any { root -> isGameUnderRoot(root, game.uri) }
             }
             // 读取落库时的发现结果与开关。注册等待清理期间，模块可能已被禁用。
@@ -136,7 +140,7 @@ object EngineScanner {
                 AppSettingsStore.getEnabledRuntimeModules(context),
             )
             // 模块暂时不可用时保留原绑定，扫描根移除后不再保留关联条目。
-            val kept = merged.filter { game ->
+            val kept = retainUnconfirmedN2Games(currentGames, merged, activeRoots, batch.n2CatalogAvailable).filter { game ->
                 !game.isRuntimeModuleBound() ||
                     activeRoots.any { root -> isGameUnderRoot(root, game.uri) }
             }
@@ -234,6 +238,21 @@ object EngineScanner {
                 game.uri !in scannedUris
         }
         return manual + scanned
+    }
+
+    /** 宿主读取暂时失败时只保留仍在扫描根内、且没有被其他扫描结果替代的旧 N2 条目。 */
+    internal fun retainUnconfirmedN2Games(
+        saved: List<ScanGame>,
+        merged: List<ScanGame>,
+        activeRoots: List<String>,
+        catalogAvailable: Boolean,
+    ): List<ScanGame> {
+        if (catalogAvailable) return merged
+        val seen = merged.mapTo(HashSet()) { it.uri }
+        return merged + saved.filter { game ->
+            game.engine == EngineType.N2SYSTEM && game.uri !in seen &&
+                activeRoots.any { isGameUnderRoot(it, game.uri) }
+        }
     }
 
     internal fun mergeRescanResults(
@@ -487,8 +506,8 @@ object EngineScanner {
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
             )
-            // 已识别为游戏，其子目录多为引擎内部资源，仅扫描直接文件层，不再深挖
-            return
+            // 全量重扫不能因新增的 N2 父目录命中而漏掉既有的子游戏。
+            if (detected.engine != EngineType.N2SYSTEM) return
         }
 
         // 2) 未识别引擎：按 ROM 文件逐条入库（PSP / Switch），再递归子目录
@@ -1023,7 +1042,8 @@ object EngineScanner {
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
             )
-            return
+            // 全量重扫不能因新增的 N2 父目录命中而漏掉既有的子游戏。
+            if (detected.engine != EngineType.N2SYSTEM) return
         }
         out.addAll(romGamesForFile(children, findLocalCoverUri(children), directoryName = dir.name))
         children.filter { it.isDirectory }.forEach { child ->
@@ -1888,11 +1908,11 @@ object EngineScanner {
         if (isMinori) {
             return Detection(EngineType.MINORI, 95, LAUNCH_TARGET_GAME_DIR, MINORI_MODULE_ALIAS)
         }
-        if (isN2System) {
-            return Detection(EngineType.N2SYSTEM, 95, LAUNCH_TARGET_GAME_DIR, N2SYSTEM_MODULE_ALIAS)
-        }
         if (isMajiro) {
             return Detection(EngineType.MAJIRO, 95, LAUNCH_TARGET_GAME_DIR, MAJIRO_MODULE_ALIAS)
+        }
+        if (isN2System) {
+            return Detection(EngineType.N2SYSTEM, 95, LAUNCH_TARGET_GAME_DIR, N2SYSTEM_MODULE_ALIAS)
         }
         if (N2SystemGameCatalog.looksLikeUnverifiedGame(n2Files)) {
             return Detection(EngineType.N2SYSTEM, 60, LAUNCH_TARGET_GAME_DIR, N2SYSTEM_MODULE_ALIAS, unsupported = true)

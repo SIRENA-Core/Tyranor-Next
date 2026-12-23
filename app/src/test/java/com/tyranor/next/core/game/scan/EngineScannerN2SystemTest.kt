@@ -31,6 +31,7 @@ class EngineScannerN2SystemTest {
         assertFalse(found.unsupported)
         assertEquals(EngineScanner.N2SYSTEM_MODULE_ALIAS, found.externalModuleAlias)
         assertEquals(EngineScanner.LAUNCH_TARGET_GAME_DIR, found.launchTarget)
+        assertEquals(EngineType.MAJIRO, EngineScanner.detectEngine(fixture(noah + "start.mjo")).engine)
         assertTrue(ImpactoGameCatalog.candidatesFor(noah).isEmpty())
         assertEquals(null, ImpactoGameCatalog.unsupportedLayoutFor(noah))
     }

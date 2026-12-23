@@ -22,12 +22,14 @@ internal object N2SystemGameCatalog {
     var rules = builtIn
         private set
 
-    fun refresh(context: Context) {
+    /** false 表示暂时读错：保留当前快照，调用方不能据此判定旧条目已删除。 */
+    fun refresh(context: Context): Boolean {
         when (val result = ImpactoHostProfiles.load(context, HOST_PACKAGE)) {
             is ImpactoHostProfiles.Load.Loaded -> rules = result.rules
             ImpactoHostProfiles.Load.Unavailable -> rules = builtIn
-            ImpactoHostProfiles.Load.Failed -> Unit
+            ImpactoHostProfiles.Load.Failed -> return false
         }
+        return true
     }
 
     fun matches(files: Set<String>, snapshot: ImpactoGameCatalog.Rules = rules): Boolean =

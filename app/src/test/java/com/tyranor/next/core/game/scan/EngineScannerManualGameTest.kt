@@ -20,6 +20,19 @@ class EngineScannerManualGameTest {
     )
 
     @Test
+    fun transientCatalogFailurePreservesOnlyMissingN2GamesUnderActiveRoots() {
+        val n2 = game("/games/one", EngineType.N2SYSTEM)
+        val other = game("/games/other", EngineType.MAJIRO)
+        val removed = game("/games-old/two", EngineType.N2SYSTEM)
+        val saved = listOf(n2, other, removed)
+        val roots = listOf("/games")
+        assertEquals(listOf(n2), EngineScanner.retainUnconfirmedN2Games(saved, emptyList(), roots, false))
+        assertTrue(EngineScanner.retainUnconfirmedN2Games(saved, emptyList(), roots, true).isEmpty())
+        val replacement = listOf(n2.copy(engine = EngineType.MAJIRO))
+        assertEquals(replacement, EngineScanner.retainUnconfirmedN2Games(saved, replacement, roots, false))
+    }
+
+    @Test
     fun keepsManualPcGamesMissingFromScan() {
         val manual = game("content://tree/pc1", EngineType.PC)
         val scanned = listOf(game("content://tree/krkr", EngineType.KIRIKIRI))
