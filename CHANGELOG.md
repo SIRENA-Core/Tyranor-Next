@@ -3,6 +3,15 @@
 ## 未发布
 
 - 新增 N2System 外置引擎：按宿主 `tyn/profiles.json` 的 `detect` 规则（宿主未安装时用内置表，当前只有 `ch-noah`）扫描识别，符合特征的表外游戏可尝试启动但不保证可玩，引擎页展示安装状态；新增全局与单游戏设置，可调画面拉伸、帧率上限、交换手柄确认 / 取消键与渲染后端偏好，随启动以 `SETTINGS_JSON` 下发；存档与兼容性由宿主决定，主 App 不提供文件存档管理。对应宿主尚未发布。
+- 设置页「封面刮削」更名为「刮削设置」，游戏操作抽屉和书架的「搜索封面」更名为「数据刮削」。手选封面与批量刮削默认一并保存可用的多语言名称，游戏库、首页和搜索结果同步更新。
+- 游戏档案保留各语言名称、手动修改、备选译名和单游戏语言。移除后重新加入或换路径关联时可恢复，换绑前发起的刮削不会覆盖新档案。兼容档案和多语言名称两种 v7 测试库。
+- 修复回退到档案版 v8 再升级时可能丢失离线译名、写入失败后搜索结果与译名不一致的问题。重复选用同一张封面时各次保存互不影响，选图期间条目失效会提示保存失败。
+- 修复封面保存失败时，排队中的改名或离线档案仍引用的图片可能被误删的问题。
+- 未萌 NextMoe 同一种语言有多个译名时，单款游戏选好封面后可选用其中一个，批量刮削自动选择。其他译名仍可搜索，已保存的连写译名也会分开显示。
+- 使用「本地名称」时，批量刮削也为已有封面的游戏补全在线名称。单款游戏保存失败后继续处理下一款，完成提示按实际保存结果统计。
+- 未指定首选语言时，手动批量补全名称会按缺失语言查询 Steam。未萌 NextMoe 已绑定的作品下架时，自动刮削跳过该来源，避免误用同名作品的封面。
+
+- 游戏库支持简繁中文、日文、英文和罗马音名称的刮削与搜索。应用设置可选择游戏名称语言（默认「本地名称」），单游戏可单独指定、编辑或恢复各语言名称。保留升级前显示名称，可按需补全已有游戏库的译名，无需重新下载封面或修改文件夹。
 
 - FVP 接入画质滤镜链，可分别配置全局设置和单游戏覆盖，默认关闭。大于 1920×1080 像素总量时，原生 2× 滤镜使用半宽半高的引擎输出，触摸按缓冲尺寸映射，窗口重建保留游戏实例。
 
@@ -34,7 +43,7 @@
 - 新增内置宿主集成一致性构建校验：`gradle/engine-integration.json` 统一声明内置宿主组件/进程/辅助角色与运行库包库名，`verifyEngineIntegration` 核对 Debug/Release 合并清单、Gradle 运行库映射与 `NativeRuntimePack` 声明；buildSrc 回归覆盖 45 个正反例并接入 CI。
 - 内置 FVP 与 SoftPAL 试点使用独立启动适配器与双向参数契约，新增宿主路由、运行库及会话准入回归。已在 Android 16 arm64 平板完成两类宿主的真实样本设备验收：FVP（冷/热启动、揭层、存档写入与退出）与 SoftPAL（冷/热启动、存读档、失败退出与生命周期）。
 - 新增 Majiro 外置引擎，支持扫描、安装与更新检查、启动和全局或单游戏的语言、音量设置。游戏目录中的 `savedata/` 支持导入、导出、删除、版本管理和 WebDAV 同步。
-- krkrwgpu3 正式更名与发布 `native-arm64-3dbe709-9`：项目/仓库/运行库由 `krsdl3-android` / `krkrsdl3` / `libkrkrsdl3.so` 统一重命名为 `krkrwgpu3-android` / `krkrwgpu3` / `libkrkrwgpu3.so`（GitHub 旧仓库链接重定向），CMake 目标与 `-DCMAKE_PROJECT_krkrwgpu3_INCLUDE`、Java 包 `org.tvp.krkrwgpu3` / `com.core.krkrwgpu3`、宿主 Activity `KrkrWgpu3Activity`、JNI 符号、日志标记、`System.loadLibrary("krkrwgpu3")`、运行库包 `krkrwgpu3` 与 `gradle/krkrwgpu3.properties` / `fetchKrkrWgpu3Runtime` 同步切换，并兼容旧持久化内核取值；功能上在 `native-arm64-647ac98-8` 基础上包含旧版 `msdfrender.dll` 兼容层（按原 DLL 定点公式解码 SDF/MSDF 图集字形，修复《天使的骚乱》功能界面/读档界面等文字块状重影与变形）与 `layerExAlpha.dll` 兼容层（实现 `MaskRect` 置换/加算/减算/乘算及裁剪、`turnAlpha*`、`turnOutline`、`AlphaColorRect`、`AlphaAdd*`、`ColorAlphaAdd`，修复《小粥姐妹的黏膜游戏》KAGEX 效果 `Member "MaskRect" does not exist`）；保留 PackinOne v1（`TJS/4s0`）跨块 LZ4 回溯引用边界修复（《天使的骚乱》立绘解析）、普通 Layer canvas 路径批量渲染快路径（荣耀 MAA-AN10 真机标题动画约 60fps）、存档缩略图原生编码及前置图片与数据包读写兼容、`SetSystemConfigDefaults` 与 `layerStwCopy`/`stitchWrappedCopy` 兼容及 AutoPath 嵌套归档回退边界修复；延续 kirikiroid2-web 的 lzfs/psd/psbfile/motionplayer（Emote 全量替换）、DrawDeviceD3D/D3DEmote、TextRender/AlphaMovie 等插件能力与 wgpu 着色器校验、错误上报及目标上传方向修复；继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrwgpu3 的 GLES 画质滤镜暂不适用（保留已保存链）。
+- krkrwgpu3 升级到 `native-arm64-0c8aa82-10`（无 SDL3 原生单库 `libkrkrwgpu3.so`）：在 `native-arm64-3dbe709-9` 基础上合并 wgpu 2D 图层 GPU 合成与零回读上屏（`-wgpulayer=yes` 显式开启，默认仍走软件图层合成；覆盖 45 种混合/填充/遮罩/双源混合模式、motionplayer/通用转场与网格 GPU 路径、显存 LRU 预算与 compact 回收、遮挡跳过和高顶点帧批处理加固）；修复《千恋＊万花》标题立绘与标志倒置（motionplayer 网格按 wgpu Y 向上 NDC 换算）、《猫娘乐园》嵌套归档图像 `Unknown graphic format`（图像加载保留调用方相对名）、GPU 图层软件源 `Copy` 回退导致的开场帧率下降（RGBA/RGB 临时 GPU 纹理继续走图层合成）及 GPU 图层内存占用（懒分配 CPU 影子、全幅覆写零影子、后台 compact 释放临时快照与只读缓存），联想 TB375FC 真机复验通过；延续项目/包名/符号重命名为 `krkrwgpu3`、旧版 `msdfrender.dll`/`layerExAlpha.dll` 兼容层、PackinOne v1、Emote/Live2D 等既有能力；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2，krkrwgpu3 的 GLES 画质滤镜暂不适用（保留已保存链）。
 - 新增[过时 API 与旧写法审计](docs/过时API与旧写法审计.md)，列出引擎 Java 弃用警告、App 与 Web 脚本的兼容分支及迁移建议。
 
 - 默认主题粒子新增「随风飘雪」样式：所有粒子均为六臂雪花，沿固定斜向轨迹飘落并带轻微左右摆动；浅色模式使用较深的冰蓝雪色（浅冰蓝 / 冰蓝 / 深冰蓝）与加深的冷灰蓝衬底，深色模式保持白、冷白与淡冰蓝雪色，均不随主题色换色；约 30fps，遵循「默认主题粒子」开关与系统关闭动画设置，样式选择重启后保留。
