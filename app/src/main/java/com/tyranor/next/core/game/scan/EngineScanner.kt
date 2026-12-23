@@ -83,7 +83,12 @@ object EngineScanner {
     // ============ 扫描游戏 ============
 
     /** 全量扫描所有根目录（结果以本次扫描为准，用于首次/无数据场景）。 */
-    suspend fun scanAll(context: Context): List<ScanGame> = withContext(Dispatchers.IO) {
+    suspend fun scanAll(context: Context): List<ScanGame> = scanAllRoots(context, emptyMap())
+
+    private suspend fun scanAllRoots(
+        context: Context,
+        previous: Map<String, EngineType>,
+    ): List<ScanGame> = withContext(Dispatchers.IO) {
         val startedAt = SystemClock.elapsedRealtime()
         val maxDepth = AppSettingsStore.getScanDepth(context)
         val roots = GameLibraryFacade.loadRoots(context)
@@ -102,7 +107,7 @@ object EngineScanner {
                     gate.withPermit {
                         runInterruptible {
                             scanRootInternal(
-                                context.applicationContext, root, maxDepth, runtimeModules, shiinaRioCatalog, ageCatalog,
+                                context.applicationContext, root, maxDepth, runtimeModules, shiinaRioCatalog, ageCatalog, previous,
                             )
                         }
                     }
@@ -124,7 +129,7 @@ object EngineScanner {
         // 在合并扫描结果前核对旧绑定，并恢复已重新启用的原模块。
         RuntimeModuleBindings.reconcile(context.applicationContext, restoreReenabled = true)
         val existing = GameLibraryFacade.loadGames(context)
-        val scanned = scanAll(context)
+        val scanned = scanAllRoots(context, existing.associate { it.uri to it.engine })
         // SAF 查询可能阻塞，先在注册锁外核实未命中条目。真实路径在登记时核实。
         val found = scanned.mapTo(HashSet()) { it.uri }
         val missingSaf = existing.asSequence()
@@ -246,6 +251,12 @@ object EngineScanner {
         return manual + scanned
     }
 
+    internal fun externalStorageParentId(root: String, id: String): String? {
+        val prefix = if (root.endsWith(':')) root else root.trimEnd('/') + "/"
+        if (!id.startsWith(prefix) || id.length == prefix.length) return null
+        return id.substringBeforeLast('/', root)
+    }
+
     private fun safDirectoryConfirmedMissing(context: Context, path: String): Boolean {
         try {
             val uri = Uri.parse(path)
@@ -260,8 +271,8 @@ object EngineScanner {
             if (uri.authority != "com.android.externalstorage.documents" || !DocumentsContract.isTreeUri(uri)) return false
             val id = DocumentsContract.getDocumentId(uri)
             val root = DocumentsContract.getTreeDocumentId(uri)
-            if (!id.startsWith(root.trimEnd('/') + "/")) return false
-            val parent = DocumentsContract.buildChildDocumentsUriUsingTree(uri, id.substringBeforeLast('/'))
+            val parentId = externalStorageParentId(root, id) ?: return false
+            val parent = DocumentsContract.buildChildDocumentsUriUsingTree(uri, parentId)
             return resolver.query(parent, columns, null, null, null)?.use {
                 while (it.moveToNext()) if (it.getString(0) == id) return false
                 !it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
@@ -467,19 +478,20 @@ object EngineScanner {
         runtimeModules: RuntimeModuleIndex,
         shiinaRioCatalog: ShiinaRioGameCatalog,
         ageCatalog: AgeGameCatalog = AgeGameCatalog.BUILTIN,
+        previous: Map<String, EngineType> = emptyMap(),
     ): List<ScanGame> {
         val rootUri = Uri.parse(rootUriStr)
         val results = mutableListOf<ScanGame>()
         val safSession = SafScanSession(context, rootUri, shiinaRioCatalog, ageCatalog)
         val safRoot = safSession.root()
         safRoot?.let { root ->
-            traverseDirectories(context, safSession, root, 0, maxDepth, results, runtimeModules)
+            traverseDirectories(context, safSession, root, 0, maxDepth, results, runtimeModules, previous)
         }
         // SAF 成功但未发现游戏是正常结果，不重复用 File API 扫一遍。
         // 查询异常/权限失效时仍保留 SD 卡真实路径兼容兜底。
         if (safRoot == null || safSession.queryFailed) {
             recoverRootScan(rootUri, results.isNotEmpty(), shiinaRioCatalog, ageCatalog) { file, fileSession ->
-                traverseFileDirectories(context, fileSession, file, 0, maxDepth, results, runtimeModules)
+                traverseFileDirectories(context, fileSession, file, 0, maxDepth, results, runtimeModules, previous)
             }
         }
         val seen = HashSet<String>()
@@ -520,6 +532,7 @@ object EngineScanner {
         maxDepth: Int,
         out: MutableList<ScanGame>,
         runtimeModules: RuntimeModuleIndex = RuntimeModuleIndex.EMPTY,
+        previous: Map<String, EngineType>,
     ) {
         if (level > maxDepth) return
         val children = session.children(dir)
@@ -529,7 +542,7 @@ object EngineScanner {
             children,
             session,
             if (level == 0) RuntimeModuleIndex.EMPTY else runtimeModules,
-            previousEngine = { GameLibraryFacade.findCachedGame(dir.uri.toString())?.engine },
+            previousEngine = { previous[dir.uri.toString()] },
         )
         if (detected.engine != EngineType.UNKNOWN) {
             val coverUri = findLocalCoverUri(children)
@@ -557,7 +570,7 @@ object EngineScanner {
         // 3) 否则递归子目录
         for (child in children) {
             if (child.isDirectory) {
-                traverseDirectories(context, session, child, level + 1, maxDepth, out, runtimeModules)
+                traverseDirectories(context, session, child, level + 1, maxDepth, out, runtimeModules, previous)
             }
         }
     }
@@ -1058,6 +1071,7 @@ object EngineScanner {
         maxDepth: Int,
         out: MutableList<ScanGame>,
         runtimeModules: RuntimeModuleIndex = RuntimeModuleIndex.EMPTY,
+        previous: Map<String, EngineType>,
     ) {
         if (level > maxDepth || !dir.isDirectory) return
         val children = session.children(dir)
@@ -1066,7 +1080,7 @@ object EngineScanner {
             dir,
             session,
             if (level == 0) RuntimeModuleIndex.EMPTY else runtimeModules,
-            previousEngine = { GameLibraryFacade.findCachedGame(dir.absolutePath)?.engine },
+            previousEngine = { previous[dir.absolutePath] },
         )
         if (detected.engine != EngineType.UNKNOWN) {
             val coverUri = findLocalCoverUri(children)
@@ -1089,7 +1103,7 @@ object EngineScanner {
         }
         out.addAll(romGamesForFile(children, findLocalCoverUri(children), directoryName = dir.name))
         children.filter { it.isDirectory }.forEach { child ->
-            traverseFileDirectories(context, session, child, level + 1, maxDepth, out, runtimeModules)
+            traverseFileDirectories(context, session, child, level + 1, maxDepth, out, runtimeModules, previous)
         }
     }
 
@@ -1851,7 +1865,9 @@ object EngineScanner {
             hasMajiroStart || majiroArchives.any { MajiroArcProbe.matches(arcHeadOf(it)) }
         }
         // 首次识别仍以精确清单为准；仅在重扫且旧包装仍匹配时保留可用入口。
-        val oldWrapper = if (isN2System && hasIndex) previousEngine() else null
+        val oldEngine = if (hasIndex) previousEngine() else null
+        // 宿主撤下规则时，网页附件不能截断旧 N2 目录下的独立游戏。
+        val preferN2 = isN2System || oldEngine == EngineType.N2SYSTEM
         // Flash 包装目录：根目录 index.html/htm + 叶子目录（无子目录）+ 唯一顶层 SWF。
         // 必须排在通用 hasIndex -> WEB_OTHER 之前，但不得覆盖 Tyrano/RPGM/VN/Node 等既有判定，
         // 也不得抢走其后才判定的 KRKR/ONS/XSYS4/AGE 或 PSP/Switch ROM：
@@ -1866,7 +1882,7 @@ object EngineScanner {
             !hasTyranoDir && !hasRpgMvCore && !hasRpgMzCore && !hasVnData && !hasAppAsar &&
             xp3Files.isEmpty() && !hasStartupTjs && !hasConfigTjs &&
             !hasOnsScript && !hasOnsArchive && !isSystem4 && ageDetection == null && !isMinori && !hasConsoleRomChild && !isMajiro &&
-            (!isN2System || oldWrapper == EngineType.RUFFLE)
+            (!preferN2 || oldEngine == EngineType.RUFFLE)
         ) {
             return Detection(EngineType.RUFFLE, 88, ruffleSwf, RUFFLE_MODULE_ALIAS)
         }
@@ -1879,7 +1895,7 @@ object EngineScanner {
             return Detection(EngineType.SHIINARIO, 95, launchTarget, SHIINARIO_MODULE_ALIAS)
         }
         if (hasIndex && !hasSystemNnnEntry && ageDetection == null && !isMinori && !isMajiro &&
-            (!isN2System || oldWrapper == EngineType.WEB_OTHER)
+            (!preferN2 || oldEngine == EngineType.WEB_OTHER)
         ) {
             return Detection(EngineType.WEB_OTHER, 70, LAUNCH_TARGET_GAME_DIR)
         }

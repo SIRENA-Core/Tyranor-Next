@@ -85,6 +85,24 @@ class EngineScannerN2SystemTest {
     )
 
     @Test
+    fun parentLookupStaysUnderGrantedTreeIncludingVolumeRoots() {
+        assertEquals("primary:", EngineScanner.externalStorageParentId("primary:", "primary:Games"))
+        assertEquals("primary:Games", EngineScanner.externalStorageParentId("primary:", "primary:Games/N2"))
+        assertEquals("sd:Games", EngineScanner.externalStorageParentId("sd:Games", "sd:Games/N2"))
+        assertEquals(null, EngineScanner.externalStorageParentId("sd:Games", "sd:Games2/N2"))
+        assertEquals(null, EngineScanner.externalStorageParentId("sd:", "primary:Games"))
+        assertEquals(null, EngineScanner.externalStorageParentId("sd:", "sd:"))
+    }
+
+    @Test
+    fun removedProfileDoesNotTurnParentIntoWebLeaf() {
+        val files = setOf("entry.npa", "index.html", "child/startup.tjs")
+        val rules = ImpactoGameCatalog.Rules(emptyList(), emptyList())
+        assertEquals(EngineType.UNKNOWN, scan(files, rules, EngineType.N2SYSTEM).engine)
+        assertEquals(EngineType.WEB_OTHER, scan(files, rules).engine)
+    }
+
+    @Test
     fun rescanKeepsMatchingWrappersButNewDirectoriesPreferExactProfiles() {
         val rules = requireNotNull(ImpactoHostProfiles.parse(
             """{"profiles":[{"id":"new","name":"New","detect":{"allOf":["entry.npa"]}}]}"""
