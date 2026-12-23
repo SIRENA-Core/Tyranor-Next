@@ -757,8 +757,12 @@ object EngineScanner {
     private fun scanTitle(context: Context, detected: Detection, dirName: String, launchTarget: String): String {
         if (detected.unsupported) {
             val name = dirName.takeIf { it.isNotBlank() } ?: localizedText(context, R.string.scan_unnamed_game)
-            return AppLocaleController.wrap(context.applicationContext)
-                .getString(R.string.scan_impacto_unsupported_title, name)
+            val title = if (detected.engine == EngineType.N2SYSTEM) {
+                R.string.scan_n2system_unverified_title
+            } else {
+                R.string.scan_impacto_unsupported_title
+            }
+            return AppLocaleController.wrap(context.applicationContext).getString(title, name)
         }
         val ruffleFallback = if (detected.engine == EngineType.RUFFLE) {
             romTitle(detected.launchTarget).takeIf { it.isNotBlank() }
@@ -1066,6 +1070,7 @@ object EngineScanner {
          */
         val launchTargetGames: Map<String, ImpactoGameCatalog.Game> = emptyMap(),
         /**
+         * N2System 表外布局：标注未验证，仍使用游戏目录启动，由宿主决定能否运行。
          * MAGES. 的「未支持布局」：目录像 MAGES. 游戏但没有 profile 能识别（[ImpactoGameCatalog.unsupportedLayoutFor]）。
          * 仍入库、可启动，[launchTarget] 是该布局指定的尝试用 profile，标题标注「暂不支持」。
          */
@@ -1360,10 +1365,11 @@ object EngineScanner {
                         }
                     }
                 }
-                if (rel.isEmpty() && lower in n2Rules.subdirectoryNames) {
+                if (rel.isEmpty() && (lower == "nss" || lower in n2Rules.subdirectoryNames)) {
                     childrenOf(entry).forEach { child ->
                         val childName = nameOf(child)
-                        if (childName.lowercase(Locale.ROOT) in n2Rules.subdirectoryEntryNames && !isDirectory(child)) {
+                        val isBoot = lower == "nss" && childName.equals("boot.nss", ignoreCase = true)
+                        if ((isBoot || childName.lowercase(Locale.ROOT) in n2Rules.subdirectoryEntryNames) && !isDirectory(child)) {
                             n2Files.add("${nameOf(entry)}/$childName")
                         }
                     }
@@ -1887,6 +1893,9 @@ object EngineScanner {
         }
         if (isMajiro) {
             return Detection(EngineType.MAJIRO, 95, LAUNCH_TARGET_GAME_DIR, MAJIRO_MODULE_ALIAS)
+        }
+        if (N2SystemGameCatalog.looksLikeUnverifiedGame(n2Files)) {
+            return Detection(EngineType.N2SYSTEM, 60, LAUNCH_TARGET_GAME_DIR, N2SYSTEM_MODULE_ALIAS, unsupported = true)
         }
         return UNKNOWN_DETECTION
     }

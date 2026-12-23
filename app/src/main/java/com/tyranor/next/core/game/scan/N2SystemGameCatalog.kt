@@ -34,4 +34,11 @@ internal object N2SystemGameCatalog {
         snapshot.games.any { game ->
             files.containsAll(game.requiredEntries) && game.excludedEntries.none { it in files }
         }
+
+    /** 仅在精确规则和其他引擎均未命中时尝试；表外布局不推断具体作品。 */
+    fun looksLikeUnverifiedGame(files: Set<String>): Boolean {
+        fun has(path: String) = files.any { it.equals(path, ignoreCase = true) }
+        return (has("nss.npa") || has("nss/boot.nss")) &&
+            has("cg.npa") && has("system.npa") && !has("script.mpk")
+    }
 }

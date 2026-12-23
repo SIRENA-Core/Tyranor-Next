@@ -811,6 +811,7 @@
     <string name="game_dir_patch_error_generic">Unknown error</string>
     <string name="scan_unnamed_game">Unnamed game</string>
     <string name="scan_impacto_unsupported_title">%1$s · MAGES. game (not supported yet)</string>
+    <string name="scan_n2system_unverified_title">%1$s · N2System (unverified, try launching)</string>
     <string name="scan_unnamed_directory">Unnamed folder</string>
 
     <string name="auth_hikarinagi_client_id_missing">Hikarinagi Client ID is not configured</string>

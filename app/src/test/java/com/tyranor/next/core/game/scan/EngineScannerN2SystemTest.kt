@@ -28,6 +28,7 @@ class EngineScannerN2SystemTest {
         assertEquals(N2SystemHostContract.PACKAGE, N2SystemGameCatalog.HOST_PACKAGE)
         val found = EngineScanner.detectEngine(fixture(noah + "index.html"))
         assertEquals(EngineType.N2SYSTEM, found.engine)
+        assertFalse(found.unsupported)
         assertEquals(EngineScanner.N2SYSTEM_MODULE_ALIAS, found.externalModuleAlias)
         assertEquals(EngineScanner.LAUNCH_TARGET_GAME_DIR, found.launchTarget)
         assertTrue(ImpactoGameCatalog.candidatesFor(noah).isEmpty())
@@ -35,10 +36,12 @@ class EngineScannerN2SystemTest {
     }
 
     @Test
-    fun requiresEveryExactFileAndRejectsMpk() {
-        for (files in noah.map { noah - it } + listOf(noah + "script.mpk", noah - "cg.npa" + "CG.NPA")) {
-            assertNotEquals(files.toString(), EngineType.N2SYSTEM, EngineScanner.detectEngine(fixture(files)).engine)
+    fun incompleteProfileNeverCountsAsVerified() {
+        for (files in noah.map { noah - it } + listOf(noah - "cg.npa" + "CG.NPA")) {
+            val found = EngineScanner.detectEngine(fixture(files))
+            assertTrue(files.toString(), found.engine != EngineType.N2SYSTEM || found.unsupported)
         }
+        assertNotEquals(EngineType.N2SYSTEM, EngineScanner.detectEngine(fixture(noah + "script.mpk")).engine)
         val root = fixture(noah - "system.npa")
         root.resolve("system.npa").mkdir()
         assertNotEquals(EngineType.N2SYSTEM, EngineScanner.detectEngine(root).engine)
@@ -97,5 +100,24 @@ class EngineScannerN2SystemTest {
         assertFalse(N2SystemGameCatalog.matches(marked, base))
         assertTrue(N2SystemGameCatalog.matches(marked, extra))
         assertFalse(N2SystemGameCatalog.matches(setOf("extras/marker.dat"), rules))
+    }
+
+    @Test
+    fun unverifiedLayoutsKeepDirectoryLaunchWithoutStealingOtherEngines() {
+        val shared = setOf("cg.npa", "system.npa")
+        for (script in listOf("nss.npa", "nss/boot.nss", "NSS/BOOT.NSS")) {
+            val files = shared + script
+            val found = EngineScanner.detectEngine(fixture(files))
+            assertTrue(found.unsupported)
+            assertEquals(EngineType.N2SYSTEM, found.engine)
+            assertEquals(EngineScanner.LAUNCH_TARGET_GAME_DIR, found.launchTarget)
+            assertEquals(EngineScanner.N2SYSTEM_MODULE_ALIAS, found.externalModuleAlias)
+            for (missing in files) {
+                assertNotEquals(EngineType.N2SYSTEM, EngineScanner.detectEngine(fixture(files - missing)).engine)
+            }
+            assertNotEquals(EngineType.N2SYSTEM, EngineScanner.detectEngine(fixture(files + "SCRIPT.MPK")).engine)
+            assertEquals(EngineType.KIRIKIRI, EngineScanner.detectEngine(fixture(files + "data.xp3")).engine)
+            assertEquals(EngineType.MAJIRO, EngineScanner.detectEngine(fixture(files + "start.mjo")).engine)
+        }
     }
 }

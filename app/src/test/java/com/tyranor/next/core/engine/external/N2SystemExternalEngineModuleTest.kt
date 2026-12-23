@@ -12,10 +12,36 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class N2SystemExternalEngineModuleTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test
+    fun tryingAnUnverifiedGameStillDispatchesTheDirectoryAndSettings() {
+        val dir = temp.newFolder()
+        for (name in listOf("nss.npa", "cg.npa", "system.npa")) dir.resolve(name).createNewFile()
+        val found = EngineScanner.detectEngine(dir)
+        assertEquals(true, found.unsupported)
+        val module = ExternalEngineModuleRegistry.moduleForAlias(requireNotNull(found.externalModuleAlias))
+        assertSame(N2SystemExternalEngineModule, module)
+        val request = ExternalEngineLaunchRequest(
+            game = ScanGame(
+                title = "Example", uri = "game-id", engine = found.engine,
+                launchTarget = found.launchTarget, externalModuleAlias = found.externalModuleAlias,
+            ),
+            gameDirectoryPath = dir.canonicalPath,
+        )
+        val spec = N2SystemExternalEngineModule.buildLaunchIntentSpec(request, "en", N2SystemSettings(fpsLimit = 30))
+        assertEquals(dir.canonicalPath, spec.extras[N2SystemHostContract.EXTRA_GAME_DIR])
+        val settings = JSONObject(spec.extras.getValue(N2SystemHostContract.EXTRA_SETTINGS_JSON) as String)
+        assertEquals(30, settings.getInt("fpsLimit"))
+        assertEquals(7, spec.extras.size)
+    }
+
     @Test
     fun registeredModuleBuildsExplicitStandardIntent() {
         val module = N2SystemExternalEngineModule

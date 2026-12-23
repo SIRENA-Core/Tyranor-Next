@@ -811,6 +811,7 @@
     <string name="game_dir_patch_error_generic">不明なエラー</string>
     <string name="scan_unnamed_game">名称未設定のゲーム</string>
     <string name="scan_impacto_unsupported_title">%1$s · MAGES. ゲーム（未対応）</string>
+    <string name="scan_n2system_unverified_title">%1$s · N2System（動作未確認・起動を試せます）</string>
     <string name="scan_unnamed_directory">名称未設定フォルダ</string>
 
     <string name="auth_hikarinagi_client_id_missing">Hikarinagi Client ID が設定されていません</string>
