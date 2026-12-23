@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 /// Only small entries are buffered for the KSD-mode-2 filter probe — the filter
 /// appears only on text/scripts (tiny), while images/audio are streamed. The
-/// engine (krkrsdl3 TextStream) decodes the wrapper natively too, so unwrapping
+/// engine (krkrwgpu3 TextStream) decodes the wrapper natively too, so unwrapping
 /// here is purely for editable extract output; anything we fail to decode is
 /// written verbatim and still runs.
 const KSD_PROBE_MAX: u64 = 16 * 1024 * 1024;

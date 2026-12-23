@@ -1144,7 +1144,7 @@ private fun ShelfBookSheet(
 }
 
 /**
- * 一页纸的材质：四套外观主题各自的温润纸底（默认浅色暖象牙轻型纸、深色炭墨暖灰纸、复古玻璃烟熏磨砂玻璃纸、
+ * 一页纸的材质：五套外观主题各自的温润纸底（默认浅色暖象牙轻型纸、深色炭墨暖灰纸、复古玻璃烟熏磨砂玻璃纸、
  * 白雾玻璃模糊底图 + 温润半透明暖米宣纸纱），再叠上细腻纸纹（柔和纸浆云纹 + 短纤维丝缕 + 双极微粒）、
  * 书脊装订沟的弯曲明暗与拱起柔光、斜向台灯受光、外缘与底边微暖自然沉降，以及跟着倒角斜过去的叠页细边。
  * [gutterAtStart] 为 true 时书脊在左（右页），否则在右（左页）。
@@ -3010,7 +3010,7 @@ private fun ShelfBookContentsTab(
     }
 }
 
-/** 「管理」分栏（亦用于双页左页）：书卷化装帧封面卡（点按换封面） + 快捷操作条目（首页 / 桌面 / 改名） + 对称删除长按钮。 */
+/** 「管理」分栏（亦用于双页左页）：书卷化装帧封面卡（点按换封面） + 快捷操作条目（首页 / 桌面 / 改名 / 关联档案） + 对称删除长按钮。 */
 @Composable
 private fun ShelfBookManageTab(
     compact: Boolean,
@@ -3033,6 +3033,7 @@ private fun ShelfBookManageTab(
     }
     val shortcutLabel = stringResource(R.string.game_add_desktop_shortcut)
     val renameLabel = stringResource(R.string.game_rename)
+    val dossierLabel = stringResource(R.string.dossier_link_title)
     val rowsContent: @Composable (Dp) -> Unit = { rowHeight ->
         ShelfBookManageEntry(
             number = 1,
@@ -3076,6 +3077,22 @@ private fun ShelfBookManageTab(
                 .inkOrder(5)
                 .let { if (tabMotion != null && exiting) it.shelfBookTabItem(tabMotion, tabRole, 3) else it },
         )
+        ShelfBookManageEntry(
+            number = 4,
+            title = dossierLabel,
+            height = rowHeight,
+            enabled = enabled,
+            onClick = {
+                onOpenLeaf()
+                quickActions.openDossier()
+            },
+            tabMotion = tabMotion,
+            tabRole = tabRole,
+            revealOrder = 4,
+            modifier = Modifier
+                .inkOrder(6)
+                .let { if (tabMotion != null && exiting) it.shelfBookTabItem(tabMotion, tabRole, 4) else it },
+        )
     }
     Column(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize()) {
         ShelfBookCoverCard(
@@ -3108,7 +3125,7 @@ private fun ShelfBookManageTab(
         } else {
             val scroll = rememberScrollState()
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
-                val rowHeight = (maxHeight / 3).coerceIn(BOOK_MANAGE_ROW_MIN_HEIGHT, metrics.manageRowMax)
+                val rowHeight = (maxHeight / 4).coerceIn(BOOK_MANAGE_ROW_MIN_HEIGHT, metrics.manageRowMax)
                 Column(Modifier.fillMaxSize().shelfBookScrollFade(scroll).verticalScroll(scroll)) {
                     rowsContent(rowHeight)
                 }
@@ -3122,12 +3139,12 @@ private fun ShelfBookManageTab(
             enabled = enabled,
             tabMotion = tabMotion,
             tabRole = tabRole,
-            revealOrder = 4,
+            revealOrder = 5,
             height = metrics.footerHeight,
             modifier = Modifier
                 .padding(top = 8.dp)
-                .inkOrder(6)
-                .let { if (tabMotion == null) it else it.shelfBookTabFooterReveal(tabMotion, tabRole, 4) },
+                .inkOrder(7)
+                .let { if (tabMotion == null) it else it.shelfBookTabFooterReveal(tabMotion, tabRole, 5) },
         )
     }
 }
@@ -3745,7 +3762,7 @@ private fun ShelfBookLaunch(
     }
 }
 
-/** 管理分栏页脚：「删除游戏」——与「启动游戏」对称，随四套外观主题适配克制朱印双线细框配色。 */
+/** 管理分栏页脚：「删除游戏」——与「启动游戏」对称，随五套外观主题适配克制朱印双线细框配色。 */
 @Composable
 private fun ShelfBookDeleteButton(
     onClick: () -> Unit,

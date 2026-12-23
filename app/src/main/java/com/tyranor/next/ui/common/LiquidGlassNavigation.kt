@@ -50,6 +50,8 @@ import com.tyranor.next.theme.AppThemeColors
 import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.theme.FlowCardSolid
 import com.tyranor.next.theme.FlowSurface
+import com.tyranor.next.theme.FrameBorderGrey
+import com.tyranor.next.theme.FrameSurface
 import com.tyranor.next.theme.GlassEdgeStrokeAlpha
 import com.tyranor.next.theme.DarkGrey
 import com.tyranor.next.theme.glassBorder
@@ -82,12 +84,15 @@ fun LiquidGlassNavigationBar(
     val density = LocalDensity.current
     // 白雾玻璃默认导航栏：用主题色轻染的亮白玻璃，和 item 一样跟随主题色调；
     // 流光玻璃：13% 白色薄膜叠在采样模糊内容上（与页面卡片同材质）+ 上/下缘发丝高光；
+    // 游戏画框：近白纸面（与页面卡片同材质）+ 冷灰细描边；
     // 其它风格维持原逻辑（深色模式深色表面、浅色模式白色表面）。
     val milk = AppThemeColors.isMilkGlass
     val flow = AppThemeColors.isFlowGlass
+    val gameFrame = AppThemeColors.isGameFrame
     val surfaceColor = when {
         milk -> lerp(Color.White, MaterialTheme.colorScheme.primary, 0.08f)
         flow -> FlowSurface
+        gameFrame -> FrameSurface
         AppThemeColors.isDark -> DarkGrey
         else -> Color.White
     }
@@ -107,6 +112,8 @@ fun LiquidGlassNavigationBar(
         milk -> if (backdropSupported) 0.80f else 0.96f
         // 流光玻璃的 FlowSurface 自带 13% 白膜透明度，这里乘 1f 原样绘制。
         flow -> 1f
+        // 游戏画框的 FrameSurface 自带约 95% 纸白透明度，这里乘 1f 原样绘制。
+        gameFrame -> 1f
         backdropSupported -> 0.55f
         else -> 1f
     }
@@ -122,8 +129,8 @@ fun LiquidGlassNavigationBar(
             // 不使用库自带 Highlight：它在高圆角下会在栏体内侧留下一圈白色弧线（表现为“第二层”）。
             // 边缘改用下方统一的 glassEdgeStroke 单层描边。
             highlight = null,
-            // 亮玻璃 / 流光玻璃底栏不需要重阴影，否则会在亮面下方形成一圈脏黑边。
-            shadow = { Shadow.Default.copy(alpha = if (milk || flow) 0.35f else 0.8f) },
+            // 亮玻璃 / 流光玻璃 / 纸白画框底栏不需要重阴影，否则会在亮面下方形成一圈脏黑边。
+            shadow = { Shadow.Default.copy(alpha = if (milk || flow || gameFrame) 0.35f else 0.8f) },
             onDrawSurface = {
                 // multiply：保留 surfaceColor 自带的透明度（流光玻璃的 13% 白膜），
                 // 其它主题 surfaceColor 不透明，等价于沿用 glassSurfaceAlpha。
@@ -137,9 +144,10 @@ fun LiquidGlassNavigationBar(
     }
 
     // 单层边缘描边：复古玻璃 / 流光玻璃走 glassBorder（复古全周细线；流光上、下缘发丝高光），
-    // 其它风格浅色档中性黑发丝线、深色档白色发丝线。
+    // 游戏画框用冷灰细描边勾出纸白栏体，其它风格浅色档中性黑发丝线、深色档白色发丝线。
     val edgeStrokeModifier = when {
         flow -> Modifier.glassBorder(shape)
+        gameFrame -> Modifier.glassEdgeStroke(shape, color = FrameBorderGrey)
         AppThemeColors.isDark -> Modifier.glassEdgeStroke(shape, color = Color.White.copy(alpha = GlassEdgeStrokeAlpha))
         else -> Modifier.glassEdgeStroke(shape)
     }

@@ -50,11 +50,12 @@ import com.tyranor.next.core.diagnostics.LogLevel
 import com.tyranor.next.core.diagnostics.LogPage
 import com.tyranor.next.core.diagnostics.LogPeriod
 import com.tyranor.next.core.diagnostics.LogSource
-import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.PageTextColor
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppScreenActivity
@@ -446,8 +447,8 @@ private fun LogFilters(filter: LogFilter, enabled: Boolean, onChange: (LogFilter
             )
         } else {
             MiuixCard(
-                modifier = contentModifier.fillMaxWidth().pressSquishGroup().glassBorder(),
-                cornerRadius = AppComponentCornerRadius,
+                modifier = contentModifier.fillMaxWidth().pressSquishGroup().glassBorder(AppItemShape),
+                cornerRadius = AppItemCornerRadius,
             ) {
                 OverlayDropdownPreference(
                     items = LogSource.entries.map { stringResource(it.title) },

@@ -17,7 +17,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 
 import com.core.gl.ArtemisGraphicsStats;
-import com.core.gl.ArtemisPerformanceOverlay;
+import com.core.gl.FilterDisplay;
 import com.core.gl.CnnPipeline;
 import com.core.gl.EglTeardown;
 import com.core.gl.GlErrors;
@@ -55,8 +55,8 @@ import java.util.function.IntFunction;
  * 确认销毁上下文后清理管线/GL 名字、全部句柄销毁后才释放窗口并按需 {@code eglTerminate}；
  * 清理耗尽时一律保留句柄与资源名额至进程退出（以进程容量为自然上界，绝不跨线程析构窗口）。</p>
  */
-final class FramebufferGraphicsProxy implements ArtemisPerformanceOverlay.Source {
-    interface Listener {
+public final class FramebufferGraphicsProxy implements FilterDisplay.Output {
+    public interface Listener {
         void onOutputReady(FramebufferGraphicsProxy proxy);
         /** First successful presentation of a filtered frame: the only readiness signal the
          *  startup overlay may use. The classic bitmap view is GONE in filter mode, so its
@@ -465,7 +465,16 @@ final class FramebufferGraphicsProxy implements ArtemisPerformanceOverlay.Source
         }
     }
 
+    private final boolean roundedFit, integerScale;
+
     FramebufferGraphicsProxy(Context context, GraphicsFilterChain chain, boolean analyzer, Listener listener) {
+        this(context, chain, analyzer, listener, false, false);
+    }
+
+    public FramebufferGraphicsProxy(Context context, GraphicsFilterChain chain, boolean analyzer,
+                                    Listener listener, boolean roundedFit, boolean integerScale) {
+        this.roundedFit = roundedFit;
+        this.integerScale = integerScale;
         this.context = context.getApplicationContext();
         this.chain = chain;
         analyzerRequested = analyzer; this.listener = listener;
@@ -485,6 +494,20 @@ final class FramebufferGraphicsProxy implements ArtemisPerformanceOverlay.Source
 
     // ---------- UI-thread API ----------
 
+    public boolean copyFrame(int width, int height, java.util.function.Predicate<ByteBuffer> copy) {
+        Slot slot = acquireSlot(width, height);
+        if (slot == null) return false;
+        boolean filled = false;
+        try {
+            slot.buffer.clear();
+            filled = copy.test(slot.buffer);
+        } finally {
+            if (!filled) abandonSlot(slot);
+        }
+        if (filled) submitFrame(slot, width, height);
+        return filled;
+    }
+
     /** 取槽；语义见 {@link FrameMailbox#acquireSlot}（UI 线程不分配，预热交给 GL worker）。 */
     @Nullable Slot acquireSlot(int width, int height) { return mailbox.acquireSlot(width, height); }
 
@@ -495,9 +518,9 @@ final class FramebufferGraphicsProxy implements ArtemisPerformanceOverlay.Source
     void abandonSlot(@Nullable Slot slot) { mailbox.abandonSlot(slot); }
 
     /** 回前台时清除同尺寸 OOM 闩锁，给暂态分配失败一次重试（与经典路径同语义）。 */
-    void resetFramePoolLatch() { mailbox.resetOomLatch(); }
+    public void resetFramePoolLatch() { mailbox.resetOomLatch(); }
 
-    void attachOutput(TextureDisplayWindow window, int width, int height) {
+    public void attachOutput(TextureDisplayWindow window, int width, int height) {
         if (closed || terminalFailure || window == null || !window.retain()) return;
         boolean posted = worker.post(() -> {
             try { attach(window, width, height); }
@@ -509,13 +532,13 @@ final class FramebufferGraphicsProxy implements ArtemisPerformanceOverlay.Source
         if (!posted) window.release(); // Looper already quit; the lambda will never run.
     }
 
-    void detachOutput() {
+    public void detachOutput() {
         // worker 已退出时不静默丢请求——记录一次，宿主仍有看门狗兜底。
         if (!worker.post(this::detach)) Log.w(TAG, "Detach ignored; graphics worker is gone");
     }
 
     /** Call only from the UI thread after the host stopped producing frames. */
-    void release() {
+    public void release() {
         if (closed) return;
         closed = true;
         listener = null;
@@ -529,7 +552,7 @@ final class FramebufferGraphicsProxy implements ArtemisPerformanceOverlay.Source
     FramebufferViewport viewport() { return viewport; }
     boolean hasFailed() { return terminalFailure; }
     /** Whether an output EGL surface exists right now; drives the host's re-attach poll. */
-    boolean hasOutput() { return outputAttached; }
+    public boolean hasOutput() { return outputAttached; }
     /** 最近一次成功呈现的时间戳（elapsedRealtime），0 表示从未呈现。 */
     long lastPresentedAtMs() { return lastPresentedAtMs; }
 
@@ -660,7 +683,9 @@ final class FramebufferGraphicsProxy implements ArtemisPerformanceOverlay.Source
         checkGl("frame upload");
         framePool.recycle(frame.slot);
 
-        FramebufferViewport v = FramebufferViewport.fit(frame.width, frame.height, outputWidth, outputHeight);
+        FramebufferViewport v = roundedFit
+                ? FramebufferViewport.rounded(frame.width, frame.height, outputWidth, outputHeight, integerScale)
+                : FramebufferViewport.fit(frame.width, frame.height, outputWidth, outputHeight);
         if (v == null) {
             viewport = null;
             return;

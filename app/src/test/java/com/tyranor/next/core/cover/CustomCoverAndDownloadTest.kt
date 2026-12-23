@@ -2,6 +2,7 @@ package com.tyranor.next.core.cover
 
 import com.sun.net.httpserver.HttpServer
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.game.dossier.GameDossiers
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.net.HttpJsonResult
@@ -63,6 +64,7 @@ class CustomCoverAndDownloadTest {
     @Before
     fun setUp() {
         filesDir = tempFolder.newFolder("files")
+        GameDossiers.seedRetainedCoversForTest(emptySet())
         cacheDir = tempFolder.newFolder("cache")
         context = InMemoryPreferencesContext(
             filesDirProvider = { filesDir },
@@ -395,6 +397,22 @@ class CustomCoverAndDownloadTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun coversUsedByDetachedDossiersAreKept() {
+        val cover = File(persistentCoverDir(context).apply { mkdirs() }, "kept.jpg").apply { writeText("img") }
+        val uri = cover.toURI().toString()
+        // 启动初期引用还没读出来，不能当成没有引用。
+        GameDossiers.seedRetainedCoversForTest(null)
+        CoverImageCache.deleteCachedCover(context, uri)
+        assertTrue(cover.exists())
+        GameDossiers.seedRetainedCoversForTest(setOf(uri))
+        CoverImageCache.deleteCachedCover(context, uri)
+        assertTrue(cover.exists())
+        GameDossiers.seedRetainedCoversForTest(emptySet())
+        CoverImageCache.deleteCachedCover(context, uri)
+        assertFalse(cover.exists())
     }
 
     @Test

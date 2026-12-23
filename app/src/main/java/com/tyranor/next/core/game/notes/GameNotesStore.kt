@@ -2,16 +2,21 @@ package com.tyranor.next.core.game.notes
 
 import android.content.Context
 import android.util.Log
+import com.tyranor.next.core.game.storage.GameDataKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,11 +43,13 @@ data class GameNotes(
     val reachedEndings: Map<String, Set<String>> = emptyMap(),
 ) {
     fun reached(walkthroughId: String): Set<String> = reachedEndings[walkthroughId].orEmpty()
+
+    fun isEmpty(): Boolean = text.isEmpty() && reachedEndings.isEmpty()
 }
 
 /**
- * 书笺只存在本机：`filesDir/game_notes/<游戏 URI 摘要>.json`，按游戏 URI 区分。
- * 同一目录重新加回游戏库时还能找回已有的书笺。写入在 IO 线程串行落盘
+ * 书笺只存在本机：`filesDir/game_notes/<数据键摘要>.json`，跟随游戏档案（[GameDataKeys]），多数游戏的键就是路径。
+ * 界面用的方法收游戏路径，档案内部的方法直接收键。写入在 IO 线程串行落盘
  * （先写临时文件再替换），界面上的修改立即反映在 [observe] 的流里，不等落盘。
  */
 object GameNotesStore {
@@ -55,26 +62,38 @@ object GameNotesStore {
     private val writeLock = Mutex()
     private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private fun stateOf(uri: String) = states.getOrPut(uri, ::GameNotesState)
+    private fun stateOf(key: String) = states.getOrPut(key, ::GameNotesState)
+
+    private fun keyOf(context: Context, gameUri: String) = GameDataKeys.of(context, gameUri).notes
+
+    private fun observeKey(context: Context, gameUri: String): Flow<String> =
+        GameDataKeys.observe(context, gameUri).map { it.notes }.distinctUntilChanged()
 
     /** 这本书的书笺：第一次订阅时在 IO 线程读盘，之后跟随修改即时更新。 */
-    fun observe(context: Context, gameUri: String): Flow<GameNotes> = flow {
-        val state = stateOf(gameUri)
-        if (state.notes.value == null || state.failure.value != null) {
-            withContext(Dispatchers.IO) {
-                writeLock.withLock { flush(context.applicationContext, gameUri, state) }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observe(context: Context, gameUri: String): Flow<GameNotes> = observeKey(context, gameUri).flatMapLatest { key ->
+        flow {
+            val state = stateOf(key)
+            if (state.notes.value == null || state.failure.value != null) {
+                withContext(Dispatchers.IO) {
+                    writeLock.withLock { flush(context.applicationContext, key, state) }
+                }
             }
+            emitAll(state.notes.filterNotNull())
         }
-        emitAll(state.notes.filterNotNull())
     }
 
-    fun observeFailure(gameUri: String): StateFlow<GameNotesFailure?> = stateOf(gameUri).failure
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeFailure(context: Context, gameUri: String): Flow<GameNotesFailure?> =
+        observeKey(context, gameUri).flatMapLatest { stateOf(it).failure }
 
-    fun retry(context: Context, gameUri: String) {
+    fun retry(context: Context, gameUri: String) = flushLater(context, keyOf(context, gameUri))
+
+    private fun flushLater(context: Context, key: String) {
         val app = context.applicationContext
-        val state = stateOf(gameUri)
+        val state = stateOf(key)
         writer.launch {
-            writeLock.withLock { flush(app, gameUri, state) }
+            writeLock.withLock { flush(app, key, state) }
         }
     }
 
@@ -98,8 +117,41 @@ object GameNotesStore {
      * 只在主线程调用（界面事件），写盘在内部 IO 队列里串行。
      */
     private fun update(context: Context, gameUri: String, transform: (GameNotes) -> GameNotes?) {
+        val key = keyOf(context, gameUri)
+        val state = stateOf(key)
+        if (state.update(transform) || state.failure.value != null) flushLater(context, key)
+    }
+
+    /** 当前书笺（含尚未落盘的编辑）；读盘失败时抛出 [IOException]。 */
+    internal suspend fun current(context: Context, key: String): GameNotes = withContext(Dispatchers.IO) {
+        writeLock.withLock { settled(context.applicationContext, key) }
+    }
+
+    /** 有书笺文件的全部数据键；无法识别的文件跳过。 */
+    internal suspend fun savedKeys(context: Context): List<String> = withContext(Dispatchers.IO) {
+        File(context.filesDir, DIR).listFiles { file -> file.isFile && file.extension == "json" }.orEmpty().mapNotNull {
+            try {
+                JSONObject(it.readText(StandardCharsets.UTF_8)).optString("uri").takeIf(String::isNotBlank)
+            } catch (_: IOException) {
+                null
+            } catch (_: org.json.JSONException) {
+                null
+            }
+        }
+    }
+
+    internal suspend fun delete(context: Context, key: String) = withContext(Dispatchers.IO) {
+        writeLock.withLock {
+            write(context.applicationContext, key, GameNotes())
+            stateOf(key).replace(GameNotes())
+        }
+    }
+
+    private fun settled(context: Context, gameUri: String): GameNotes {
         val state = stateOf(gameUri)
-        if (state.update(transform) || state.failure.value != null) retry(context, gameUri)
+        flush(context, gameUri, state)
+        if (state.failure.value != null) throw IOException("Book notes are unavailable")
+        return checkNotNull(state.notes.value)
     }
 
     private fun flush(context: Context, gameUri: String, state: GameNotesState) {
@@ -144,7 +196,7 @@ object GameNotesStore {
 
     private fun write(context: Context, gameUri: String, notes: GameNotes) {
         val file = file(context, gameUri)
-        if (notes.text.isEmpty() && notes.reachedEndings.isEmpty()) {
+        if (notes.isEmpty()) {
             Files.deleteIfExists(file.toPath())
             return
         }
@@ -192,6 +244,14 @@ internal class GameNotesState {
         if (state.value != null) return
         persisted = loaded
         state.value = pending.fold(loaded) { current, transform -> transform(current) ?: current }
+        pending.clear()
+    }
+
+    /** 内容已经落盘，直接作为当前状态发布。 */
+    @Synchronized
+    fun replace(notes: GameNotes) {
+        persisted = notes
+        state.value = notes
         pending.clear()
     }
 }

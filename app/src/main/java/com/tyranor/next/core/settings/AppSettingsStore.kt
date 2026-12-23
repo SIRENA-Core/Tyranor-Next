@@ -1,5 +1,6 @@
 package com.tyranor.next.core.settings
 
+import com.tyranor.next.BuildConfig
 import com.tyranor.next.core.diagnostics.AppDiagnosticOperation
 import com.tyranor.next.core.diagnostics.AppDiagnostics
 import android.content.Context
@@ -111,6 +112,7 @@ object AppSettingsStore {
     const val KEY_NAV_STYLE = "nav_style"
     const val KEY_LIQUID_GLASS_ENHANCE = "liquid_glass_enhance"
     const val KEY_APPEARANCE_STYLE = "appearance_style"
+    private const val KEY_LAST_STARTED_VERSION_CODE = "last_started_version_code"
     private const val KEY_DEFAULT_THEME_PARTICLES_ENABLED = "default_theme_particles_enabled"
     private const val KEY_DEFAULT_THEME_PARTICLE_STYLE = "default_theme_particle_style"
     private const val DEFAULT_THEME_PARTICLES_ENABLED = true
@@ -338,7 +340,7 @@ object AppSettingsStore {
 
     /**
      * 导航栏样式「未显式设置」：仅作内存态 / 归一化结果，**不会持久化**。
-     * 实际样式由 [resolveNavStyle] 解析，四个外观主题统一默认使用液态玻璃 · 经典。
+     * 实际样式由 [resolveNavStyle] 解析，五个外观主题统一默认使用液态玻璃 · 经典。
      */
     const val NAV_STYLE_AUTO = "auto"
 
@@ -510,7 +512,7 @@ object AppSettingsStore {
     fun initNavStyle(c: Context) {
         synchronized(navStyleLock) {
             migrateLegacyEnhanceFlag(c)
-            navStyleState.value = getNavStyle(c)
+            navStyleState.value = showcaseNavStyleOverride ?: getNavStyle(c)
         }
     }
 
@@ -641,8 +643,11 @@ object AppSettingsStore {
     fun getThemeColorHex(c: Context): String =
         prefs(c).getString(KEY_THEME_COLOR, DEFAULT_THEME_COLOR) ?: DEFAULT_THEME_COLOR
 
-    fun setThemeColorHex(c: Context, hex: String) =
+    fun setThemeColorHex(c: Context, hex: String) {
+        // 用户主动调色：结束升级展示的色调临时覆盖，以本次选择为准。
+        showcaseThemeColorOverride = null
         prefs(c).edit().putString(KEY_THEME_COLOR, hex).apply()
+    }
 
     fun getLanguage(c: Context): String =
         normalizeLanguage(prefs(c).getString(KEY_LANGUAGE, LANGUAGE_ZH))
@@ -668,6 +673,8 @@ object AppSettingsStore {
     fun setNavStyle(c: Context, style: String) {
         val normalized = normalizeNavStyle(style, supportsLiquidGlassEnhanced)
         synchronized(navStyleLock) {
+            // 用户主动切换导航样式：结束升级展示的导航临时覆盖，以本次选择为准。
+            showcaseNavStyleOverride = null
             // AUTO 不落盘：清掉显式选择，回到统一默认样式。
             prefs(c).edit().apply {
                 if (normalized == NAV_STYLE_AUTO) remove(KEY_NAV_STYLE) else putString(KEY_NAV_STYLE, normalized)
@@ -694,7 +701,7 @@ object AppSettingsStore {
         }
 
     /**
-     * 四个外观主题的未显式设置值统一解析为液态玻璃 · 经典。
+     * 五个外观主题的未显式设置值统一解析为液态玻璃 · 经典。
      * 显式选择只做版本兼容归一化，不随外观主题改变。
      */
     fun resolveNavStyle(style: String, enhancedSupported: Boolean): String {
@@ -744,12 +751,106 @@ object AppSettingsStore {
         return x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
     }
 
-    /** 当前外观风格（默认 / 复古玻璃 / 白雾玻璃 / 流光玻璃；未知值归一为默认）。 */
+    /** 当前外观风格（默认 / 复古玻璃 / 白雾玻璃 / 流光玻璃 / 游戏画框；未知值归一为默认）。 */
     fun getAppearanceStyle(c: Context): AppearanceStyle =
         AppearanceStyle.fromStorage(prefs(c).getString(KEY_APPEARANCE_STYLE, null))
 
-    fun setAppearanceStyle(c: Context, style: AppearanceStyle) =
+    fun setAppearanceStyle(c: Context, style: AppearanceStyle) {
+        // 用户主动切换外观主题：结束升级展示的外观临时覆盖，以本次选择为准。
+        showcaseAppearanceOverride = null
         prefs(c).edit().putString(KEY_APPEARANCE_STYLE, style.storageValue).apply()
+    }
+
+    /**
+     * 升级后首次启动的一次性展示覆盖（仅进程内有效，不落盘）：
+     * 保留用户磁盘上的 appearance_style / nav_style 原值，下次冷启动自动恢复原配置。
+     */
+    @Volatile
+    private var showcaseAppearanceOverride: AppearanceStyle? = null
+
+    @Volatile
+    private var showcaseNavStyleOverride: String? = null
+
+    @Volatile
+    private var showcaseThemeColorOverride: String? = null
+
+    /** 升级展示与全新安装默认的主题色调（暖金棕，与游戏画框的纸白相框/深蓝灰相配）。 */
+    const val SHOWCASE_THEME_COLOR_HEX = "#B38327"
+
+    /** 启动时主题展示策略（纯函数，便于 JVM 单测）。 */
+    internal enum class LaunchThemePolicy {
+        /** 全新安装（尚未完成引导）：持久化默认外观游戏画框 + 默认导航经典 MD。 */
+        FRESH_INSTALL_DEFAULTS,
+
+        /** 存量用户升级后首次启动：仅内存临时切到游戏画框 + 经典 MD，不改磁盘原配置。 */
+        UPDATE_SHOWCASE,
+
+        /** 同版本再次启动（或降级）：沿用用户配置。 */
+        KEEP_USER_CONFIG,
+    }
+
+    internal fun launchThemePolicy(
+        onboardingCompleted: Boolean,
+        lastStartedVersionCode: Int,
+        currentVersionCode: Int,
+    ): LaunchThemePolicy = when {
+        !onboardingCompleted -> LaunchThemePolicy.FRESH_INSTALL_DEFAULTS
+        lastStartedVersionCode == 0 || currentVersionCode > lastStartedVersionCode ->
+            LaunchThemePolicy.UPDATE_SHOWCASE
+        else -> LaunchThemePolicy.KEEP_USER_CONFIG
+    }
+
+    /**
+     * 启动早期调用（首帧组合与 [initNavStyle] 之前；MainActivity / AppScreenActivity 均在首帧前调用）：
+     * - 全新安装：外观持久化为游戏画框、导航持久化为经典 MD（用户之后可随时切换并保存）；
+     * - 存量升级：不改磁盘上的外观/导航原值，仅本进程内临时覆盖为游戏画框 + 经典 MD，并记录版本，只展示这一次；
+     * - 同版本 / 降级：不覆盖（降级时同步记录当前版本）。
+     * 覆盖在用户主动切换对应设置项（[setAppearanceStyle] / [setNavStyle]）时立即解除。
+     */
+    fun initUpdateShowcase(c: Context, currentVersionCode: Int) {
+        // 节后不写入新装默认值或展示版本，也不重置用户已保存的偏好。
+        if (!BuildConfig.CHRISTMAS_EVENT_ENABLED) return
+        val policy = launchThemePolicy(
+            onboardingCompleted = isOnboardingCompleted(c),
+            lastStartedVersionCode = getLastStartedVersionCode(c),
+            currentVersionCode = currentVersionCode,
+        )
+        when (policy) {
+            LaunchThemePolicy.FRESH_INSTALL_DEFAULTS -> {
+                showcaseAppearanceOverride = null
+                showcaseNavStyleOverride = null
+                showcaseThemeColorOverride = null
+                prefs(c).edit()
+                    .putString(KEY_APPEARANCE_STYLE, AppearanceStyle.GAME_FRAME.storageValue)
+                    .putString(KEY_NAV_STYLE, NAV_STYLE_CLASSIC_MD)
+                    .putString(KEY_THEME_COLOR, SHOWCASE_THEME_COLOR_HEX)
+                    .putInt(KEY_LAST_STARTED_VERSION_CODE, currentVersionCode)
+                    .apply()
+            }
+            LaunchThemePolicy.UPDATE_SHOWCASE -> {
+                showcaseAppearanceOverride = AppearanceStyle.GAME_FRAME
+                showcaseNavStyleOverride = NAV_STYLE_CLASSIC_MD
+                showcaseThemeColorOverride = SHOWCASE_THEME_COLOR_HEX
+                prefs(c).edit().putInt(KEY_LAST_STARTED_VERSION_CODE, currentVersionCode).apply()
+            }
+            LaunchThemePolicy.KEEP_USER_CONFIG -> {
+                if (getLastStartedVersionCode(c) != currentVersionCode) {
+                    prefs(c).edit().putInt(KEY_LAST_STARTED_VERSION_CODE, currentVersionCode).apply()
+                }
+            }
+        }
+    }
+
+    private fun getLastStartedVersionCode(c: Context): Int =
+        prefs(c).getInt(KEY_LAST_STARTED_VERSION_CODE, 0)
+
+    /** 当前有效的外观主题：升级展示的临时覆盖优先于持久化值。 */
+    fun getEffectiveAppearanceStyle(c: Context): AppearanceStyle =
+        showcaseAppearanceOverride ?: getAppearanceStyle(c)
+
+    /** 当前有效的主题色调（#RRGGBB）：升级展示的临时覆盖优先于持久化值。 */
+    fun getEffectiveThemeColorHex(c: Context): String =
+        showcaseThemeColorOverride ?: getThemeColorHex(c)
 
     /** 文件夹扫描深度（1..5，默认 3）。 */
     fun getScanDepth(c: Context): Int =

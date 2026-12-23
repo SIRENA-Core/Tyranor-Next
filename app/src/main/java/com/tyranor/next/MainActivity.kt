@@ -128,6 +128,10 @@ class MainActivity : FragmentActivity() {
     systemThemeSync = SystemThemeSync(this)
     screenRotationSync = ScreenRotationSync(this)
 
+    // 升级后首次启动的一次性主题展示 / 全新安装默认主题：必须在 initNavStyle 与首次组合前确定。
+    AppSettingsStore.initUpdateShowcase(this, BuildConfig.VERSION_CODE)
+    // 若本进程此前已在其它入口加载过主题，这里显式刷新以确保临时覆盖立即生效。
+    AppThemeColors.refresh(this)
     // 首页样式同样在首帧前加载：应用锁的「跳过绘制」判定要知道当前是否 Web 首页
     // （WebView 靠原生绘制回调输出，不能被 skipDrawWhenHidden 罩住）
     AppSettingsStore.initHomeStyle(this)
@@ -149,22 +153,24 @@ class MainActivity : FragmentActivity() {
       FlagSecureEffect(this)
       ProvideAppLocale {
         TyranorNextTheme {
-          // 系统栏图标跟随实际背景：深色模式/深色底图用浅色图标（SystemBarStyle.dark）
+          // 系统栏图标跟随实际背景：状态栏与导航栏分别判定（游戏画框顶部为深蓝灰画框带，底部仍为浅色场景/纸白底栏）
           val activity = this@MainActivity
-          val dark = AppThemeColors.isDark || AppThemeColors.hasDarkBackdrop
+          val lightStatus = AppThemeColors.usesLightStatusBarIcons
+          val lightNav = AppThemeColors.usesLightNavigationBarIcons
           // AndroidX 会在窗口配置变化时重新应用首次设置的样式，再按当前主题更新系统栏。
-          DisposableEffect(dark, windowConfiguration) {
-            if (dark) {
-              activity.enableEdgeToEdge(
-                statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-                navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-              )
-            } else {
-              activity.enableEdgeToEdge(
-                statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-                navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-              )
-            }
+          DisposableEffect(lightStatus, lightNav, windowConfiguration) {
+            activity.enableEdgeToEdge(
+              statusBarStyle = if (lightStatus) {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+              } else {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+              },
+              navigationBarStyle = if (lightNav) {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+              } else {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+              },
+            )
             onDispose { }
           }
           ProvideMotionEnvironment {

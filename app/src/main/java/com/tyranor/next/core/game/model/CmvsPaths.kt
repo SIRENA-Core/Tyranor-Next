@@ -22,10 +22,11 @@ object CmvsPaths {
 
     fun validatedFont(filesDir: File, path: String): String? {
         if (path.isBlank()) return null
-        val root = fontDir(filesDir).canonicalFile
+        val root = fontDir(filesDir.canonicalFile)
+        if (root.canonicalFile != root) return null
         val font = File(path).canonicalFile
         return font.takeIf {
-            it.parentFile == root && it.isFile && it.canRead() &&
+            it.parentFile == root && it.isFile && it.canRead() && it.length() > 0 &&
                 it.extension.lowercase(Locale.ROOT) in setOf("ttf", "ttc", "otf", "otc")
         }?.absolutePath
     }

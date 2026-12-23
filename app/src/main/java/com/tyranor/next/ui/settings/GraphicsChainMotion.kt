@@ -13,8 +13,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.dp
-import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.ui.common.motion.MotionMode
 import com.tyranor.next.ui.common.motion.MotionTokens
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +66,7 @@ internal class GraphicsChainRowMotion(
         translationY = release.value
         if (moving && raised > 0f && !AppThemeColors.isMilkGlass && !AppThemeColors.isFlowGlass) {
             shadowElevation = 8.dp.toPx() * raised
-            shape = AppComponentShape
+            shape = AppItemShape
             clip = false
         }
     }

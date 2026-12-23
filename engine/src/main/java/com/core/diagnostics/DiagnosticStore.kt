@@ -303,7 +303,7 @@ internal class DiagnosticStore(private val root: File) {
         internal const val UNKNOWN = "unknown"
         private val processLock = Any()
         val PROCESSES = setOf(
-            "main", "kirikiri2", "krkrsdl3", "tyrano", "rpgmaker", "artemis", "artemis.compat", "artemis.v6",
+            "main", "kirikiri2", "krkrwgpu3", "tyrano", "rpgmaker", "artemis", "artemis.compat", "artemis.v6",
             "artemis.clean", "siglus", "ethornell", "cmvs", "fvp", "sena", "fbgames", "xsys35", "xsys4",
             "xsys4audit", "systemnnn", "systemnnn_validator", "ons", UNKNOWN,
         )

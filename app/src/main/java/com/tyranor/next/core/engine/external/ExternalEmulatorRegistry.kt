@@ -49,7 +49,7 @@ object ExternalEmulatorRegistry {
             installUrl = "https://git.eden-emu.dev/eden-emu/eden/releases",
         ),
         EmulatorTarget(
-            engines = listOf(EngineType.YURIS, EngineType.CATSYSTEM2, EngineType.PC),
+            engine = EngineType.CATSYSTEM2,
             displayNameRes = R.string.engine_emulator_winlator,
             packageName = WinlatorContract.PACKAGE_NAME,
             activityName = WinlatorContract.ACTIVITY_NAME,
@@ -60,7 +60,7 @@ object ExternalEmulatorRegistry {
         ),
     )
 
-    /** 该引擎是否由外置模拟器/模拟器跳转承载（PSP / Switch / YURIS）。 */
+    /** 该引擎是否由外置模拟器/模拟器跳转承载（PSP / Switch / CatSystem2）。 */
     fun forEngine(engine: EngineType): EmulatorTarget? = targets.firstOrNull { it.supports(engine) }
 
     /**

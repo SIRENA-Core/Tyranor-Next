@@ -4,6 +4,21 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class FramebufferViewportTest {
+    @Test public void roundedFitPreservesSoftpalScaleAndCrop() {
+        FramebufferViewport fit = FramebufferViewport.rounded(1280, 720, 801, 600, false);
+        assertEquals(801, fit.width);
+        assertEquals(451, fit.height);
+        assertEquals(74, fit.top);
+        FramebufferViewport crop = FramebufferViewport.rounded(1280, 720, 800, 600, true);
+        assertEquals(-240, crop.left);
+        assertEquals(-60, crop.top);
+        assertArrayEquals(new int[]{640, 360}, crop.toSource(400, 300));
+        FramebufferViewport enlarged = FramebufferViewport.rounded(800, 600, 2100, 1250, true);
+        assertEquals(1600, enlarged.width);
+        assertEquals(1200, enlarged.height);
+        assertNull(FramebufferViewport.rounded(0, 0, 800, 600, true));
+    }
+
     @Test public void fitsTheEngineFrameProportionallyAndCentersTheResult() {
         FramebufferViewport v = FramebufferViewport.fit(800, 600, 1600, 900);
         assertEquals(1200, v.width); assertEquals(900, v.height);

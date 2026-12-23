@@ -35,6 +35,7 @@ import com.tyranor.next.theme.LocalAppDialogContent
 import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
 import com.tyranor.next.ui.common.NoRippleTextButton
@@ -94,7 +95,7 @@ internal fun GraphicsChainEditor(chain: List<GraphicsNode>, enabled: Boolean, on
                 val rowMotion = rememberGraphicsChainRowMotion(editorShown[0], moving, scope)
                 val movingSurface = com.tyranor.next.ui.common.appDialogSurfaceColor()
                 val inBook = com.tyranor.next.theme.LocalShelfBookLeaf.current
-                val movingShape = if (inBook) androidx.compose.foundation.shape.RoundedCornerShape(4.dp) else AppComponentShape
+                val movingShape = if (inBook) androidx.compose.foundation.shape.RoundedCornerShape(4.dp) else AppItemShape
                 Row(
                     modifier = Modifier
                         .then(if (enhanced) Modifier.layoutId(motionKey) else Modifier)
@@ -108,7 +109,7 @@ internal fun GraphicsChainEditor(chain: List<GraphicsNode>, enabled: Boolean, on
                             if (moving) {
                                 Modifier.clip(movingShape).background(movingSurface).let {
                                     if (inBook) it.border(0.8.dp, com.tyranor.next.theme.CurrentBookPaperPalette.popupBorder, movingShape)
-                                    else it.glassBorder()
+                                    else it.glassBorder(movingShape)
                                 }
                             } else {
                                 Modifier
@@ -253,7 +254,7 @@ private fun GraphicsNodeAction(icon: Int, label: Int, enabled: Boolean, onClick:
             .then(
                 when {
                     inBook -> Modifier.border(0.85.dp, strokeColor, actionShape)
-                    AppThemeColors.isGlass || AppThemeColors.isFlowGlass -> Modifier.glassBorder(actionShape)
+                    AppThemeColors.isGlass || AppThemeColors.isFlowGlass || AppThemeColors.isGameFrame -> Modifier.glassBorder(actionShape)
                     else -> Modifier.border(1.dp, strokeColor, actionShape).glassBorder(actionShape)
                 },
             )

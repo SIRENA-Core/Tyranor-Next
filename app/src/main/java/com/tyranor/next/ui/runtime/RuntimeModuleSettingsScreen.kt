@@ -54,7 +54,7 @@ import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.LocalAppDialogContent
 import com.tyranor.next.theme.LocalShelfBookLeaf
 import com.tyranor.next.theme.MiuixSettingsTheme
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
 import com.tyranor.next.ui.common.AppAlertDialog
@@ -533,7 +533,7 @@ private fun RuntimeModuleSettingsView(
                         AppSecondaryTopBar(
                             title = game.title,
                             background = Color.Transparent,
-                            contentColor = PageTextColor,
+                            contentColor = TopBarContentColor,
                             trailing = {
                                 if (canSave) TopBarIcon(
                                     painter = painterResource(R.drawable.ic_save),

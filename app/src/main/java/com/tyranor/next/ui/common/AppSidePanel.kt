@@ -59,12 +59,13 @@ import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.theme.AppThemeColors
 import com.tyranor.next.theme.GlassPanel
 import com.tyranor.next.theme.FlowGlassPanelBackground
+import com.tyranor.next.theme.GameFramePanelBackground
 import com.tyranor.next.theme.MilkGlassPanelBackground
 import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.ui.common.privacy.DismissOnAppLockEffect
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.WithoutPressIndication
-import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.dialogPanelBorder
 import com.tyranor.next.ui.common.motion.MotionHaptics
 import com.tyranor.next.ui.common.motion.MotionIntent
 import com.tyranor.next.ui.common.motion.MotionMode
@@ -220,13 +221,14 @@ private fun SidePanelWindow(
                         // 消费面板区域点击，避免穿透到遮罩
                         .pointerInput(Unit) { detectTapGestures { } }
                         .nestedPanelDim(window = { dialogWindow.value }, shape = AppComponentShape)
-                        .glassBorder(),
+                        .dialogPanelBorder(),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = when {
                             AppThemeColors.isGlass -> GlassPanel
                             AppThemeColors.isMilkGlass -> Color.Transparent
                             AppThemeColors.isFlowGlass -> Color.Transparent
+                            AppThemeColors.isGameFrame -> Color.Transparent
                             else -> NavWhite
                         },
                         contentColor = TextColor,
@@ -238,6 +240,8 @@ private fun SidePanelWindow(
                             MilkGlassPanelBackground(Modifier.matchParentSize())
                         } else if (AppThemeColors.isFlowGlass) {
                             FlowGlassPanelBackground(Modifier.matchParentSize())
+                        } else if (AppThemeColors.isGameFrame) {
+                            GameFramePanelBackground(Modifier.matchParentSize())
                         }
                         // 顶部标题（水平居中）+ 功能条目区（条目之间统一间距）
                         // 每次打开时标题与条目区依次弹入

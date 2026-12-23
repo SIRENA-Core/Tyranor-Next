@@ -55,30 +55,36 @@ object EffectiveEngineSettings {
     fun resolveKrKernel(
         override: String?,
         global: String,
-        removableStorage: Boolean,
         sdkInt: Int,
     ): String {
         val requested = resolveAllowed(
-            override, global, EngineSettingsStore.KR_KERNELS, EngineSettingsStore.KR_AUTO,
+            override?.let { EngineSettingsStore.normalizeKrKernel(it) },
+            EngineSettingsStore.normalizeKrKernel(global),
+            EngineSettingsStore.KR_KERNELS, EngineSettingsStore.KR_AUTO,
         )
-        return if (requested == EngineSettingsStore.KERNEL_KRKRSDL3 &&
-            (removableStorage || !supportsKrNativeHost(sdkInt))
+        val kernel = if (requested == EngineSettingsStore.KR_AUTO) {
+            EngineSettingsStore.KERNEL_KRKRWGPU3
+        } else {
+            requested
+        }
+        return if (kernel == EngineSettingsStore.KERNEL_KRKRWGPU3 &&
+            !supportsKrNativeHost(sdkInt)
         ) {
             EngineSettingsStore.KERNEL_KIRIKIRI2
         } else {
-            requested
+            kernel
         }
     }
 
     /**
      * 单游戏渲染器覆盖按生效内核归一化；null 表示无有效覆盖（跟随全局）。
-     * krkrsdl3 只接受 wgpu/software，旧值与未知值按内核契约落到 wgpu；
+     * krkrwgpu3 只接受 wgpu/software，旧值与未知值按内核契约落到 wgpu；
      * Kirikiroid2 只接受 software/opengl，wgpu/vulkan 等按未覆盖处理。
      */
     fun normalizeKrRendererOverride(override: String?, kernel: String): String? {
         if (override == null) return null
         val value = override.trim().lowercase(java.util.Locale.ROOT)
-        return if (kernel == EngineSettingsStore.KERNEL_KRKRSDL3) {
+        return if (kernel == EngineSettingsStore.KERNEL_KRKRWGPU3) {
             if (value == EngineSettingsStore.RENDERER_SOFTWARE || value == "sw")
                 EngineSettingsStore.RENDERER_SOFTWARE
             else EngineSettingsStore.RENDERER_WGPU
@@ -94,7 +100,7 @@ object EffectiveEngineSettings {
     fun resolveKrRenderer(override: String?, global: String, kernel: String): String {
         normalizeKrRendererOverride(override, kernel)?.let { return it }
         val globalValue = global.trim().lowercase(java.util.Locale.ROOT)
-        return if (kernel == EngineSettingsStore.KERNEL_KRKRSDL3) {
+        return if (kernel == EngineSettingsStore.KERNEL_KRKRWGPU3) {
             if (globalValue == EngineSettingsStore.RENDERER_SOFTWARE || globalValue == "sw")
                 EngineSettingsStore.RENDERER_SOFTWARE
             else EngineSettingsStore.RENDERER_WGPU

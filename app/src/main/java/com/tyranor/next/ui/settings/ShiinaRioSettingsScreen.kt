@@ -28,7 +28,7 @@ import com.tyranor.next.core.engine.external.ShiinaRioExternalEngineModule
 import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.core.settings.ShiinaRioSettings
 import com.tyranor.next.theme.MiuixSettingsTheme
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.ArrowPreference
 import com.tyranor.next.ui.common.SwitchPreference
@@ -60,7 +60,7 @@ internal fun ShiinaRioSettingsScreen() {
                 AppSecondaryTopBar(
                     title = stringResource(R.string.engine_settings_shiinario_title),
                     background = Color.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                     trailing = {
                         TopBarIcon(
                             painterResource(R.drawable.ic_save),

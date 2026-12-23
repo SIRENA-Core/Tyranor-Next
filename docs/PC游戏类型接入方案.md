@@ -1,6 +1,6 @@
 # PC 游戏类型接入方案（手动添加 + 外置 Winlator 启动）
 
-> 状态：**已实施（P1–P4）**；实现说明见文末「实施记录」
+> **历史方案，手动添加入口已移除。** 当前仅扫描入库的 CatSystem2 通过 Winlator 启动，详见 [SPEC.md](../SPEC.md)。
 > 目标：新增 `EngineType.PC`，用于**手动添加**任意 Windows PC 游戏（不参与目录扫描），在游戏页顶部栏提供添加入口（弹窗选择目录 + 指定启动 exe），启动经外置 Winlator；PC 游戏**不纳入存档管理与引擎配置**，但支持「启动文件」切换（与 YU-RIS 一致）。
 > 关联：`docs/外置主机模拟器跳转接入方案.md` §12（YU-RIS/Winlator）、`ExternalEmulatorLauncher`、`WinlatorContract`。
 

@@ -44,6 +44,8 @@ public class EthornellInputSinkTest {
         EthornellInputSink sink = new EthornellInputSink(session);
         sink.send(KeyEvent.KEYCODE_CTRL_LEFT, true); sink.send(KeyEvent.KEYCODE_CTRL_RIGHT, true);
         sink.send(KeyEvent.KEYCODE_CTRL_LEFT, false); sink.send(KeyEvent.KEYCODE_CTRL_RIGHT, false);
+        sink.setOutputSize(1600, 1200, 800, 600);
+        sink.position(500f, 800f);
         sink.send(CanonicalKeys.MOUSE_RIGHT, true); sink.send(CanonicalKeys.MOUSE_RIGHT, false);
         sink.send(CanonicalKeys.SCROLL_UP, true); sink.send(CanonicalKeys.SCROLL_UP, false);
         sink.releaseAll(); session.requestClose();
@@ -53,6 +55,8 @@ public class EthornellInputSinkTest {
         assertEquals(1, inputs.stream().filter(i -> i.kind == 2 && i.code == 2).count());
         assertEquals(1, inputs.stream().filter(i -> i.kind == 3 && i.code == 2).count());
         assertEquals(1, inputs.stream().filter(i -> i.kind == 6 && i.value == 1).count());
+        assertTrue(inputs.stream().anyMatch(i -> i.kind == 2 && i.x == 250f && i.y == 400f));
+        assertTrue(inputs.stream().anyMatch(i -> i.kind == 6 && i.x == 250f && i.y == 400f));
         assertTrue(inputs.stream().anyMatch(i -> i.kind == 7));
         session.close(); assertTrue(closed.await(3, TimeUnit.SECONDS));
     }

@@ -193,8 +193,21 @@ jobs:
       - name: Verify CMVS runtime provenance
         run: python3 tools/cmvs/verify_provenance.py
 
-      - name: Verify packaged native krkrsdl3 runtime
-        run: python3 tools/check-krkrsdl3-runtime.py app/build/outputs/apk/release/*.apk
+      - name: Verify packaged native krkrwgpu3 runtime
+        run: python3 tools/check-krkrwgpu3-runtime.py app/build/outputs/apk/release/*.apk
+
+      - name: Verify packaged SystemNNN runtime
+        run: |
+          # Check every APK, not an arbitrary first match. No APK is also failure.
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::No release APK for SystemNNN runtime acceptance"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            python3 tools/check-systemnnn-runtime.py --apk "$apk"
+          done
 
       - name: Verify packaged Siglus runtime
         run: python3 tools/siglus/build_runtime.py verify-apks app/build/outputs/apk/release/*.apk

@@ -30,8 +30,9 @@ import androidx.compose.ui.unit.dp
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.settings.AppSettingsStore
-import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.NavWhite
@@ -130,7 +131,7 @@ internal fun GameFilterSheet(
         onReset()
         scrollResetKey++
     }
-    val cardColor = if (AppThemeColors.isMilkGlass) DialogItemSurface else NavWhite
+    val cardColor = if (AppThemeColors.isMilkGlass || AppThemeColors.isGameFrame) DialogItemSurface else NavWhite
 
     AppBottomSheet(
         onDismissRequest = onDismiss,
@@ -171,8 +172,8 @@ internal fun GameFilterSheet(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 MiuixCard(
-                                    modifier = Modifier.pressSquishGroup().fillMaxWidth().glassBorder(),
-                                    cornerRadius = AppComponentCornerRadius,
+                                    modifier = Modifier.pressSquishGroup().fillMaxWidth().glassBorder(AppItemShape),
+                                    cornerRadius = AppItemCornerRadius,
                                     colors = CardDefaults.defaultColors(color = cardColor),
                                 ) {
                                     OverlayDropdownPreference(
@@ -184,8 +185,8 @@ internal fun GameFilterSheet(
                                     )
                                 }
                                 MiuixCard(
-                                    modifier = Modifier.pressSquishGroup().fillMaxWidth().glassBorder(),
-                                    cornerRadius = AppComponentCornerRadius,
+                                    modifier = Modifier.pressSquishGroup().fillMaxWidth().glassBorder(AppItemShape),
+                                    cornerRadius = AppItemCornerRadius,
                                     colors = CardDefaults.defaultColors(color = cardColor),
                                 ) {
                                     OverlayDropdownPreference(
@@ -197,8 +198,8 @@ internal fun GameFilterSheet(
                                     )
                                 }
                                 MiuixCard(
-                                    modifier = Modifier.pressSquishGroup().fillMaxWidth().glassBorder(),
-                                    cornerRadius = AppComponentCornerRadius,
+                                    modifier = Modifier.pressSquishGroup().fillMaxWidth().glassBorder(AppItemShape),
+                                    cornerRadius = AppItemCornerRadius,
                                     colors = CardDefaults.defaultColors(color = cardColor),
                                 ) {
                                     OverlayDropdownPreference(

@@ -65,6 +65,7 @@ import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.theme.PageSecondaryTextColor
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.ui.common.AppScreenActivity
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppSecondaryTopBar
@@ -488,9 +489,9 @@ private fun DirStrip(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(AppComponentShape)
+            .clip(AppItemShape)
             .background(NavWhite)
-            .glassBorder(AppComponentShape)
+            .glassBorder(AppItemShape)
             .padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -540,9 +541,9 @@ private fun ArchiveListRow(archive: ScannedArchive, selected: Boolean, onClick: 
             .bounceOnChange(selected, depth = 0.05f)
             .fillMaxWidth()
             .padding(vertical = 2.dp)
-            .clip(AppComponentShape)
+            .clip(AppItemShape)
             .drawBehind { drawRect(colors.background.value) }
-            .glassBorder()
+            .glassBorder(AppItemShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -574,7 +575,7 @@ private fun EntryListRow(row: VisibleEntry, modifier: Modifier = Modifier, onTog
             .fillMaxWidth()
             .padding(start = (depth * 14).dp)
             .padding(vertical = 1.dp)
-            .clip(AppComponentShape)
+            .clip(AppItemShape)
             .then(if (entry.isDirectory) Modifier.clickable { onToggle(!expanded) } else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -739,10 +740,10 @@ private fun BigAction(label: String, onClick: () -> Unit, enabled: Boolean) {
 @Composable
 private fun ArchiveCard(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Card(
-        modifier = Modifier.staggeredEntrance(0).fillMaxWidth().glassBorder(AppComponentShape),
+        modifier = Modifier.staggeredEntrance(0).fillMaxWidth().glassBorder(AppItemShape),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors = CardDefaults.cardColors(containerColor = NavWhite, contentColor = TextColor),
-        shape = AppComponentShape,
+        shape = AppItemShape,
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Text(

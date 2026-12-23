@@ -65,6 +65,8 @@ Room schema 变更须提交 `app/schemas/` 并添加显式 `Migration`；仅既�
 | `python tools/check-shelf-book-boundaries.py` | 检查「翻开的书」书页边界与禁止全局跳转约束 |
 | `python tools/check-dialog-actions.py` | 检查应用弹窗按钮区是否使用统一按钮声明 |
 | `./gradlew -p buildSrc graphicsResourcesRegression --no-daemon` | 验证图形资源归属与校验逻辑 |
+| `./gradlew -p buildSrc engineIntegrationRegression --no-daemon` | 验证内置宿主集成目录与校验器的反例回归 |
+| `./gradlew :app:verifyEngineIntegration --no-daemon` | 核对 Debug/Release 合并清单、内置宿主目录与运行库声明 |
 | `./gradlew :engine:jsHarness --no-daemon` | 用本地 Node.js 验证 Web v2 桥；也接入 `:engine:check`（本地/人工门禁） |
 | `./gradlew :engine:jsSaveIdentityHarness --no-daemon` | 用本地 Node.js 验证 MV v1/v2 存档身份判定；也接入 `:engine:check`（本地/人工门禁，与 `jsHarness` 同受 `-PskipJsHarness` 控制） |
 | `./gradlew :engine:jsSteamCompatHarness --no-daemon` | 用本地 Node.js 验证可选的 Steam 客户端兼容层（greenworks 替身、require 别名、Boot 阶段门控与 load 恢复点）；也接入 `:engine:check`（同受 `-PskipJsHarness` 控制） |
@@ -144,7 +146,7 @@ Windows PowerShell 使用 `./gradlew.bat`；Linux/macOS 使用 `./gradlew`。Pyt
 
 - 目录：`engine/`
 
-- 职责：KRKR/Kirikiroid、krkrsdl3、ONS、Artemis、Tyrano、SDL/Cocos/IJK、Native/JNI、引擎宿主 Activity、引擎资源、Native 插件底层加载。
+- 职责：KRKR/Kirikiroid、krkrwgpu3、ONS、Artemis、Tyrano、SDL/Cocos/IJK、Native/JNI、引擎宿主 Activity、引擎资源、Native 插件底层加载。
 
 - 规则：不得依赖 `com.tyranor.next.ui.*`；不得关心 App 页面、Compose 状态或列表展示。
 
@@ -188,7 +190,7 @@ Windows PowerShell 使用 `./gradlew.bat`；Linux/macOS 使用 `./gradlew`。Pyt
 
 - 插件 zip 生成到 `app/build/generated/assets/nativeplugins`（未压缩 zip 容器再压成 `<engine>.zip.xz`，减小 APK 体积）。禁止在 app 与 engine 两边手工维护同一份二进制或共享脚本；插件源合并通过 `DuplicatesStrategy.FAIL` 拒绝重名，脚本单一源归属仍需评审检查。
 
-- 大体积引擎运行库（当前 9 个 pack：siglus / fvp / ethornell / krkrsdl3 / ijk / xsystem / cmvs / systemnnn / sena，分别对应 `libsiglus.so`、`librfvp.so`、`libethornell.so`、`libkrkrsdl3.so`、IJK 三件套、System35/4 + `libSDL2x.so`、`libcmvs_android.so`、`libsystemnnn.so`、`libsena.so`）随 APK 的运行库包分发。除从上游构建的 Siglus 共用运行库和[从固定 Release 下载的 krkrsdl3 单库](docs/standards/build-and-release.md#krkrsdl3-运行库)外，输入来自 `engine/src/main/jniLibs`。Gradle 打成 `app/build/generated/assets/engine-runtime/<pack>.zip.xz`，首次启动对应引擎时由 `com.core.nativeplugin.NativeRuntimePack` 解压到 `files/engine_runtime/<pack>/`，JNI 桥按绝对路径 dlopen（IJK 走 `IjkRuntime` 的 `IjkLibLoader`）。新增此类运行库时须同步 `NativeRuntimePack` 的分片常量与 `app/build.gradle.kts` 的 `bundledEngineRuntimePacks`（两处 id 与库名保持一致）；`packaging.jniLibs.excludes` 由该清单自动推导，不要再手写。
+- 大体积引擎运行库（当前 9 个 pack：siglus / fvp / ethornell / krkrwgpu3 / ijk / xsystem / cmvs / systemnnn / sena，分别对应 `libsiglus.so`、`librfvp.so`、`libethornell.so`、`libkrkrwgpu3.so`、IJK 三件套、System35/4 + `libSDL2x.so`、`libcmvs_android.so`、`libsystemnnn.so`、`libsena.so`）随 APK 的运行库包分发。除从上游构建的 Siglus 共用运行库、[从固定 Release 下载的 krkrwgpu3 单库](docs/standards/build-and-release.md#krkrwgpu3-运行库)和 [SystemNNN 单库](docs/standards/build-and-release.md#systemnnn-运行库)外，输入来自 `engine/src/main/jniLibs`。Gradle 打成 `app/build/generated/assets/engine-runtime/<pack>.zip.xz`，首次启动对应引擎时由 `com.core.nativeplugin.NativeRuntimePack` 解压到 `files/engine_runtime/<pack>/`（krkrwgpu3 与 SystemNNN 的 stamp 含锁定 SHA-256，准备阶段按摘要复核解压缓存），JNI 桥按绝对路径 dlopen（IJK 走 `IjkRuntime` 的 `IjkLibLoader`）。新增此类运行库时须同步 `NativeRuntimePack` 的分片常量与 `app/build.gradle.kts` 的 `bundledEngineRuntimePacks`（两处 id 与库名保持一致）；`packaging.jniLibs.excludes` 由该清单自动推导，不要再手写。
 
 - 原生运行库通常是已提交的预编译 `.so`；普通 Gradle 构建只编 JNI 桥，不重建全部运行时。Siglus 共用运行库的本地产物准备见 [构建说明](engine/patches/siglus/README.md)。更新运行库时必须同步来源、校验记录、许可证与设备验收证据，详见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 

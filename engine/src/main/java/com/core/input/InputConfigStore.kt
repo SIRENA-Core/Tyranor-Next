@@ -3,6 +3,7 @@ package com.core.input
 import android.content.Context
 import android.util.Log
 import com.core.engine.EnginePrefs
+import com.core.engine.GameDataKeyAliases
 import java.io.File
 import org.json.JSONObject
 
@@ -276,7 +277,7 @@ object InputConfigStore {
      */
     private fun gameOverrideBlob(context: Context, gameId: String): JSONObject? = runCatching {
         context.getSharedPreferences(EnginePrefs.GAME_OVERRIDES_PREFS, Context.MODE_PRIVATE)
-            .getString(gameId, null)
+            .getString(GameDataKeyAliases.settingsKey(context, gameId), null)
             ?.let { JSONObject(it) }
     }.onFailure { error ->
         Log.w(TAG, "game override blob unreadable for $gameId, falling back to global", error)

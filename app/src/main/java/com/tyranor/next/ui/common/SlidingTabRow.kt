@@ -73,6 +73,7 @@ import com.tyranor.next.theme.TabLensRimMiddle
 import com.tyranor.next.theme.TabLensRimBottom
 import com.tyranor.next.theme.AppThemeColors
 import com.tyranor.next.theme.FlowSurfaceHigh
+import com.tyranor.next.theme.FrameSurfaceHigh
 import com.tyranor.next.theme.GlassSurfaceHigh
 import com.tyranor.next.theme.GlassText
 import com.tyranor.next.theme.GlassTextSecondary
@@ -645,6 +646,13 @@ private fun tabIndicatorContainer(): Color = when {
     LocalSlidingTabLightPanel.current && AppThemeColors.isMilkGlass -> MilkSurfaceStrong
     LocalAppSheetContent.current && AppThemeColors.isMilkGlass -> DialogItemSurface
     AppThemeColors.isFlowGlass -> FlowSurfaceHigh
+    AppThemeColors.isGameFrame -> if (LocalAppSheetContent.current || LocalAppDialogContent.current) {
+        // 场景底图面板上的选中指示器用纸白条目色（DialogItemSurface = FrameSurface），与面板内条目同材质；
+        // 藏书阁控制栏的底槽本身是浅冷灰，指示器保持近白纸面。
+        DialogItemSurface
+    } else {
+        FrameSurfaceHigh
+    }
     LocalAppDialogContent.current -> DialogItemSurface
     AppThemeColors.isGlass -> GlassSurfaceHigh
     else -> NavWhite
@@ -661,6 +669,7 @@ private fun tabContentColor(selected: Boolean): Color = when {
     LocalAppSheetContent.current && AppThemeColors.isMilkGlass -> SheetSecondaryTextColor
     AppThemeColors.isMilkGlass -> PageSecondaryTextColor
     AppThemeColors.isFlowGlass -> PageSecondaryTextColor
+    AppThemeColors.isGameFrame -> PageSecondaryTextColor
     LocalAppDialogContent.current -> UnselectedGrey
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }

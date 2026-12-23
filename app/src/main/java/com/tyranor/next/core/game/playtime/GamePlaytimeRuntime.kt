@@ -13,6 +13,7 @@ import android.os.Process
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import com.core.engine.GameDataKeyAliases
 import com.core.engine.LaunchContract
 import com.core.sena.SenaActivity
 import com.tyranor.next.core.engine.EngineType
@@ -97,6 +98,7 @@ object GamePlaytimeRuntime {
                 return
             }
         val sessionKey = "$sessionId\u0000$gameUri"
+        val dataKey = GameDataKeyAliases.playtimeKey(activity, gameUri)
         val sessionOrderMillis = activity.intent?.getLongExtra(LaunchContract.PLAYTIME_SESSION_STARTED_AT, 0L)
             ?.takeIf { it > 0L } ?: System.currentTimeMillis()
         val wallStartedAtMillis = activity.intent
@@ -123,7 +125,7 @@ object GamePlaytimeRuntime {
                 SessionState(
                     key = key,
                     sessionId = sessionId,
-                    gameUri = gameUri,
+                    gameUri = dataKey,
                     sessionOrderMillis = sessionOrderMillis,
                     wallStartedAtMillis = wallStartedAtMillis,
                 )
@@ -280,7 +282,7 @@ object GamePlaytimeRuntime {
         return when (className) {
             "com.akira.tyranoemu.remote.Kirikiroid139",
             "com.akira.tyranoemu.remote.Kirikiroid134",
-            "com.core.krkrsdl3.Krkrsdl3Activity" -> EngineType.KIRIKIRI
+            "com.core.krkrwgpu3.KrkrWgpu3Activity" -> EngineType.KIRIKIRI
 
             "com.yuri.onscripter.ONScripter" -> EngineType.ONS
             "com.core.tyrano.TyranoActivity",

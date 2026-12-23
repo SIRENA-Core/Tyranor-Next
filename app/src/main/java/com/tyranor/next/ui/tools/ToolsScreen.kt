@@ -38,6 +38,7 @@ import com.tyranor.next.ui.common.glassNavBottomInset
 import com.tyranor.next.ui.common.motion.staggeredEntrance
 import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
 import com.tyranor.next.ui.common.toErrorState
+import com.tyranor.next.ui.dossier.GameDossierActivity
 import com.tyranor.next.ui.runtime.EngineModuleManagementActivity
 import com.tyranor.next.ui.save.WebDavSettingsActivity
 import com.tyranor.next.ui.settings.DiagnosticsActivity
@@ -90,6 +91,9 @@ fun ToolsScreen(
         },
         ToolEntry(R.string.side_panel_archive_tool_title, R.drawable.ic_sheet_archive) {
             startActivityWithPageTransition(context, ArchiveUnpackActivity.createIntent(context))
+        },
+        ToolEntry(R.string.dossier_library_title, R.drawable.ic_font_bookmark) {
+            startActivityWithPageTransition(context, GameDossierActivity.createIntent(context))
         },
         ToolEntry(R.string.webdav_title, R.drawable.ic_save_cloud) {
             startActivityWithPageTransition(context, WebDavSettingsActivity.createIntent(context))

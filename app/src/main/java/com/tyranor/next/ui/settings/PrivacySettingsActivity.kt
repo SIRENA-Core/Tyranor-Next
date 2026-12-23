@@ -32,10 +32,11 @@ import com.tyranor.next.core.privacy.AppLockController
 import com.tyranor.next.core.privacy.PrivacyLockTimeout
 import com.tyranor.next.core.privacy.isDeviceCredentialUsable
 import com.tyranor.next.core.settings.AppSettingsStore
-import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.MiuixSettingsTheme
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.ui.common.AppScreenActivity
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.ArrowPreference
@@ -120,8 +121,8 @@ internal fun PrivacySettingsScreen() {
                     ) {
                         item {
                             MiuixCard(
-                                modifier = Modifier.pressSquishGroup().staggeredEntrance(0).fillMaxWidth().glassBorder(),
-                                cornerRadius = AppComponentCornerRadius,
+                                modifier = Modifier.pressSquishGroup().staggeredEntrance(0).fillMaxWidth().glassBorder(AppItemShape),
+                                cornerRadius = AppItemCornerRadius,
                             ) {
                                 Column(Modifier.padding(vertical = 4.dp)) {
                                     SwitchPreference(
@@ -138,8 +139,8 @@ internal fun PrivacySettingsScreen() {
 
                         item {
                             MiuixCard(
-                                modifier = Modifier.pressSquishGroup().staggeredEntrance(1).fillMaxWidth().glassBorder(),
-                                cornerRadius = AppComponentCornerRadius,
+                                modifier = Modifier.pressSquishGroup().staggeredEntrance(1).fillMaxWidth().glassBorder(AppItemShape),
+                                cornerRadius = AppItemCornerRadius,
                             ) {
                                 Column(Modifier.padding(vertical = 4.dp)) {
                                     SwitchPreference(
@@ -156,8 +157,8 @@ internal fun PrivacySettingsScreen() {
 
                         item {
                             MiuixCard(
-                                modifier = Modifier.pressSquishGroup().staggeredEntrance(2).fillMaxWidth().glassBorder(),
-                                cornerRadius = AppComponentCornerRadius,
+                                modifier = Modifier.pressSquishGroup().staggeredEntrance(2).fillMaxWidth().glassBorder(AppItemShape),
+                                cornerRadius = AppItemCornerRadius,
                             ) {
                                 Column(Modifier.padding(vertical = 4.dp)) {
                                     SwitchPreference(
@@ -245,7 +246,7 @@ private fun PrivacySettingsTopBar() {
     AppSecondaryTopBar(
         title = stringResource(R.string.privacy_settings_title),
         background = ComposeColor.Transparent,
-        contentColor = PageTextColor,
+        contentColor = TopBarContentColor,
     )
 }
 

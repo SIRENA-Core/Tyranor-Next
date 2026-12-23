@@ -322,3 +322,21 @@ App 启动后约 1.8 秒读取一次 `launch-error.txt`。运行库在此后写�
 - Debug、Release APK 均完成构建。核对了两个 APK 的 loader、分片字节和许可文件，以及 Release R8 映射中的六个 JNI 方法。Release APK 未上机。
 - CMVS 扫描和存档路径的 7 项 JVM 测试通过。上游 core、host、input、font、audio 合计 1,353 项 Rust 测试通过，23 项被标记为忽略。来源、字符串和动效检查通过。
 - `:engine:lintDebug` 仍报告 54 个错误和 262 个警告，首个错误是 SDL 蓝牙权限检查。本次变更的 Kotlin 文件未被报告。
+
+## 12. 运行库更新（cmvs-rs 7887d98）
+
+使用本地 cmvs-rs `7887d98425ad15e22f993111d293fbc7a41ab54c` 的干净副本，按第 11 节相同工具链和补丁构建。Android 后端与 JNI 接口未变，沿用 `CmvsActivity` 和 `libcmvs_loader.so`。arm64-v8a 运行库为 8,559,752 字节，保留两个入口、六个系统依赖与 16 KiB LOAD 对齐。两份许可证和第三方声明与上游一致。[来源清单](../engine/src/main/jniLibs/arm64-v8a/libcmvs_android.provenance.json) 记录库和菜单摘要，`xz_size` 对应构建生成的 `cmvs.zip.xz`。
+
+启动配置共 27 个。旧版单游戏设置中的 `miharu` 和 `aruto` 分别按 `miharu_arumibako` 和 `aruto_arumibako` 启动。2006 年单行版在应用设置中保存为 `miharu_2006`，写入 `launch.cfg` 时使用上游的 `miharu`。存档目录仍按游戏 URI 区分。
+
+游戏目录中的 `cmvs.profile` 由运行库按上游标识读取，应用不会修改它。使用旧标识的あるみ箱版可在单游戏设置中选定对应版本，覆盖目录标识。
+
+Debug APK 中的分片解压后与来源清单哈希一致。CMVS 专项 JVM 测试 9 项通过。临时补丁副本的 cmvs-core、cmvs-profile-research 和 cmvs-assembler 共 1,322 项通过、13 项忽略。联想 TB375FC（API 36）隔离包首次运行测试进程提前退出，原因未确定。重新安装后连续两轮各通过 4 项 BuiltinCmvsContractDeviceTest，覆盖宿主路由、Intent、启动预检和启动配置，不启动真实游戏。本版未做真实游戏或 Release 验收。
+
+## 13. 默认字体
+
+首次使用内置字体时，应用把现有的 `assets/DroidSansFallback.ttf` 写入 `files/fonts/cmvs-DroidSansFallback.ttf`，校验 SHA-256 后以原子重命名发布。缓存损坏时重新释放。替换字体资源时须同步更新 `CmvsLaunchFiles` 中的摘要。字体集合索引固定为 0，仅对内置字体生效。
+
+单游戏选择「跟随全局」时使用 CMVS 全局字体，选择「内置默认字体」时跳过全局设置。自选文件丢失时从单游戏回退到全局，最后使用内置字体。回退不改写用户设置。若内置字体也无法准备，仍返回字体不可用错误，不签发启动令牌。
+
+在上游源码临时副本中用 `FontRenderer::read` 以索引 0 加载该字体成功。联想 TB375FC（API 36）隔离 Debug 包的 6 项 CMVS 启动契约测试通过，覆盖默认字体释放、缓存损坏恢复、文件丢失回退、配置写入和目录不可写。未验证真实游戏中的字形与排版。

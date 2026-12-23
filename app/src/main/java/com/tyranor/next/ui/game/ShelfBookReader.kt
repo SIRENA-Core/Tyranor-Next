@@ -1738,8 +1738,8 @@ internal fun ShelfBookGuideTab(
     val context = LocalContext.current.applicationContext
     val notes by remember(reader.game.uri) { GameNotesStore.observe(context, reader.game.uri) }
         .collectAsStateWithLifecycle(initialValue = null)
-    val notesFailure by remember(reader.game.uri) { GameNotesStore.observeFailure(reader.game.uri) }
-        .collectAsStateWithLifecycle()
+    val notesFailure by remember(reader.game.uri) { GameNotesStore.observeFailure(context, reader.game.uri) }
+        .collectAsStateWithLifecycle(initialValue = null)
     val local by remember(reader.game.uri) { LocalGuideStore.observe(context, reader.game.uri) }
         .collectAsStateWithLifecycle(initialValue = null)
     val loadRemote = local != null && local?.guide == null
@@ -2605,7 +2605,7 @@ internal fun ShelfBookNotesTab(
     val context = LocalContext.current.applicationContext
     val notes = remember(game.uri) { GameNotesStore.observe(context, game.uri) }
         .collectAsStateWithLifecycle(initialValue = null)
-    val notesFailure by remember(game.uri) { GameNotesStore.observeFailure(game.uri) }.collectAsStateWithLifecycle()
+    val notesFailure by remember(game.uri) { GameNotesStore.observeFailure(context, game.uri) }.collectAsStateWithLifecycle(initialValue = null)
     // 本地编辑稿：没动过笔时直接显示存档里的字；一旦输入就以编辑稿为准（流里的回写不打断光标）
     val draft = rememberSaveable(game.uri) { mutableStateOf<String?>(null) }
     val loaded by remember(notes) { derivedStateOf { notes.value != null } }

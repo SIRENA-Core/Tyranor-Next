@@ -25,7 +25,7 @@ import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.core.settings.GodotSettings
 import com.tyranor.next.theme.MiuixSettingsTheme
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.SwitchPreference
 import com.tyranor.next.ui.common.TopBarIcon
@@ -48,7 +48,7 @@ internal fun GodotSettingsScreen(engine: EngineType, @StringRes titleRes: Int) {
                 AppSecondaryTopBar(
                     title = stringResource(titleRes),
                     background = Color.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                     trailing = {
                         TopBarIcon(
                             painterResource(R.drawable.ic_save),

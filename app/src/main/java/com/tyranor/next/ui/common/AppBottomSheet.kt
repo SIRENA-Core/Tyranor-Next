@@ -41,6 +41,7 @@ import com.tyranor.next.ui.common.privacy.DismissOnAppLockEffect
 import com.tyranor.next.theme.AppThemeColors
 import com.tyranor.next.theme.GlassPanelSolid
 import com.tyranor.next.theme.FlowGlassPanelBackground
+import com.tyranor.next.theme.GameFramePanelBackground
 import com.tyranor.next.theme.MilkGlassPanelBackground
 import com.tyranor.next.theme.PageGrey
 import com.tyranor.next.theme.SheetScrimColor
@@ -115,11 +116,12 @@ internal fun AppBottomSheet(
         // 与统一弹窗共用最大宽度，避免横屏/大屏拉伸过宽
         sheetMaxWidth = AppDialogMaxWidth,
         sheetGesturesEnabled = false,
-        // 复古玻璃用不透明面板色；白雾玻璃面板本身透明，由下方 Box 叠底图 + 白纱成面；流光玻璃叠底图 + 深色压暗膜
+        // 复古玻璃用不透明面板色；白雾/流光/游戏画框面板本身透明，由下方 Box 叠页面背景风格的面板层
         containerColor = when {
             AppThemeColors.isGlass -> GlassPanelSolid
             AppThemeColors.isMilkGlass -> Color.Transparent
             AppThemeColors.isFlowGlass -> Color.Transparent
+            AppThemeColors.isGameFrame -> Color.Transparent
             else -> PageGrey
         },
         contentColor = TextColor,
@@ -174,6 +176,8 @@ internal fun AppBottomSheet(
                     MilkGlassPanelBackground(Modifier.matchParentSize())
                 } else if (AppThemeColors.isFlowGlass) {
                     FlowGlassPanelBackground(Modifier.matchParentSize())
+                } else if (AppThemeColors.isGameFrame) {
+                    GameFramePanelBackground(Modifier.matchParentSize())
                 }
                 Column(
                     modifier = Modifier

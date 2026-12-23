@@ -57,7 +57,7 @@ engine/rust（单 crate cdylib，产物 libarchive_xp3_core.so）
 
 1. **仅做 XP3，PFS 整条线移除**：PFS/PF6/PF8 的 Rust 实现（pfs-core）与 Kotlin 门面（PfsArchive/ArtemisPf6Packer/PfsCore）已删除，收窄维护面；Artemis 启动链的 PFS 解包属主线功能（`ArtemisPfsUnpacker`，纯 Kotlin），保持云端原样、与本功能零耦合。
 2. **Rust 三 crate 合并为单 crate**：common/ksd-core/xp3-core 合并，`src/{lib,common,ksd}.rs`；删除 XP3 用不到的死代码（rar 分卷、BoundedWriter、KSD mode0/1 独立入口）。产物体积持平（477KB → 476KB），仓库少两个 crate 边界。
-3. **KSD mode-2 隐性解码**：部分 KRKR 游戏把 XP3 内文本条目再包一层 KSD mode-2（`FE FE 02 FF FE` + 双 i64 长度 + raw deflate）。解包时对 ≤16MB 小条目缓冲探测、命中即顺带解成明文；依据是 krkrsdl3 `TextStream.cpp` 原生解码该包裹（mode0/1/2 皆支持），解开与否游戏都能跑，解开仅为了让导出文本可直接编辑。解不开一律原样写出。
+3. **KSD mode-2 隐性解码**：部分 KRKR 游戏把 XP3 内文本条目再包一层 KSD mode-2（`FE FE 02 FF FE` + 双 i64 长度 + raw deflate）。解包时对 ≤16MB 小条目缓冲探测、命中即顺带解成明文；依据是 krkrwgpu3 `TextStream.cpp` 原生解码该包裹（mode0/1/2 皆支持），解开与否游戏都能跑，解开仅为了让导出文本可直接编辑。解不开一律原样写出。
 
 ## 5. 验收
 

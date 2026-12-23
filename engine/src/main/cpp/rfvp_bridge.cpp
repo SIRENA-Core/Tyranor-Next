@@ -236,20 +236,20 @@ Java_com_core_fvp_NativeRfvp_resize(JNIEnv*, jclass, jlong handle, jint width_px
                  static_cast<uint32_t>(height_px > 0 ? height_px : 1));
 }
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_com_core_fvp_NativeRfvp_setSurface(JNIEnv* env, jclass, jlong handle, jobject surface,
                                         jint width_px, jint height_px) {
     if (g_api.set_surface == nullptr || handle == 0) {
-        return;
+        return JNI_FALSE;
     }
     if (surface == nullptr) {
         LOGW("setSurface: surface is null (ignored)");
-        return;
+        return JNI_FALSE;
     }
     ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
     if (window == nullptr) {
         LOGE("setSurface: ANativeWindow_fromSurface failed");
-        return;
+        return JNI_FALSE;
     }
     g_api.set_surface(reinterpret_cast<void*>(handle), window,
                       static_cast<uint32_t>(width_px > 0 ? width_px : 1),
@@ -259,6 +259,7 @@ Java_com_core_fvp_NativeRfvp_setSurface(JNIEnv* env, jclass, jlong handle, jobje
         release_window_locked(handle);
         g_windows.emplace(handle, window);
     }
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL

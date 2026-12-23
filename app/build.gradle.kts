@@ -16,7 +16,9 @@ import org.gradle.api.tasks.bundling.Zip
 import org.gradle.api.tasks.bundling.ZipEntryCompression
 import org.gradle.process.ExecOperations
 import buildlogic.CompressXzArchive
+import buildlogic.VerifyEngineIntegration
 import buildlogic.VerifyEngineRuntimePack
+import com.android.build.api.artifact.SingleArtifact
 import java.util.Properties
 import javax.inject.Inject
 
@@ -45,7 +47,7 @@ fun String.asBuildConfigString(): String =
  * 应用版本名：发版唯一需要手改的版本字段（issue #79）。
  * versionCode 由它推导，杜绝“只改 versionName、忘记递增 versionCode”。
  */
-val appVersionName = "1.84"
+val appVersionName = "1.86"
 
 /**
  * versionName -> versionCode 映射：major*1_000_000 + minor*1_000 + patch。
@@ -108,7 +110,7 @@ val bundledEngineRuntimePacks = linkedMapOf(
     "siglus" to listOf("libsiglus.so"),
     "fvp" to listOf("librfvp.so"),
     "ethornell" to listOf("libethornell.so"),
-    "krkrsdl3" to listOf("libkrkrsdl3.so"),
+    "krkrwgpu3" to listOf("libkrkrwgpu3.so"),
     "ijk" to listOf("libijkffmpeg.so", "libijksdl.so", "libijkplayer.so"),
     "xsystem" to listOf("libxsystem35.so", "libxsystem4.so", "libSDL2x.so"),
     "cmvs" to listOf("libcmvs_android.so"),
@@ -127,9 +129,9 @@ val hikarinagiClientId = configValue("HIKARINAGI_CLIENT_ID")
 val bangumiClientId = configValue("BANGUMI_CLIENT_ID")
 val bangumiClientSecret = configValue("BANGUMI_CLIENT_SECRET")
 val nextmoeClientId = configValue("NEXTMOE_CLIENT_ID")
-// 桌面应用名（android:label）占位符：默认沿用 @string/app_name，可由 TYRANOR_APP_LABEL 注入
-// 字面量（隔离变体的应用改名，如 Tyranor PlayStatus），不改动上游 strings.xml
-val launcherLabel = configValue("TYRANOR_APP_LABEL").ifBlank { "@string/app_name" }
+// 隔离构建可同时覆盖应用和桌面名称。未注入时仅桌面别名使用圣诞名称。
+val launcherLabel = configValue("TYRANOR_APP_LABEL")
+val christmasEventEnabled = providers.gradleProperty("CHRISTMAS_EVENT_ENABLED").get().toBooleanStrict()
 val tyranorApplicationId = configValue("TYRANOR_APPLICATION_ID").ifBlank { "com.tyranor.next" }
 val webdavDeviceProbe = providers.gradleProperty("webdavDeviceProbe").orNull.let { value ->
     require(value == null || value == "true" || value == "false") { "webdavDeviceProbe must be true or false" }
@@ -216,7 +218,10 @@ val packageBundledNativePlugins by tasks.registering {
 val engineRuntimePackDirectories = bundledEngineRuntimePacks.keys.associateWith { packId ->
     when (packId) {
         "siglus" -> siglusRuntimeDirectory
-        "krkrsdl3" -> rootProject.tasks.named<buildlogic.FetchKrkrsdl3Runtime>("fetchKrkrsdl3Runtime")
+        "krkrwgpu3" -> rootProject.tasks.named<buildlogic.FetchKrkrWgpu3Runtime>("fetchKrkrWgpu3Runtime")
+            .flatMap { it.jniDirectory.dir("arm64-v8a") }
+        "systemnnn" -> rootProject.tasks
+            .named<buildlogic.FetchSystemNnnRuntime>("fetchSystemNnnRuntime")
             .flatMap { it.jniDirectory.dir("arm64-v8a") }
         else -> providers.provider { engineRuntimeLibraryDir }
     }
@@ -426,7 +431,15 @@ android {
         buildConfigField("String", "BANGUMI_CLIENT_ID", bangumiClientId.asBuildConfigString())
         buildConfigField("String", "BANGUMI_CLIENT_SECRET", bangumiClientSecret.asBuildConfigString())
         buildConfigField("String", "NEXTMOE_CLIENT_ID", nextmoeClientId.asBuildConfigString())
-        manifestPlaceholders["launcherLabel"] = launcherLabel
+        manifestPlaceholders["launcherLabel"] = launcherLabel.ifBlank { "@string/app_name" }
+        buildConfigField("boolean", "CHRISTMAS_EVENT_ENABLED", christmasEventEnabled.toString())
+        manifestPlaceholders["desktopLabel"] = launcherLabel.ifBlank {
+            if (christmasEventEnabled) "@string/desktop_name_xmas" else "@string/app_name"
+        }
+        manifestPlaceholders["desktopIcon"] =
+            if (christmasEventEnabled) "@mipmap/ic_launcher_xmas" else "@mipmap/ic_launcher"
+        manifestPlaceholders["desktopRoundIcon"] =
+            if (christmasEventEnabled) "@mipmap/ic_launcher_xmas" else "@mipmap/ic_launcher_round"
     }
 
     signingConfigs {
@@ -570,6 +583,35 @@ val compileEthornellTestProbe by tasks.registering(CompileEthornellTestProbe::cl
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) { variant ->
     if (webdavFrameworkProbe) variant.enable = false
 }
+
+// P6 构建期一致性检查：对照 gradle/engine-integration.json、NativeRuntimePack.kt 与
+// bundledEngineRuntimePacks，验证 Debug / Release 合并清单中的内置宿主组件、进程与导出属性。
+val engineIntegrationCatalogFile = rootProject.layout.projectDirectory.file("gradle/engine-integration.json")
+val nativeRuntimePackSourceFile = rootProject.layout.projectDirectory.file(
+    "engine/src/main/java/com/core/nativeplugin/NativeRuntimePack.kt",
+)
+val verifyEngineIntegration by tasks.registering {
+    group = "verification"
+    description = "Verifies built-in engine hosts, processes, roles and runtime packs in debug and release merged manifests."
+}
+androidComponents.onVariants { variant ->
+    val currentVariantName = variant.name
+    val mergedManifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
+    val verifyVariant = tasks.register<VerifyEngineIntegration>(
+        "verify${currentVariantName.replaceFirstChar { it.uppercase() }}EngineIntegration",
+    ) {
+        group = "verification"
+        description = "Verifies the merged $currentVariantName manifest and runtime pack catalog for built-in engine hosts."
+        manifestFile.set(mergedManifest)
+        variantName.set(currentVariantName)
+        bundledPacks.set(bundledEngineRuntimePacks)
+        nativeRuntimePackSource.set(nativeRuntimePackSourceFile)
+        catalogFile.set(engineIntegrationCatalogFile)
+    }
+    verifyEngineIntegration.configure {
+        dependsOn(verifyVariant)
+    }
+}
 androidComponents.onVariants(androidComponents.selector().withBuildType(ethornellTestBuildType)) { variant ->
     if (!webdavFrameworkProbe) {
         variant.androidTest?.sources?.jniLibs?.addGeneratedSourceDirectory(
@@ -594,6 +636,7 @@ tasks.matching {
 
 tasks.named("check") {
     dependsOn(checkHardcodedUiStrings)
+    dependsOn(verifyEngineIntegration)
 }
 
 kotlin {

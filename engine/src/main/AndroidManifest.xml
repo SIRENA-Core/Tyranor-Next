@@ -33,14 +33,14 @@
             android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale|locale|layoutDirection">
             <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true" />
         </activity>
-        <!-- krkrsdl3 引擎（Rust 调度原生单库，独立入口/独立进程，与 :kirikiri2 隔离） -->
+        <!-- krkrwgpu3 引擎（Rust 调度原生单库，独立入口/独立进程，与 :kirikiri2 隔离） -->
         <activity
-            android:name="com.core.krkrsdl3.Krkrsdl3Activity"
+            android:name="com.core.krkrwgpu3.KrkrWgpu3Activity"
             android:exported="false"
-            android:process=":krkrsdl3"
+            android:process=":krkrwgpu3"
             android:launchMode="singleInstance"
-            android:taskAffinity="com.core.Krkrsdl3"
-            android:theme="@style/Theme.Krkrsdl3"
+            android:taskAffinity="com.core.KrkrWgpu3"
+            android:theme="@style/Theme.KrkrWgpu3"
             android:windowSoftInputMode="stateAlwaysHidden|adjustNothing"
             android:screenOrientation="sensorLandscape"
             android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale|locale|layoutDirection">

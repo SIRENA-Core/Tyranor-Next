@@ -174,6 +174,7 @@ import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.theme.AppThemeColors
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.FlowGlassPanelBackground
+import com.tyranor.next.theme.GameFramePanelBackground
 import com.tyranor.next.theme.GlassPanel
 import com.tyranor.next.theme.LocalAppDialogContent
 import com.tyranor.next.theme.MilkGlassPanelBackground
@@ -185,6 +186,7 @@ import com.tyranor.next.theme.PageTextColor
 import com.tyranor.next.theme.SecondaryTextColor
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.dialogPanelBorder
 import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.theme.gameCardShape
 import com.tyranor.next.theme.CoverBadgeText
@@ -449,7 +451,7 @@ private fun GameLibraryContent(
     isActive: Boolean,
     shelfBook: ShelfBookStage,
 ) {
-    // 「添加游戏」分支流程：null=关闭；CHOICE=分支弹窗，PC/ANDROID=对应二级添加弹窗
+    // 「添加游戏」分支流程：null=关闭；CHOICE=分支弹窗，ANDROID=安卓游戏添加弹窗
     var addGameStep by rememberSaveable { mutableStateOf<AddGameStep?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     // 动效：扫描 / 刮削在忙时再点 → 图标抖一下并登记补扫（只改绘制图层）
@@ -763,13 +765,7 @@ private fun GameLibraryContent(
             onDismiss = { addGameStep = null },
             // 扫描添加直接走目录选择（SAF），无需二级弹窗：先关本弹窗再启动选择器
             onAddFolder = { addGameStep = null; dirPickerLaunch() },
-            onAddPc = { addGameStep = AddGameStep.PC },
             onAddAndroid = { addGameStep = AddGameStep.ANDROID },
-        )
-
-        AddGameStep.PC -> PcGameAddDialog(
-            onDismiss = { addGameStep = null },
-            onAdd = onAddManualGame,
         )
 
         AddGameStep.ANDROID -> AndroidGameAddDialog(
@@ -927,7 +923,7 @@ private fun EmptyGameLibrary(
 }
 
 /** 「添加游戏」流程弹窗步骤（游戏页顶栏入口 → 分支 → 二级添加弹窗）。 */
-private enum class AddGameStep { CHOICE, PC, ANDROID }
+private enum class AddGameStep { CHOICE, ANDROID }
 
 /** 游戏页内容区的状态类别（仅用于状态切换动画）。 */
 private enum class LibraryPane { Loading, Empty, NoMatch, Content }
@@ -1049,9 +1045,10 @@ internal fun GameActionsSheet(
     }
     val context = LocalContext.current
     val navigation = GameSheetNavigation(sheetMotion, LocalLifecycleOwner.current, context, game, ::dismissSheet, onEngineSettings)
-    // 抽屉条目遵循页面灰底取色；白雾玻璃面板内改用与页面条目同亮度的面板条目色。
+    // 抽屉条目遵循页面灰底取色；白雾玻璃/游戏画框的面板是亮面，改用与页面条目同亮度的面板条目色。
     val drawerItemSurface = when {
         AppThemeColors.isMilkGlass -> DialogItemSurface
+        AppThemeColors.isGameFrame -> DialogItemSurface
         else -> NavWhite
     }
     // 档案卡里的封面与游戏列表用同一个圆角（游戏卡片单独圆角；关闭时跟随应用圆角）
@@ -1491,7 +1488,7 @@ internal fun GameActions(
     val launchFileTitle = stringResource(R.string.game_launch_file)
     val launchFileAutoSummary = stringResource(R.string.game_launch_file_auto_summary)
     val launchTint = MaterialTheme.colorScheme.primary
-    // KRKR 与仍经 Winlator 的引擎（CatSystem2 / PC）支持启动文件切换；
+    // KRKR、System4 和 CatSystem2支持启动文件切换；
     // YU-RIS 已由外置宿主直接吃游戏目录，启动文件对它没有意义。
     val launchFileRow = if (
         game.engine == EngineType.KIRIKIRI || game.engine == EngineType.XSYS4 ||
@@ -1635,7 +1632,7 @@ internal fun GameActions(
         }
         if ((game.engine == EngineType.RUNTIME_MODULE && runtimeModule?.enabled == true &&
                 (runtimeModule.settings?.items?.isNotEmpty() == true || runtimeModule.fileImports.isNotEmpty())) ||
-            (game.engine != EngineType.RUNTIME_MODULE && game.engine != EngineType.UNKNOWN)
+            (game.engine != EngineType.RUNTIME_MODULE && game.engine != EngineType.UNKNOWN && game.engine != EngineType.PC)
         ) {
             add(
                 GameActionItem(
@@ -2248,22 +2245,25 @@ internal fun CoverSearchDialog(
                         .height(dialogHeight)
                         .then(overlay.panel(Modifier))
                         .clip(AppComponentShape)
-                        // 玻璃风格用高不透明度面板；白雾玻璃用页面底图 + 白纱的面板层；流光玻璃叠底图 + 深色压暗膜
+                        // 玻璃风格用高不透明度面板；白雾/流光/游戏画框叠页面背景风格的面板层
                         .background(
                             when {
                                 AppThemeColors.isGlass -> GlassPanel
                                 AppThemeColors.isMilkGlass -> Color.Transparent
                                 AppThemeColors.isFlowGlass -> Color.Transparent
+                                AppThemeColors.isGameFrame -> Color.Transparent
                                 else -> NavWhite
                             },
                         )
-                        .glassBorder()
+                        .dialogPanelBorder()
                         .pointerInput(Unit) { detectTapGestures { } },
                 ) {
                     if (AppThemeColors.isMilkGlass) {
                         MilkGlassPanelBackground(Modifier.matchParentSize())
                     } else if (AppThemeColors.isFlowGlass) {
                         FlowGlassPanelBackground(Modifier.matchParentSize())
+                    } else if (AppThemeColors.isGameFrame) {
+                        GameFramePanelBackground(Modifier.matchParentSize())
                     }
                     // 弹窗是自绘的亮面板，不在 AppAlertDialog 的 contentColor 上下文里；
                     // 显式提供条目正文色、弹窗子组件取色上下文与无涟漪反馈，与 AppAlertDialog 对齐。
@@ -2486,7 +2486,7 @@ private fun coverSourcePickerSummary(source: String, enabled: Boolean, needsHika
     else -> stringResource(R.string.game_cover_source_generic_summary)
 }
 
-/** 选择游戏启动入口文件：KRKR 为目录内 xp3 / exe，PC 为 exe，CatSystem2 为 exe / bin。 */
+/** 选择游戏启动入口文件：KRKR 为目录内 xp3 / exe，CatSystem2 为 exe / bin。 */
 @Composable
 private fun LaunchFileDialog(
     game: ScanGame,

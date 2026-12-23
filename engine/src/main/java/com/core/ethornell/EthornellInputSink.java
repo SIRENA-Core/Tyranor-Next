@@ -10,11 +10,18 @@ import java.util.Map;
 public final class EthornellInputSink implements InputSink {
     private final EthornellSession session;
     private float x, y;
+    private float scaleX = 1, scaleY = 1;
+
+    void setOutputSize(int width, int height, int bufferWidth, int bufferHeight) {
+        scaleX = bufferWidth / (float) width;
+        scaleY = bufferHeight / (float) height;
+    }
+
     private final Map<Integer, Integer> held = new HashMap<>();
     public EthornellInputSink(EthornellSession session) { this.session = session; }
     public void position(float x, float y) {
-        this.x = x; this.y = y;
-        session.input(new EthornellSession.Input(1, 0, x, y, 0));
+        this.x = x * scaleX; this.y = y * scaleY;
+        session.input(new EthornellSession.Input(1, 0, this.x, this.y, 0));
     }
     public void wheel(float delta) {
         if (Float.isFinite(delta) && delta != 0) session.input(new EthornellSession.Input(6, 0, x, y, delta));

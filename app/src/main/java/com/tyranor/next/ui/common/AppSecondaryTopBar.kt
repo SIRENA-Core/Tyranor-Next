@@ -17,20 +17,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.R
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.ui.common.motion.pressSquish
 
 /**
  * 二级页面统一顶部栏：加粗返回箭头 + 居左加粗标题，可保留右侧保存等操作。
  * 返回交给宿主的系统返回分发器，复用页面现有的返回处理与退出转场。
- * 顶栏与返回按钮均无底色，箭头跟随标题前景色，保留 48dp 触控范围。
+ * 顶栏与返回按钮均无底色，箭头跟随标题前景色 [TopBarContentColor]，保留 48dp 触控范围。
  */
 @Composable
 fun AppSecondaryTopBar(
     title: String,
     modifier: Modifier = Modifier,
     background: Color = Color.Transparent,
-    contentColor: Color = PageTextColor,
+    contentColor: Color = TopBarContentColor,
     underTitle: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {

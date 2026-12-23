@@ -298,6 +298,27 @@ class SaveHostProbeTest {
         assertSame(failure, actual)
     }
 
+    @Test
+    fun visibleUnrelatedFvpDoesNotHidePersistedSenaOwnerOfAnAlias() {
+        val fvp = SaveHostProcess(201, "com.tyranor.next:fvp")
+        val sena = SaveHostProcess(202, "com.tyranor.next:sena")
+        val alias = "content://saves/alias"
+        val probe = FakeProbe(
+            visibleHosts = listOf(fvp),
+            records = mapOf(
+                key(fvp.name) to record(fvp.pid, 1, listOf("content://saves/other-game")),
+                key(sena.name) to record(sena.pid, 1, listOf(alias)),
+            ),
+            identities = mapOf(
+                fvp.pid to SaveHostIdentity.Live(fvp.name),
+                sena.pid to SaveHostIdentity.Live(sena.name),
+            ),
+        )
+
+        assertFalse(running(probe, hasSession = true))
+        assertTrue(hasRunningSaveHost(probe, TARGET_URI, true, false, 10_000L, setOf(TARGET_URI, alias)))
+    }
+
     private fun running(
         probe: SaveHostProbe,
         elapsedMillis: Long = 10_000L,

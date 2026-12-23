@@ -49,10 +49,11 @@ import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.engine.runtime.RuntimeModuleDescriptor
 import com.tyranor.next.core.engine.runtime.RuntimeModuleRegistry
 import com.tyranor.next.core.game.storage.GameLibraryFacade
-import com.tyranor.next.theme.PageTextColor
-import com.tyranor.next.theme.AppComponentCornerRadius
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.TopBarIcon
@@ -261,7 +262,7 @@ internal fun EngineModuleManagementScreen() {
                 AppSecondaryTopBar(
                     title = stringResource(R.string.engine_module_management_title),
                     background = Color.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                     trailing = {
                         // 刷新中图标缓缓明灭；手动刷新完成弹一下；发现失败抖一下（包裹层只改图层，尺寸随图标）
                         Box(
@@ -302,8 +303,8 @@ internal fun EngineModuleManagementScreen() {
                                 // 再次刷新仍失败：错误卡水平抖一下（首次出现只淡入，不抖）
                                 .shakeOnTrigger(loadFailures)
                                 .fillMaxWidth()
-                                .glassBorder(),
-                            cornerRadius = AppComponentCornerRadius,
+                                .glassBorder(AppItemShape),
+                            cornerRadius = AppItemCornerRadius,
                         ) {
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                                 Text(
@@ -463,8 +464,8 @@ private fun EngineModuleCard(
             // 绑定数量等摘要变化导致换行数改变时，卡片高度弹簧过渡而不是跳变
             .animateContentSizeSpring()
             .fillMaxWidth()
-            .glassBorder(),
-        cornerRadius = AppComponentCornerRadius,
+            .glassBorder(AppItemShape),
+        cornerRadius = AppItemCornerRadius,
     ) {
         Column(Modifier.padding(vertical = 4.dp)) {
             SwitchPreference(

@@ -36,12 +36,12 @@ class GraphicsCapabilitiesTest {
         assertFalse(unknown.runtimeDependent)
     }
 
-    @Test fun sdl3HostContractDoesNotExposeGlesStageFilters() {
+    @Test fun wgpu3HostContractDoesNotExposeGlesStageFilters() {
         for (version in listOf("1.2.6", "unknown")) {
             val preview = GraphicsCapabilities.forSettings(GraphicsFamily.KR,
-                EngineSettingsStore.KERNEL_KRKRSDL3, version)
+                EngineSettingsStore.KERNEL_KRKRWGPU3, version)
             assertEquals(GraphicsCapabilities.forRuntime(GraphicsFamily.KR,
-                EngineSettingsStore.KERNEL_KRKRSDL3, version), preview)
+                EngineSettingsStore.KERNEL_KRKRWGPU3, version), preview)
             assertFalse(preview.supported)
             assertFalse(preview.runtimeDependent)
         }

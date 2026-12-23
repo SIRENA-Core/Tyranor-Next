@@ -11,7 +11,7 @@ import java.util.Locale;
  * Input boxes use a separate API and are never passed to this policy.</p>
  */
 public final class KrkrStartupDialogPolicy {
-    /** Intent extra used by both the Kirikiroid2 and native krkrsdl3 hosts. */
+    /** Intent extra used by both the Kirikiroid2 and native krkrwgpu3 hosts. */
     public static final String EXTRA_ENABLED = "krSkipStartupDialogs";
     /** Issue #66 specifies a thirty-second startup window. */
     public static final long STARTUP_WINDOW_MS = 30_000L;

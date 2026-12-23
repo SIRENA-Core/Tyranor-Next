@@ -8,11 +8,7 @@ internal fun runtimeModulePlaytimeSnapshots(
     packageName: String,
     records: List<RuntimeModulePlaytimeRecord>,
 ): List<PlaytimeRecordSnapshot> {
-    val scope = MessageDigest.getInstance("SHA-256")
-        .digest("$packageName\u0000$gameUri".toByteArray(Charsets.UTF_8))
-        .toHexString()
-    // Built-in checkpoint IDs never contain colons.
-    val namespace = "runtime:$scope:"
+    val namespace = runtimeModulePlaytimeNamespace(gameUri, packageName)
     return records.map { record ->
         PlaytimeRecordSnapshot(
             recordId = namespace + record.recordId,
@@ -27,6 +23,14 @@ internal fun runtimeModulePlaytimeSnapshots(
             endedAtMillis = record.endedAtMillis,
         )
     }
+}
+
+/** Prefix of one game's imported module records. Built-in checkpoint IDs never contain colons. */
+internal fun runtimeModulePlaytimeNamespace(gameUri: String, packageName: String): String {
+    val scope = MessageDigest.getInstance("SHA-256")
+        .digest("$packageName\u0000$gameUri".toByteArray(Charsets.UTF_8))
+        .toHexString()
+    return "runtime:$scope:"
 }
 
 internal suspend fun GamePlaytimeDatabase.importRuntimeModuleSnapshots(

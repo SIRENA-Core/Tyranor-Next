@@ -30,7 +30,7 @@ object AppThemeColors {
      */
     var systemDarkHold: Boolean? = null
 
-    /** 外观风格（默认 / 复古玻璃 / 白雾玻璃 / 流光玻璃）；变化时全 App 重组（背景/容器/文字随之切换）。 */
+    /** 外观风格（默认 / 复古玻璃 / 白雾玻璃 / 流光玻璃 / 游戏画框）；变化时全 App 重组（背景/容器/文字随之切换）。 */
     var appearanceStyle by mutableStateOf(AppearanceStyle.DEFAULT)
         private set
 
@@ -56,13 +56,35 @@ object AppThemeColors {
     val isFlowGlass: Boolean
         get() = appearanceStyle.isFlowGlass
 
-    /** 页面背景是否为固定深色画面（复古玻璃 / 白雾玻璃 / 流光玻璃），系统栏需浅色图标。 */
+    /** 是否处于游戏画框外观：白雾化场景底图 + 纸白相框条目 + 深蓝灰油墨。 */
+    val isGameFrame: Boolean
+        get() = appearanceStyle.isGameFrame
+
+    /** 深色底图标记（复古玻璃 / 白雾玻璃 / 流光玻璃），不含游戏画框；状态栏/导航栏判定见 [usesLightStatusBarIcons] / [usesLightNavigationBarIcons]。 */
     val hasDarkBackdrop: Boolean
         get() = appearanceStyle.hasDarkBackdrop
+
+    /** 页面根背景是否由专用背景层绘制（玻璃系与游戏画框），`PageGrey` 透明。 */
+    val hasPictureBackdrop: Boolean
+        get() = appearanceStyle.hasPictureBackdrop
 
     /** 是否使用固定配色（禁用「深浅色切换」）。 */
     val hasFixedContentPalette: Boolean
         get() = appearanceStyle.hasFixedContentPalette
+
+    /**
+     * 状态栏图标是否使用浅色（深色背景）：深色外观、深色玻璃系底图与游戏画框
+     * （顶部深蓝灰画框带承接状态栏）均按深色背景处理。
+     */
+    val usesLightStatusBarIcons: Boolean
+        get() = isDark || appearanceStyle.usesLightStatusBarIcons
+
+    /**
+     * 导航栏图标是否使用浅色（深色背景）：仅深色外观与深色玻璃系底图；游戏画框底部为浅灰场景/纸白底栏，
+     * 导航栏保持深色图标。
+     */
+    val usesLightNavigationBarIcons: Boolean
+        get() = isDark || appearanceStyle.usesLightNavigationBarIcons
 
     /** 当前主题色的 Android ARGB int，用于传给非 Compose 引擎壳。 */
     val primaryArgb: Int
@@ -85,14 +107,15 @@ object AppThemeColors {
     }
 
     /** 从存储重读主题色与外观风格并广播变更（system 模式按系统当前深/浅解析）。
-     *  复古玻璃与流光玻璃固定深色内容；白雾玻璃固定浅色（条目为亮面黑字），三者都禁用深浅色切换。 */
+     *  复古玻璃与流光玻璃固定深色内容；白雾玻璃与游戏画框固定浅色内容（条目为纸白/白纱 + 深色正文），四档固定配色外观都禁用深浅色切换。 */
     fun refresh(context: Context) {
-        appearanceStyle = AppSettingsStore.getAppearanceStyle(context)
-        primary = parseColorHex(AppSettingsStore.getThemeColorHex(context))
+        appearanceStyle = AppSettingsStore.getEffectiveAppearanceStyle(context)
+        primary = parseColorHex(AppSettingsStore.getEffectiveThemeColorHex(context))
         isDark = when {
             appearanceStyle.isGlass -> true
             appearanceStyle.isFlowGlass -> true
             appearanceStyle.isMilkGlass -> false
+            appearanceStyle.isGameFrame -> false
             AppSettingsStore.getThemeMode(context) == AppSettingsStore.THEME_MODE_SYSTEM ->
                 // 跟随系统：直接读系统全局配置（始终是最新的，不依赖可能过期的包装 context）；换皮过渡期间保持旧值
                 systemDarkHold ?: systemIsDark(context)
@@ -102,7 +125,7 @@ object AppThemeColors {
         // 同步主题色快照给 core 启动编排（EngineLauncher 注入引擎 Intent 用），
         // 维持 core 层不反向依赖 theme 的依赖方向。
         ThemeColorPayloadStore.current = ThemeColorPayload(
-            // 引擎壳沿用内容配色：白雾玻璃是亮面深字，不能因为页面底图深就把引擎 UI 标成 dark。
+            // 引擎壳沿用内容配色：白雾玻璃/游戏画框是亮面深字，不能因为页面底图深/顶部画框带深就把引擎 UI 标成 dark。
             darkMode = isDark,
             primaryArgb = primaryArgb,
             onPrimaryArgb = 0xFFFFFFFF.toInt(),
@@ -110,6 +133,7 @@ object AppThemeColors {
                 appearanceStyle.isGlass -> GlassPanel.toArgb()
                 appearanceStyle.isMilkGlass -> MilkSurfaceHigh.toArgb()
                 appearanceStyle.isFlowGlass -> FlowCardSolid.toArgb()
+                appearanceStyle.isGameFrame -> FrameCardSolid.toArgb()
                 isDark -> 0xFF1E1F1F.toInt()
                 else -> 0xFFFFFFFF.toInt()
             },
@@ -117,6 +141,7 @@ object AppThemeColors {
                 appearanceStyle.isGlass -> GlassText.toArgb()
                 appearanceStyle.isMilkGlass -> MilkText.toArgb()
                 appearanceStyle.isFlowGlass -> FlowText.toArgb()
+                appearanceStyle.isGameFrame -> FrameText.toArgb()
                 isDark -> 0xFFF0F0F0.toInt()
                 else -> 0xFF14221B.toInt()
             },
@@ -124,6 +149,7 @@ object AppThemeColors {
                 appearanceStyle.isGlass -> GlassTextSecondary.toArgb()
                 appearanceStyle.isMilkGlass -> MilkTextSecondary.toArgb()
                 appearanceStyle.isFlowGlass -> FlowTextSecondary.toArgb()
+                appearanceStyle.isGameFrame -> FrameTextSecondary.toArgb()
                 isDark -> 0xFF9A9A9A.toInt()
                 else -> 0xFF82908A.toInt()
             },

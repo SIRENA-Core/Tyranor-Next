@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color as ComposeColor
 import com.tyranor.next.R
 import com.tyranor.next.core.input.InputRemapRepository
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppScreenActivity
@@ -118,7 +118,7 @@ internal fun GamepadMapScreen() {
                 AppSecondaryTopBar(
                     title = stringResource(R.string.input_settings_gamepad_title),
                     background = ComposeColor.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                 )
             },
         ) { innerPadding ->

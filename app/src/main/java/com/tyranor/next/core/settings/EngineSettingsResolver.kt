@@ -6,7 +6,6 @@ import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.engine.external.EmulatorLaunchStyle
 import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
 import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
-import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.runtime.systemnnn.SystemNnnHost
 import org.json.JSONObject
@@ -52,7 +51,7 @@ object EngineSettingsResolver {
     }
 
 
-    /** 解析单个游戏的生效引擎设置；[gameDir] 用于可移动存储的内核回退判定，未知传 null。 */
+    /** 解析单个游戏的生效引擎设置。 */
     fun resolve(context: Context, game: ScanGame, gameDir: String?): ResolvedEngineSettings {
         val app = context.applicationContext
         val override = PerGameSettingsStore.load(app, game.uri)
@@ -60,7 +59,6 @@ object EngineSettingsResolver {
         fun str(key: String): String? = overrideStr(override, key)
         fun bool(key: String): Boolean? = overrideBool(override, key)
 
-        val removableStorage = gameDir?.let { GamePathUtils.isRemovableStoragePath(it) } == true
         val krFontOverride = str(PerGameSettingsStore.F_DEFAULT_FONT)
         val krForceFontOverride = bool(PerGameSettingsStore.F_FORCE_DEFAULT_FONT)
         val onsGlobal = EngineSettingsStore.loadOns(app)
@@ -69,7 +67,6 @@ object EngineSettingsResolver {
         val krKernel = EffectiveEngineSettings.resolveKrKernel(
             str(PerGameSettingsStore.F_ENGINE_KERNEL),
             EngineSettingsStore.getKrKernel(app),
-            removableStorage,
             sdkInt = android.os.Build.VERSION.SDK_INT,
         )
 
@@ -90,6 +87,18 @@ object EngineSettingsResolver {
             onsGraphics = GraphicsSettingsCodec.resolve(
                 EngineSettingsStore.getGraphicsSettings(app, GraphicsFamily.ONS),
                 GraphicsSettingsCodec.readOverride(override, GraphicsFamily.ONS),
+            ),
+            fvpGraphics = GraphicsSettingsCodec.resolve(
+                EngineSettingsStore.getGraphicsSettings(app, GraphicsFamily.FVP),
+                GraphicsSettingsCodec.readOverride(override, GraphicsFamily.FVP),
+            ),
+            ethornellGraphics = GraphicsSettingsCodec.resolve(
+                EngineSettingsStore.getGraphicsSettings(app, GraphicsFamily.ETHORNELL),
+                GraphicsSettingsCodec.readOverride(override, GraphicsFamily.ETHORNELL),
+            ),
+            softpalGraphics = GraphicsSettingsCodec.resolve(
+                EngineSettingsStore.getGraphicsSettings(app, GraphicsFamily.SOFTPAL),
+                GraphicsSettingsCodec.readOverride(override, GraphicsFamily.SOFTPAL),
             ),
             krEngineVersion = EffectiveEngineSettings.resolveKrVersion(
                 str(PerGameSettingsStore.F_ENGINE_VERSION),
@@ -268,12 +277,10 @@ object EngineSettingsResolver {
                 str(PerGameSettingsStore.F_ETHORNELL_FONT),
                 EngineSettingsStore.getEthornellFont(app),
             ),
-            cmvsFont = EffectiveEngineSettings.resolve(
-                str(PerGameSettingsStore.F_CMVS_FONT),
-                EngineSettingsStore.getCmvsFont(app),
-            ),
+            cmvsFontOverride = str(PerGameSettingsStore.F_CMVS_FONT),
+            cmvsGlobalFont = EngineSettingsStore.getCmvsFont(app),
             cmvsFontFace = EngineSettingsStore.getCmvsFontFace(app),
-            cmvsProfile = str(PerGameSettingsStore.F_CMVS_PROFILE)?.takeIf {
+            cmvsProfile = CmvsProfileIds.fromStored(str(PerGameSettingsStore.F_CMVS_PROFILE))?.takeIf {
                 game.engine == EngineType.CMVS && it in app.resources.getStringArray(R.array.cmvs_profile_ids)
             },
             systemNnnFullscreen = if (systemNnn) {
@@ -468,6 +475,9 @@ data class ResolvedEngineSettings(
     val siglusGraphics: GraphicsSettings = GraphicsSettings.defaults(GraphicsFamily.SIGLUS),
     /** ONScripter 共用滤镜链生效值（经 vendored SDL2 胶水代理消费）。 */
     val onsGraphics: GraphicsSettings = GraphicsSettings.defaults(GraphicsFamily.ONS),
+    val fvpGraphics: GraphicsSettings = GraphicsSettings.defaults(GraphicsFamily.FVP),
+    val ethornellGraphics: GraphicsSettings = GraphicsSettings.defaults(GraphicsFamily.ETHORNELL),
+    val softpalGraphics: GraphicsSettings = GraphicsSettings.defaults(GraphicsFamily.SOFTPAL),
     val krEngineVersion: String,
     val krKernel: String,
     val krScopedSaveDir: Boolean,
@@ -526,8 +536,9 @@ data class ResolvedEngineSettings(
     val ethornellTextHidpi: Boolean,
     /** Empty = engine fallback; nonempty paths must pass the private-font launch preflight. */
     val ethornellFont: String,
-    /** CMVS 字体绝对路径（空 = 未选择，启动预检失败）。 */
-    val cmvsFont: String,
+    /** null 跟随全局，空串明确使用内置字体。保留两层路径以便启动时处理文件丢失。 */
+    val cmvsFontOverride: String?,
+    val cmvsGlobalFont: String,
     /** CMVS 字体集合索引。 */
     val cmvsFontFace: Int,
     /** 已登记作品标识。空值沿用运行库的识别流程。 */
@@ -581,7 +592,7 @@ data class ResolvedEngineSettings(
     val easyRpg: EngineSettingsStore.EasyRpg = EngineSettingsStore.EasyRpg(),
     /** YU-RIS 外置宿主生效配置（三级合并结果，启动时经 settings extra 下发）。 */
     val yuris: EngineSettingsStore.Yuris = EngineSettingsStore.Yuris(),
-    /** Winlator 外置启动下发参数（三级合并结果；跳转 CatSystem2 / PC 时消费）。 */
+    /** Winlator 外置启动下发参数（三级合并结果；跳转 CatSystem2 时消费）。 */
     val winlator: EngineSettingsStore.Winlator,
     val systemNnnFullscreen: Boolean = SystemNnnHost.DEFAULT_FULLSCREEN,
     val systemNnnReadingSize: Int = SystemNnnHost.DEFAULT_READING_SIZE,

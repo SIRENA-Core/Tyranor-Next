@@ -8,7 +8,7 @@ import com.tyranor.next.core.engine.EngineType
  *
  * - [VIEW_FILE]：`ACTION_VIEW` + 显式组件，数据为 ROM 文件 URI（PPSSPP / Eden）。
  * - [WINLATOR_EXTERNAL]：Winlator 外置启动协议（显式组件 + `dir_path`/`exe_path` extras，
- *   目录由 Winlator 自动分配空闲盘符临时挂载），用于 YU-RIS 等 Windows 游戏。
+ *   目录由 Winlator 自动分配空闲盘符临时挂载），用于 CatSystem2。
  */
 enum class EmulatorLaunchStyle { VIEW_FILE, WINLATOR_EXTERNAL }
 
@@ -19,7 +19,7 @@ enum class EmulatorLaunchStyle { VIEW_FILE, WINLATOR_EXTERNAL }
  * 模拟器 APK。主 App 只做识别、安装探测与显式组件跳转，不接管其存档与设置。
  */
 data class EmulatorTarget(
-    /** 该目标承载的引擎（一个 Winlator 目标同时服务 YU-RIS 与手动添加的 PC 游戏）。 */
+    /** 该目标承载的引擎。 */
     val engines: List<EngineType>,
     @get:StringRes val displayNameRes: Int,
     val packageName: String,

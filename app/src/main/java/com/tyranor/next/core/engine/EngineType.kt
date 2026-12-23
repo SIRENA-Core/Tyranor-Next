@@ -4,7 +4,7 @@ package com.tyranor.next.core.engine
  * 游戏引擎类型（精简自 RinneMobile：重点 kr/ons/ty/ar）。
  *
  * [abbr] 为卡片角标等紧凑场景使用的缩写（显示名过长；无角标场景仍用 [displayName]）。
- * [isManual] 标记「手动添加入库、不参与扫描」的类型（PC / 安卓游戏）：重扫时必须保留，
+ * [isManual] 标记安卓游戏和旧版手动添加的 PC 条目。重扫未命中时保留，
  * 且不纳入存档管理与引擎配置。
  */
 enum class EngineType(val displayName: String, val abbr: String, val isManual: Boolean = false) {

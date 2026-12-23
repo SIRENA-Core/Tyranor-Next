@@ -81,16 +81,16 @@ import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.game.storage.AllFilesAccess
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.theme.PageSecondaryTextColor
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.LocalAppDialogContent
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
-import com.tyranor.next.theme.AppComponentShape
-import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppBottomSheet
@@ -345,8 +345,8 @@ fun SettingsScreen(
                             .staggeredEntrance(0)
                             .fillMaxWidth()
                             .coachAnchor(isActive) { onCoachAnchorChanged(CoachAnchor.SETTINGS, it) }
-                            .glassBorder(),
-                        cornerRadius = AppComponentCornerRadius,
+                            .glassBorder(AppItemShape),
+                        cornerRadius = AppItemCornerRadius,
                     ) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             // 卡内各行在卡片升起后再依次轻轻跟上（距离更短），形成「卡片 → 行」的层次
@@ -386,6 +386,7 @@ fun SettingsScreen(
                                         AppearanceStyle.RETRO_GLASS -> R.string.settings_appearance_style_glass
                                         AppearanceStyle.MILK_GLASS -> R.string.settings_appearance_style_milk
                                         AppearanceStyle.FLOW_GLASS -> R.string.settings_appearance_style_flow
+                                        AppearanceStyle.GAME_FRAME -> R.string.settings_appearance_style_frame
                                     },
                                 )
                             }
@@ -464,9 +465,10 @@ fun SettingsScreen(
     }
 
     if (showScanDirs) {
-        // 抽屉内条目底色遵循页面灰底取色；白雾玻璃用面板内条目色。
+        // 抽屉内条目底色遵循页面灰底取色；白雾玻璃/游戏画框用面板内条目色。
         val dirItemSurface = when {
             AppThemeColors.isMilkGlass -> DialogItemSurface
+            AppThemeColors.isGameFrame -> DialogItemSurface
             else -> NavWhite
         }
         AppBottomSheet(onDismissRequest = { showScanDirs = false }) {
@@ -509,9 +511,9 @@ fun SettingsScreen(
                             modifier = listItemMotion(ListItemPlacement.Reflow)
                                 .staggeredEntrance(index + 1, distance = 10.dp, stepMillis = 35L)
                                 .fillMaxWidth()
-                                .clip(AppComponentShape)
+                                .clip(AppItemShape)
                                 .background(dirItemSurface)
-                                .glassBorder()
+                                .glassBorder(AppItemShape)
                                 .padding(start = 16.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -533,7 +535,7 @@ fun SettingsScreen(
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .clip(AppComponentShape)
+                                    .clip(AppItemShape)
                                     .clickable(
                                         enabled = !cleanupState.running,
                                         interactionSource = remember { MutableInteractionSource() },
@@ -1079,7 +1081,7 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
         }
     }
 
-    val isSdl3 = krKernel == EngineSettingsStore.KERNEL_KRKRSDL3
+    val isWgpu3 = krKernel == EngineSettingsStore.KERNEL_KRKRWGPU3
     val krIs134 = krVersion == EngineSettingsStore.KR_134
 
     // 编辑→保存模型：控件仅更新本地状态，点顶部保存按钮才统一写盘
@@ -1190,7 +1192,7 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 AppSecondaryTopBar(
                     title = engineSettingsKindTitle(kind),
                     background = Color.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                     trailing = {
                         TopBarIcon(painterResource(R.drawable.ic_save), stringResource(R.string.engine_settings_save_content_description), MiuixTheme.colorScheme.primary) {
                             saveCurrentEngine()
@@ -1202,8 +1204,8 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
         ) { innerPadding ->
             LazyListPlaceholder(
                 kind,
-                krVersion, krKernel, krScoped, krSkipStartupDialogs, krFont, krForceFont, krRenderer, krDrawThread,
-                krSwCompress, krOglCompress, krMem, krTexsize, krAccurate, krFps, isSdl3, krIs134,
+                krVersion, krKernelSelection(storedKrKernel), krScoped, krSkipStartupDialogs, krFont, krForceFont, krRenderer, krDrawThread,
+                krSwCompress, krOglCompress, krMem, krTexsize, krAccurate, krFps, isWgpu3, krIs134,
                 krVCursorScale, krMenuOpa, krPatchOverlayMode,
                 ons, artKernel, artVersion, artPatch, artResolution, artSideCut, artSurfaceCache,
                 artFontCache, artPowerSaving, tyExternal, tyScoped, rpgMakerMod, rpgLegacyRenderer, rpgSaveInterop, rpgSteamCompat, rpgMvVersion, rpgMzVersion,
@@ -1297,6 +1299,8 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
 @Composable
 private fun SoftpalSettingsScreen() {
     val ctx = LocalContext.current
+    val family = GraphicsFamily.SOFTPAL
+    var graphics by remember { mutableStateOf(EngineSettingsStore.getGraphicsSettings(ctx, family)) }
     var senaNls by remember { mutableStateOf(EngineSettingsStore.getSenaNls(ctx)) }
     var senaLang by remember { mutableStateOf(EngineSettingsStore.getSenaLang(ctx)) }
     var senaIntegerScale by remember { mutableStateOf(EngineSettingsStore.isSenaIntegerScale(ctx)) }
@@ -1309,13 +1313,14 @@ private fun SoftpalSettingsScreen() {
                 AppSecondaryTopBar(
                     title = stringResource(R.string.engine_settings_softpal_title),
                     background = Color.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                     trailing = {
                         TopBarIcon(
                             painterResource(R.drawable.ic_save),
                             stringResource(R.string.engine_settings_save_content_description),
                             MiuixTheme.colorScheme.primary,
                         ) {
+                            EngineSettingsStore.setGraphicsSettings(ctx, family, graphics)
                             EngineSettingsStore.setSenaNls(ctx, senaNls)
                             EngineSettingsStore.setSenaLang(ctx, senaLang)
                             EngineSettingsStore.setSenaIntegerScale(ctx, senaIntegerScale)
@@ -1363,6 +1368,9 @@ private fun SoftpalSettingsScreen() {
                         )
                     }
                 }
+                item {
+                    GlobalGraphicsSettings(graphics, GraphicsCapabilities.forSettings(family)) { graphics = it }
+                }
             }
         }
     }
@@ -1390,7 +1398,7 @@ private fun SettingsTopBar(title: String) {
     AppTopBar(
         title = title,
         background = Color.Transparent,
-        contentColor = PageTextColor,
+        contentColor = TopBarContentColor,
     )
 }
 
@@ -1398,15 +1406,15 @@ private typealias FontPickerLauncher = androidx.activity.compose.ManagedActivity
 
 /** 引擎设置详情页的滚动列表内容：按 [kind] 渲染对应引擎的设置卡片。
  *  全部控件仅更新本地状态，统一由顶部保存按钮落盘（编辑→保存模型）。
- *  KRKR 专属卡片按内核/版本条件显隐：渲染项随 [isSdl3] 切换数据源，
- *  字体与「操作」卡片仅 kirikiri2 内核显示（krkrsdl3 走命令行参数不生效）。 */
+ *  KRKR 专属卡片按内核/版本条件显隐：渲染项随 [isWgpu3] 切换数据源，
+ *  字体与「操作」卡片仅 kirikiri2 内核显示（krkrwgpu3 走命令行参数不生效）。 */
 @Composable
 private fun LazyListPlaceholder(
     kind: EngineSettingsKind,
     krVersion: String, krKernel: String, krScoped: Boolean, krSkipStartupDialogs: Boolean,
     krFont: String, krForceFont: Boolean,
     krRenderer: String, krDrawThread: String, krSwCompress: String, krOglCompress: String,
-    krMem: String, krTexsize: String, krAccurate: String, krFps: String, isSdl3: Boolean, krIs134: Boolean,
+    krMem: String, krTexsize: String, krAccurate: String, krFps: String, isWgpu3: Boolean, krIs134: Boolean,
     krVCursorScale: String, krMenuOpa: String, krPatchOverlayMode: String,
     ons: EngineSettingsStore.Ons, artKernel: String, artVersion: String, artPatch: String,
     artResolution: String, artSideCut: String, artSurfaceCache: String, artFontCache: String,
@@ -1475,7 +1483,7 @@ private fun LazyListPlaceholder(
     val krKernelMap = krKernelOptions()
     val krPatchOverlayMap = krPatchOverlayOptions()
     val krRendererMap = krRendererOptions()
-    val krSdl3RendererMap = krSdl3RendererOptions()
+    val krWgpu3RendererMap = krWgpu3RendererOptions()
     val krThreadMap = krThreadOptions()
     val krSwCompressMap = krSoftwareCompressOptions()
     val krOglCompressMap = krOglCompressOptions()
@@ -1521,7 +1529,7 @@ private fun LazyListPlaceholder(
                 )
                 DropdownRow(stringResource(R.string.engine_settings_engine_version), krSelectMap, krVersion, onKrVersion)
                 DropdownRow(stringResource(R.string.engine_settings_engine_kernel), krKernelMap, krKernel, onKrKernel)
-                ExpandVisibility(visible = !isSdl3) {
+                ExpandVisibility(visible = !isWgpu3) {
                     DropdownRow(stringResource(R.string.engine_settings_krkr_patch_overlay), krPatchOverlayMap, krPatchOverlayMode, onKrPatchOverlayMode)
                 }
             }
@@ -1529,28 +1537,28 @@ private fun LazyListPlaceholder(
 
         if (kind == EngineSettingsKind.KRKR) cardItem(key = "krkr_render") {
             EngineCard(stringResource(R.string.engine_settings_render), pressGroup = false) {
-                ExpandVisibility(visible = !isSdl3) {
+                ExpandVisibility(visible = !isWgpu3) {
                     Column {
                         SwitchPreference(title = stringResource(R.string.engine_settings_opengl_accurate_render), checked = krAccurate == "1", onCheckedChange = { b -> onKrAccurate(if (b) "1" else "0") })
                         SliderRow(stringResource(R.string.engine_settings_memory_usage), krMemMap, krMem, onSelect = onKrMem)
                     }
                 }
-                val rendererOptions = if (isSdl3) krSdl3RendererMap else krRendererMap
+                val rendererOptions = if (isWgpu3) krWgpu3RendererMap else krRendererMap
                 val selectedRenderer = krRenderer.takeIf { value -> rendererOptions.any { it.first == value } }
-                    ?: if (isSdl3) EngineSettingsStore.RENDERER_WGPU else "default"
+                    ?: if (isWgpu3) EngineSettingsStore.RENDERER_WGPU else "default"
                 DropdownRow(stringResource(R.string.engine_settings_renderer), rendererOptions, selectedRenderer) {
-                    onKrRenderer(if (!isSdl3 && it == "default") "" else it)
+                    onKrRenderer(if (!isWgpu3 && it == "default") "" else it)
                 }
-                ExpandVisibility(visible = !isSdl3 && (selectedRenderer == "default" || selectedRenderer == EngineSettingsStore.RENDERER_SOFTWARE)) {
+                ExpandVisibility(visible = !isWgpu3 && (selectedRenderer == "default" || selectedRenderer == EngineSettingsStore.RENDERER_SOFTWARE)) {
                     Column {
                         SliderRow(stringResource(R.string.engine_settings_software_draw_threads), krThreadMap, krDrawThread, onSelect = onKrDrawThread)
                         DropdownRow(stringResource(R.string.engine_settings_software_texture_compression), krSwCompressMap, krSwCompress, onKrSwCompress)
                     }
                 }
-                ExpandVisibility(visible = !isSdl3 && !krIs134) {
+                ExpandVisibility(visible = !isWgpu3 && !krIs134) {
                     SliderRow(stringResource(R.string.engine_settings_fps_limit), krFpsMap, krFps, onSelect = onKrFps)
                 }
-                ExpandVisibility(visible = !isSdl3 && (selectedRenderer == "default" || selectedRenderer == EngineSettingsStore.RENDERER_OPENGL)) {
+                ExpandVisibility(visible = !isWgpu3 && (selectedRenderer == "default" || selectedRenderer == EngineSettingsStore.RENDERER_OPENGL)) {
                     Column {
                         DropdownRow(stringResource(R.string.engine_settings_opengl_texture_compression), krOglCompressMap, krOglCompress, onKrOglCompress)
                         SliderRow(stringResource(R.string.engine_settings_max_texture_size), krTexsizeMap, krTexsize, onSelect = onKrTexsize)
@@ -1559,7 +1567,7 @@ private fun LazyListPlaceholder(
             }
         }
 
-        if (kind == EngineSettingsKind.KRKR && !isSdl3) cardItem(key = "krkr_font") {
+        if (kind == EngineSettingsKind.KRKR && !isWgpu3) cardItem(key = "krkr_font") {
             EngineCard(stringResource(R.string.engine_settings_font)) {
                 FontPreference(
                     label = stringResource(R.string.engine_settings_default_font),
@@ -1578,9 +1586,9 @@ private fun LazyListPlaceholder(
             }
         }
 
-        if (kind == EngineSettingsKind.KRKR && !isSdl3) cardItem(key = "krkr_operation") {
+        if (kind == EngineSettingsKind.KRKR && !isWgpu3) cardItem(key = "krkr_operation") {
             EngineCard(stringResource(R.string.engine_settings_operation), pressGroup = false) {
-                // 仅 kirikiri2 内核（libgame.so）读取这两项偏好，krkrsdl3 走命令行参数不生效
+                // 仅 kirikiri2 内核（libgame.so）读取这两项偏好，krkrwgpu3 走命令行参数不生效
                 // 虚拟鼠标 1..150%（50% 即原版 Ty 的 0.5），菜单不透明度 1..100%
                 SliderRow(stringResource(R.string.engine_settings_vcursor_scale), krkrVcursorOptions(), krVCursorScale, discrete = false, onSelect = onKrVCursorScale)
                 SliderRow(stringResource(R.string.engine_settings_menu_handler_opa), krkrPercentOptions(), krMenuOpa, discrete = false, onSelect = onKrMenuOpa)
@@ -1901,7 +1909,7 @@ private fun LazyListPlaceholder(
             WinlatorGlobalSettingsCard(winlator = winlator, onWinlator = onWinlator)
         }
 
-        if (kind.graphicsFamily() != null && !(kind == EngineSettingsKind.KRKR && isSdl3)) {
+        if (kind.graphicsFamily() != null && !(kind == EngineSettingsKind.KRKR && isWgpu3)) {
             cardItem { graphicsContent() }
         }
         item { BottomInsetSpacer() }

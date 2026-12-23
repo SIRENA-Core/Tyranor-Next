@@ -51,6 +51,8 @@ internal data class PlaytimeRecordWithDays(
     val days: List<PlaytimeDayEntity>,
 )
 
+internal data class PlaytimeTotal(val gameUri: String, val totalMillis: Long)
+
 @Dao
 internal abstract class PlaytimeRecordDao {
     @Query("SELECT * FROM playtime_records WHERE gameUri = :gameUri")
@@ -65,6 +67,12 @@ internal abstract class PlaytimeRecordDao {
 
     @Query("SELECT * FROM playtime_records WHERE gameUri = :gameUri")
     abstract suspend fun readGame(gameUri: String): List<PlaytimeRecordEntity>
+
+    @Query("SELECT gameUri, SUM(durationMillis) AS totalMillis FROM playtime_records GROUP BY gameUri")
+    abstract suspend fun totals(): List<PlaytimeTotal>
+
+    @Query("DELETE FROM playtime_records WHERE gameUri = :gameUri")
+    abstract suspend fun deleteGame(gameUri: String)
 
     @Upsert
     abstract suspend fun upsert(records: List<PlaytimeRecordEntity>)
@@ -112,6 +120,12 @@ internal abstract class PlaytimeRecordDao {
 internal abstract class PlaytimeDayDao {
     @Query("SELECT * FROM playtime_days WHERE recordId IN (:recordIds)")
     abstract suspend fun readForRecords(recordIds: List<String>): List<PlaytimeDayEntity>
+
+    @Query("SELECT * FROM playtime_days WHERE gameUri = :gameUri")
+    abstract suspend fun readGame(gameUri: String): List<PlaytimeDayEntity>
+
+    @Query("DELETE FROM playtime_days WHERE gameUri = :gameUri")
+    abstract suspend fun deleteGame(gameUri: String)
 
     @Upsert
     abstract suspend fun upsert(days: List<PlaytimeDayEntity>)

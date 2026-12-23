@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.ui.common.motion.BlurCrossfade
 import com.tyranor.next.ui.common.motion.staggeredEntrance
 import androidx.compose.ui.unit.Dp
@@ -31,11 +31,11 @@ internal val TopBarEntranceDistance: Dp = 10.dp
  * 一级页面（首页 / 游戏 / 引擎 / 工具 / 设置）的统一顶部栏。
  *
  * 透明背景 → statusBarsPadding → 64dp 标题行；标题居左、titleLarge Bold，
- * 默认使用页面前景色 [PageTextColor]。背景由页面根层提供，不能用不透明色覆盖。
+ * 默认使用顶部栏前景色 [TopBarContentColor]。背景由页面根层提供，不能用不透明色覆盖。
  * 二级页面使用 [AppSecondaryTopBar]，不在一级顶部栏添加返回按钮。
  *
  * @param background 背景色，保持默认 [Color.Transparent]，露出页面根背景。
- * @param contentColor 标题前景色，默认 [PageTextColor]，适配深浅色与玻璃外观。
+ * @param contentColor 标题前景色，默认 [TopBarContentColor]，适配深浅色、玻璃外观与游戏画框。
  * @param underTitle 标题下方附加区，如游戏页可折叠搜索框。
  * @param trailing 右侧操作区，图标使用 [TopBarIcon]。
  */
@@ -43,9 +43,9 @@ internal val TopBarEntranceDistance: Dp = 10.dp
 fun AppTopBar(
     title: String,
     modifier: Modifier = Modifier,
-    // 根背景透出，适配默认与玻璃外观。
+    // 根背景透出，适配默认、玻璃与画框外观。
     background: Color = Color.Transparent,
-    contentColor: Color = PageTextColor,
+    contentColor: Color = TopBarContentColor,
     underTitle: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {

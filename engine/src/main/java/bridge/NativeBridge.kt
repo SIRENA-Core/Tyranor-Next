@@ -13,7 +13,6 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.Locale
-import org.tvp.kirikiri2.KR2Activity
 
 object NativeBridge {
     @Volatile
@@ -34,6 +33,7 @@ object NativeBridge {
     @JvmStatic external fun launch(so: String?, path: String?, useMaps: Boolean): Boolean
     @JvmStatic external fun interceptor(prefix: String?): Unit
     @JvmStatic external fun setMirrorPrefix(prefix: String?): Unit
+    @JvmStatic external fun bindWgpuMirror(): Boolean
     @JvmStatic external fun relocate(): Int
     @JvmStatic external fun write(path: String?, data: ByteArray?): Boolean
 
@@ -194,7 +194,7 @@ object NativeBridge {
                 session = session,
                 sourceSize = { it.size },
                 sourceStream = { entry ->
-                    val activity = KrPathUtils.currentActivity()
+                    val activity = KrPathUtils.storageActivity()
                         ?: throw IOException("Missing mirror activity")
                     activity.contentResolver.openInputStream(entry.uri)
                         ?: throw IOException("Cannot open mirror source")
@@ -396,7 +396,7 @@ object NativeBridge {
 
     private fun recordOpenDiagnostic(value: String) {
         try {
-            KrPathUtils.currentActivity()?.getSharedPreferences("krkr_bridge_diagnostics", 0)
+            KrPathUtils.storageActivity()?.getSharedPreferences("krkr_bridge_diagnostics", 0)
                 ?.edit()?.putString("last_open", value)?.commit()
         } catch (_: Throwable) {
         }
@@ -450,7 +450,7 @@ object NativeBridge {
 
     private fun isSafFallbackEnabled(): Boolean {
         return try {
-            val activity = KrPathUtils.currentActivity()
+            val activity = KrPathUtils.storageActivity()
             val intent = activity?.intent
             intent != null && intent.getBooleanExtra(LaunchContract.SAF_FILE_FALLBACK, false)
         } catch (_: Throwable) {
@@ -469,7 +469,7 @@ object NativeBridge {
     }
 
     private fun openDocumentUri(uri: Uri, mode: Int): Int {
-        val activity = KrPathUtils.currentActivity() ?: return -1
+        val activity = KrPathUtils.storageActivity() ?: return -1
         val pfdMode = toPfdMode(mode)
         val pfd = activity.contentResolver.openFileDescriptor(uri, pfdMode) ?: return -1
         // PFD 无读写追加模式：RDWR|APPEND 以 "rw" 打开后在此定位到末尾实现追加语义
@@ -487,7 +487,7 @@ object NativeBridge {
         return try {
             val p = KrPathUtils.canonicalizeKrStoragePath(path) ?: return false
             val uri = storagePathToPersistedDocumentUri(p, OsConstants.O_WRONLY or OsConstants.O_CREAT or OsConstants.O_TRUNC) ?: return false
-            val activity = KrPathUtils.currentActivity() ?: return false
+            val activity = KrPathUtils.storageActivity() ?: return false
             val out = activity.contentResolver.openOutputStream(uri, "wt") ?: return false
             out.use {
                 if (data != null) it.write(data)
@@ -506,7 +506,7 @@ object NativeBridge {
         return try {
             val p = KrPathUtils.canonicalizeKrStoragePath(path) ?: return false
             val uri = storagePathToPersistedDocumentUri(p + "/.tyranor_dir_probe", OsConstants.O_WRONLY or OsConstants.O_CREAT or OsConstants.O_TRUNC) ?: return false
-            val activity = KrPathUtils.currentActivity()
+            val activity = KrPathUtils.storageActivity()
             if (activity != null) {
                 try { DocumentsContract.deleteDocument(activity.contentResolver, uri) } catch (_: Throwable) {}
             }
@@ -523,7 +523,7 @@ object NativeBridge {
         return try {
             val p = KrPathUtils.canonicalizeKrStoragePath(path) ?: return false
             val uri = storagePathToPersistedDocumentUri(p, OsConstants.O_RDONLY) ?: return false
-            val activity = KrPathUtils.currentActivity() ?: return false
+            val activity = KrPathUtils.storageActivity() ?: return false
             val ok = DocumentsContract.deleteDocument(activity.contentResolver, uri)
             Log.i("NativeBridge", "delete SAF $p -> $uri ok=$ok")
             ok
@@ -538,7 +538,7 @@ object NativeBridge {
         return try {
             val p = KrPathUtils.canonicalizeKrStoragePath(path) ?: return false
             val uri = storagePathToPersistedDocumentUri(p, OsConstants.O_RDONLY) ?: return false
-            val activity = KrPathUtils.currentActivity() ?: return false
+            val activity = KrPathUtils.storageActivity() ?: return false
             val input = activity.contentResolver.openInputStream(uri)
             input.use { it != null }
         } catch (_: Throwable) {
@@ -552,7 +552,7 @@ object NativeBridge {
             val f = KrPathUtils.canonicalizeKrStoragePath(from) ?: return false
             val t = KrPathUtils.canonicalizeKrStoragePath(to) ?: return false
             val src = storagePathToPersistedDocumentUri(f, OsConstants.O_RDONLY) ?: return false
-            val activity = KrPathUtils.currentActivity() ?: return false
+            val activity = KrPathUtils.storageActivity() ?: return false
             val resolver = activity.contentResolver
             val input = resolver.openInputStream(src) ?: return false
             input.use {
@@ -608,7 +608,7 @@ object NativeBridge {
             rel = rest.substring(slash + 1)
         }
         if (volume.isEmpty()) return null
-        val activity = KrPathUtils.currentActivity() ?: return null
+        val activity = KrPathUtils.storageActivity() ?: return null
         val resolver = activity.contentResolver
         val docId = "$volume:$rel"
         Log.i("NativeBridge", "SAF resolve path=$path volume=$volume rel=$rel")
@@ -636,7 +636,7 @@ object NativeBridge {
 
     private fun ensureDocumentExists(resolver: ContentResolver, tree: Uri, decodedTreeId: String, volume: String, rel: String): Uri? {
         return try {
-            val activity = KrPathUtils.currentActivity() ?: return null
+            val activity = KrPathUtils.storageActivity() ?: return null
             val dir = DocumentFile.fromTreeUri(activity, tree) ?: return null
             val treePrefix = "$volume:"
             val treeRel = if (decodedTreeId.startsWith(treePrefix)) decodedTreeId.substring(treePrefix.length) else ""

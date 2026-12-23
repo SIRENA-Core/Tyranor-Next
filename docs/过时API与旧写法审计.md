@@ -1,6 +1,6 @@
 # Tyranor Next 过时 API 与旧写法审计
 
-> **迁移提示（2026-12-19）**：本审计生成于 krkrsdl3 原生单库迁移前；`org/libsdl3/app/**` 与 `org/tvp/krkrsdl3/KRKRActivity.java` 等条目对应的源码已从当前工作树删除，仅保留为历史审计记录。当前 native host 入口为 `org.tvp.nativehost.NativeEngineActivity` 与 `org.tvp.krkrsdl3.RendererArgs`。
+> **迁移提示（2026-12-19）**：本审计生成于 krkrwgpu3 原生单库迁移前；`org/libsdl3/app/**` 与 `org/tvp/krkrwgpu3/KRKRActivity.java` 等条目对应的源码已从当前工作树删除，仅保留为历史审计记录。当前 native host 入口为 `org.tvp.nativehost.NativeEngineActivity` 与 `org.tvp.krkrwgpu3.RendererArgs`。
 
 
 2026-12-18 · 初审 `cce149cb` · 复核基线 `d47d3e38` · 仅记录现状和迁移建议，未改变运行行为。
@@ -9,7 +9,7 @@
 
 过时用法集中在 Android 平台接口和引擎适配代码。引擎 Java 主源码的独立编译产生 **289 条弃用警告，涉及 50 个文件、262 个不同源码行**。其中 SDL 三套适配占 177 条（61.2%）。同一行可以引用多个过时常量，一个接口还可能有多个实现和转发点。警告数量不能直接代表缺陷数量或修复优先级。
 
-**建议优先处理两件事**。先恢复新版 Node 上的 Web 回归检查，再核实 API 26/27 选择 krkrsdl3 时能否安全停止启动。Tyrano 存档编码和 System35 标题回写分别涉及持久化数据和游戏身份，宜独立验证。暂不按警告数量批量替换 SDL 代码。
+**建议优先处理两件事**。先恢复新版 Node 上的 Web 回归检查，再核实 API 26/27 选择 krkrwgpu3 时能否安全停止启动。Tyrano 存档编码和 System35 标题回写分别涉及持久化数据和游戏身份，宜独立验证。暂不按警告数量批量替换 SDL 代码。
 
 ## 风险与验收条件
 
@@ -18,7 +18,7 @@
 | 范围 | 当前行为与证据 | 迁移风险 | 建议验收条件 |
 | --- | --- | --- | --- |
 | Tyrano 存档 | 合成样本可通过旧桥往返。超限写入没有成功回执，替换失败后的直接覆盖存在截断窗口 | **高**。直接换编码可能报错、静默改字或超过 8 MiB | 旧档内容逐项一致，失败后原档仍可读，旧版可以回退。单独验证 MV/MZ 的 `.bin` |
-| krkrsdl3 启动 | **高，静态可达**。App 支持 API 26，原生单库运行最低 API 29，窗口字段在加载库前写入 | **高**。只保护字段仍可能加载失败，自动改内核又可能切换存档目录 | 在 26/27/28 明确回退 Kirikiroid2，不修改原有存档；29+ 验证 wgpu/SoftwareOutput 与回退 |
+| krkrwgpu3 启动 | **高，静态可达**。App 支持 API 26，原生单库运行最低 API 29，窗口字段在加载库前写入 | **高**。只保护字段仍可能加载失败，自动改内核又可能切换存档目录 | 在 26/27/28 明确回退 Kirikiroid2，不修改原有存档；29+ 验证 wgpu/SoftwareOutput 与回退 |
 | System35 标题 | **中**。已验证哈希碰撞；跨进程旧值和并发覆盖仍需设备验证 | **高**。错误关联可把另一游戏的标题写入游戏库，或覆盖用户改名 | 同哈希双目录、路径复用、并发改名及引擎重识别后，不错误导入；重复回库不重复改名 |
 | 返回、窗口和遮罩 | 各宿主分开处理按键、原生请求及系统回调。现有差异可由源码确认 | **高**。一次操作被计为两次可能退出游戏，边距变化可能遮住确认按钮 | 一次返回只消费一次，手势取消不退出；测试加载、编辑、弹窗、视频、后台恢复和关闭动画 |
 | WebView 与输入 | 两项文件跨来源开关显式关闭，旧按键字段仍有消费者 | **高**。放开访问范围、主框架识别错误或按键无法释放 | 禁止访问的资源仍被拒绝，外链与本地资源按原策略处理；按下、抬起、失焦后无残留 |
@@ -101,18 +101,18 @@
 | --- | --- | --- |
 | Web 宿主和原生窗口 | `com/core/tyrano/TyranoActivity.kt:783`、`com/core/rpgmaker/RpgMakerActivity.kt:1102`、`com/core/cmvs/CmvsActivity.kt:184–187` | CMVS 继承 NativeActivity。两套 Web 宿主的返回键与旧回调共用 `handleBackRequest()`。Tyrano 第 706–707 行还有 `tyranoplayer-back://` 主动调用旧方法。迁移时让每次请求只处理一次，低版保留原路径。覆盖启动遮罩、弹窗、游戏内返回、双返回退出和手势取消 |
 | AndroidX 宿主 | `org/libsdl3/app/SDLActivity.java:737,811,1962` | 可参考 `com/core/fvp/FvpActivity.java:215` 的 dispatcher。第 737–751 行的 `onBackPressed()` 先检查 trapBack 和双返回，第 792–811 行的 JNI `manualBackButton` 绕过两项检查。第 815–868 行另有按键分支，符合来源条件且原生线程存在时首按转 ESC，双按才经 `exitFromBack()` 检查 trapBack。文件选择结果只交付一次 |
-| 全屏与系统栏 | `com/ies_net/artemis/ArtemisActivity.kt:58,129`、`VideoViewActivity.kt:42,187`、`Krkrsdl3Activity.kt:222–259`、`TyranoActivity.kt:867–875`、`RpgMakerActivity.kt:1243–1251` | 旧 `systemUiVisibility` 和监听器自 API 30 弃用，系统栏颜色相关接口有 API 35 弃用项。分开处理内容布局、图标明暗、临时唤出和背景绘制。Artemis 的 `overridePendingTransition(0,0)` 还需保留视频切换无动画效果 |
+| 全屏与系统栏 | `com/ies_net/artemis/ArtemisActivity.kt:58,129`、`VideoViewActivity.kt:42,187`、`KrkrWgpu3Activity.kt:222–259`、`TyranoActivity.kt:867–875`、`RpgMakerActivity.kt:1243–1251` | 旧 `systemUiVisibility` 和监听器自 API 30 弃用，系统栏颜色相关接口有 API 35 弃用项。分开处理内容布局、图标明暗、临时唤出和背景绘制。Artemis 的 `overridePendingTransition(0,0)` 还需保留视频切换无动画效果 |
 | AndroidX 控制器 | `SiglusActivity.java:382`、`FramebufferGameActivity.java:646`、`FvpActivity.java:200` | 从 `ViewCompat.getWindowInsetsController(view)` 迁至 `WindowCompat.getInsetsController(window, view)`，可参考 `EthornellActivity.java:683`。验证窗口归属、焦点恢复和横竖屏 |
 | 遮罩和内容边距 | `EngineStartupOverlay.java:78–79`、SystemNNN `PlayerActivity.java:161–162` | 将四个旧 system window inset 读取改为按类型取值。明确系统栏、挖孔和 IME 的边距策略，避免重复应用。保留[启动就绪及失败规则](../SPEC.md#内置引擎宿主启动加载) |
 | 显示尺寸 | `EnginePlayerOrientation.kt:288–301` 及 SDL、ONS、Cocos 的 Display 调用 | 前者在 API 26–29 直接走旧路径，30+ 优先读 maximumWindowMetrics，异常或空尺寸时也会回退。当前窗口、物理方向、Surface 缓冲尺寸用途不同，分别测试分屏、旋转、外接屏和输入坐标 |
 
 **返回误触发**。[DoubleBackExit.java](../engine/src/main/java/com/core/engine/DoubleBackExit.java#L10) 的间隔是 500 ms。Web 宿主先尝试取消按键编辑，再按条件异步关闭修改器，最后才判定双返回。测试同一次返回是否被按键、系统回调或 JS 重复处理，并检查异步回调晚于宿主销毁的情况。SDL3 另测鼠标来源、长按和 JNI 主动返回，避免将 ESC 透传一并吞掉。
 
-**单独处理 API 可用性**。旧 lint 的 3 条 `NewApi` 对应两处代码，其中两条指向同一行。[`Krkrsdl3Activity.kt:235–242`](../engine/src/main/java/com/core/krkrsdl3/Krkrsdl3Activity.kt#L235) 虽然按系统选择挖孔模式，但对 API 28 新增字段 `layoutInDisplayCutoutMode` 的写入仍在条件外。第 46 行在检查运行库和调用父类加载逻辑之前就设置了窗口。[启动编排](../app/src/main/java/com/tyranor/next/core/game/launch/EngineLauncher.kt#L1994) 第 1994–1999 行按所选内核创建 Intent。按[发布库规格](../SPEC.md#L305)，该组库本身要求 API 28+。建议在进入宿主前明确处理不支持的版本，同时给字段写入加保护。单独保护字段无法让发布库支持 API 26/27。本次未在低版本设备上复现；当前迁移已增加 API 29 门禁、API 28 cutout 守卫，并让设置解析在低版本回退 Kirikiroid2。
+**单独处理 API 可用性**。旧 lint 的 3 条 `NewApi` 对应两处代码，其中两条指向同一行。[`KrkrWgpu3Activity.kt:235–242`](../engine/src/main/java/com/core/krkrwgpu3/KrkrWgpu3Activity.kt#L235) 虽然按系统选择挖孔模式，但对 API 28 新增字段 `layoutInDisplayCutoutMode` 的写入仍在条件外。第 46 行在检查运行库和调用父类加载逻辑之前就设置了窗口。[启动编排](../app/src/main/java/com/tyranor/next/core/game/launch/EngineLauncher.kt#L1994) 第 1994–1999 行按所选内核创建 Intent。按[发布库规格](../SPEC.md#L305)，该组库本身要求 API 28+。建议在进入宿主前明确处理不支持的版本，同时给字段写入加保护。单独保护字段无法让发布库支持 API 26/27。本次未在低版本设备上复现；当前迁移已增加 API 29 门禁、API 28 cutout 守卫，并让设置解析在低版本回退 Kirikiroid2。
 
-**低版本入口与存档**。[EffectiveEngineSettings.kt:55–64](../app/src/main/java/com/tyranor/next/core/settings/EffectiveEngineSettings.kt#L55) 在可移动存储上调整内核。非可移动存储选中 krkrsdl3 时，若启动准备和运行库包解压成功，`EngineLauncher.kt:675–705` 可继续派发 Intent。解压成功不证明 native 库能在该系统加载。现有 `EngineOrientationDeviceTest.java:46–64` 检查安装清单，未实际进入低版宿主。
+**低版本入口与存档**。[EffectiveEngineSettings.kt:55–64](../app/src/main/java/com/tyranor/next/core/settings/EffectiveEngineSettings.kt#L55) 在可移动存储上调整内核。非可移动存储选中 krkrwgpu3 时，若启动准备和运行库包解压成功，`EngineLauncher.kt:675–705` 可继续派发 Intent。解压成功不证明 native 库能在该系统加载。现有 `EngineOrientationDeviceTest.java:46–64` 检查安装清单，未实际进入低版宿主。
 
-独立存档开启时，[启动目录](../app/src/main/java/com/tyranor/next/core/game/launch/EngineLauncher.kt#L2123) 和[存档管理](../app/src/main/java/com/tyranor/next/core/game/save/GameSaveManager.kt#L297) 均按内核区分路径。直接切换至 Kirikiroid2 可能让用户看到空存档列表。另需验证外部私有目录不可用的场景，启动侧对 krkrsdl3 有 `filesDir` 回退，存档管理侧则返回不可用。建议先阻止不支持的启动并保留设置，若要改内核，先确认已有存档的归属和可见性。
+独立存档开启时，[启动目录](../app/src/main/java/com/tyranor/next/core/game/launch/EngineLauncher.kt#L2123) 和[存档管理](../app/src/main/java/com/tyranor/next/core/game/save/GameSaveManager.kt#L297) 均按内核区分路径。直接切换至 Kirikiroid2 可能让用户看到空存档列表。另需验证外部私有目录不可用的场景，启动侧对 krkrwgpu3 有 `filesDir` 回退，存档管理侧则返回不可用。建议先阻止不支持的启动并保留设置，若要改内核，先确认已有存档的归属和可见性。
 
 另一个位置是 SDL3 `SDLControllerManager.java:992` 的 `InputDevice.isExternal()`。检查 [SDLActivity.java:232–234](../engine/src/main/java/org/libsdl3/app/SDLActivity.java#L232) 可见 API 29+ 才创建该监听器。后者已有工厂保护，可补充准确的版本注解，不能仅据报告断言会崩溃。
 
@@ -283,7 +283,7 @@ python3 tools/check-motion-boundaries.py
 | [org/cocos2dx/lib/Cocos2dxSound.java](../engine/src/main/java/org/cocos2dx/lib/Cocos2dxSound.java#L75) | 1 | `SoundPool.SoundPool(int,int,int)` 75 |
 | [org/tvp/kirikiri2/KR2Activity.java](../engine/src/main/java/org/tvp/kirikiri2/KR2Activity.java#L359) | 4 | `android.preference.PreferenceManager` 359 <br> `PreferenceManager.getDefaultSharedPreferences(Context)` 359 <br> `View.setSystemUiVisibility(int)` 376 <br> `Activity.onBackPressed()` 486 |
 | [org/tvp/kirikiri2/KrDialogStyle.java](../engine/src/main/java/org/tvp/kirikiri2/KrDialogStyle.java#L193) | 3 | `LayoutParams.SOFT_INPUT_ADJUST_RESIZE` 193, 207 <br> `InputMethodManager.SHOW_IMPLICIT` 204 |
-| [org/tvp/krkrsdl3/KRKRActivity.java](../engine/src/main/java/org/tvp/krkrsdl3/KRKRActivity.java#L208) | 4 | `View.SYSTEM_UI_FLAG_HIDE_NAVIGATION` 208 <br> `View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION` 208 <br> `View.SYSTEM_UI_FLAG_FULLSCREEN` 208 <br> `View.setSystemUiVisibility(int)` 209 |
+| [org/tvp/krkrwgpu3/KRKRActivity.java](../engine/src/main/java/org/tvp/krkrwgpu3/KRKRActivity.java#L208) | 4 | `View.SYSTEM_UI_FLAG_HIDE_NAVIGATION` 208 <br> `View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION` 208 <br> `View.SYSTEM_UI_FLAG_FULLSCREEN` 208 <br> `View.setSystemUiVisibility(int)` 209 |
 
 ### IJK（27 条）
 

@@ -78,11 +78,12 @@ import com.tyranor.next.core.game.shortcut.writeCropBitmap
 import com.tyranor.next.theme.AppThemeColors
 import com.tyranor.next.theme.GlassPanel
 import com.tyranor.next.theme.FlowGlassPanelBackground
+import com.tyranor.next.theme.GameFramePanelBackground
 import com.tyranor.next.theme.MilkGlassPanelBackground
 import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.theme.SecondaryTextColor
 import com.tyranor.next.theme.TextColor
-import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.dialogPanelBorder
 import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.LocalAppDialogHost
@@ -401,13 +402,14 @@ private fun CropDialogCard(
             .imePadding()
             .then(panelDim)
             .then(if (tablet) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier)
-            .glassBorder(),
+            .dialogPanelBorder(),
         colors = CardDefaults.cardColors(
             // 玻璃风格用高不透明度面板保证浮层内文字可读
             containerColor = when {
                 AppThemeColors.isGlass -> GlassPanel
                 AppThemeColors.isMilkGlass -> Color.Transparent
                 AppThemeColors.isFlowGlass -> Color.Transparent
+                AppThemeColors.isGameFrame -> Color.Transparent
                 else -> NavWhite
             },
             contentColor = TextColor,
@@ -419,6 +421,8 @@ private fun CropDialogCard(
                 MilkGlassPanelBackground(Modifier.matchParentSize())
             } else if (AppThemeColors.isFlowGlass) {
                 FlowGlassPanelBackground(Modifier.matchParentSize())
+            } else if (AppThemeColors.isGameFrame) {
+                GameFramePanelBackground(Modifier.matchParentSize())
             }
             // 卡片内部编排：标题 → 说明 → 裁剪区 → 按钮依次升起（与统一弹窗同一节拍）
             ProvideEntrance {

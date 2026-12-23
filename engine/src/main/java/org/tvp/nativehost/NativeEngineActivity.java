@@ -24,7 +24,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import androidx.appcompat.widget.AppCompatEditText;
 
-import org.tvp.krkrsdl3.RendererArgs;
+import org.tvp.krkrwgpu3.RendererArgs;
 import org.tvp.wgpu.EngineOutput;
 import org.tvp.wgpu.OutputLayer;
 import org.tvp.wgpu.SoftwareOutput;
@@ -124,7 +124,7 @@ public abstract class NativeEngineActivity extends AppCompatActivity {
             @Override public long currentGeneration() { return outputGeneration; }
         });
         String[] argv = new String[gameargs.size() + 1];
-        argv[0] = "krkrsdl3";
+        argv[0] = "krkrwgpu3";
         for (int i = 0; i < gameargs.size(); i++) argv[i + 1] = gameargs.get(i);
         if (nativeHostStart(hostGen, argv)) return true;
         shutdownHost();

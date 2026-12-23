@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
+import com.tyranor.next.core.game.dossier.DossierLedger
+import com.tyranor.next.core.game.dossier.GameDossiers
+import com.tyranor.next.core.game.dossier.managedCoverFile
 import com.tyranor.next.core.game.guide.cleanupRemovedBooks
 import com.tyranor.next.core.game.guide.attemptBookCleanup
 import com.tyranor.next.core.game.guide.retryCatalogImageCleanup
@@ -14,6 +17,7 @@ import com.tyranor.next.core.game.save.sync.SaveSyncException
 import com.tyranor.next.core.game.scan.GameRootMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -179,13 +183,6 @@ object GameLibraryFacade {
 
     /** Use [registerGames] when adding URI references. Existing entries can be edited or removed here. */
     fun updateGames(context: Context, transform: (List<ScanGame>) -> List<ScanGame>): List<ScanGame> =
-        updateGames(context, afterCommit = null, transform)
-
-    private fun updateGames(
-        context: Context,
-        afterCommit: (suspend (Context, List<ScanGame>) -> Unit)?,
-        transform: (List<ScanGame>) -> List<ScanGame>,
-    ): List<ScanGame> =
         synchronized(cacheLock) {
             val current = loadGamesLocked(context)
             val updated = transform(current).toList()
@@ -196,7 +193,6 @@ object GameLibraryFacade {
                     // 差量落库：仅 upsert 变更行、删除消失行，封面单字段变化不再触发整库序列化。
                     GameLibraryRepository.post(context) {
                         GameLibraryRepository.applyDiff(it, current, updated)
-                        afterCommit?.invoke(it, current)
                     }
                 }
             }
@@ -208,9 +204,26 @@ object GameLibraryFacade {
             val coroutine = currentCoroutineContext()
             gameWrites.update {
                 coroutine.ensureActive()
+                // 移除操作同样持有 gameWrites；在进入 cacheLock 之前等待写队列。
+                val dossiers = if (skipPersistForTest) emptyList() else {
+                    GameLibraryRepository.readBlocking(context, GameLibraryRepository::loadDossiersAfterWrites)
+                }
+                val detached = dossiers.filter { it.reattachUri != null }.associateBy { it.reattachUri }
+                val taken = DossierLedger.takenKeys(dossiers)
                 updateGames(context) { current ->
-                    val registered = transform(current)
                     val known = current.mapTo(HashSet(), ScanGame::uri)
+                    val assignments = HashMap<String, DossierAssignment>()
+                    val registered = transform(current).map { game ->
+                        if (game.uri in known) return@map game
+                        val dossier = detached[game.uri]?.takeIf { DossierLedger.canReattach(it, game) }
+                        assignments.getOrPut(game.uri) {
+                            dossier?.let { DossierAssignment(it.dossierId, it.keys) } ?: DossierLedger.assign(game.uri, taken)
+                        }
+                        if (dossier == null) game
+                        else DossierLedger.restoreProfile(game, dossier) { managedCoverFile(context, it) != null }
+                    }
+                    // 条目出现在界面上之前就定好数据键，不会先读写到同一路径上一份档案的数据。
+                    if (!skipPersistForTest) GameDataKeys.assign(context, assignments)
                     val sources = registered.asSequence().filter { it.uri !in known }
                         .mapNotNull { SystemNnnGameDirectory.sourceIdentity(it.uri) }.distinct()
                         .filter { SystemNnnCopyStore.activeRoot(context, it) != null }.toSet()
@@ -219,8 +232,34 @@ object GameLibraryFacade {
                     }
                     registered
                 }
-            }
+            }.also { if (!skipPersistForTest) GameDossiers.onLibraryChanged(context) }
         }
+
+    /**
+     * 档案换绑或放弃自动接回时使用：与 [registerGames] 互斥，它读到的档案快照在条目发布之前不会过时，
+     * 不会让新条目拿到刚被别处接管或即将删除的数据键。写队列不取这把锁，[write] 里可以等它。
+     */
+    internal fun <T> withoutRegistration(write: suspend () -> T): T {
+        beforeRegistrationGateForTest?.invoke()
+        return gameWrites.update { runBlocking { write() } }
+    }
+
+    /** 并发用例借它得知换绑线程即将取锁。 */
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var beforeRegistrationGateForTest: (() -> Unit)? = null
+
+    /** 档案关联或解除后发布已经落库的资料，并同步最近打开与快捷启动里的同一条目。 */
+    internal fun applyDossierProfile(context: Context, game: ScanGame) {
+        synchronized(cacheLock) {
+            updateGames(context) { games -> games.map { if (it.uri == game.uri) game else it } }
+            // 最近打开是按打开时间派生的视图，重新从库中读取。
+            recentGamesCache = null
+            quickLaunchCache = quickLaunchCache?.map { if (it.uri == game.uri) game else it }
+            _quickLaunchRevision.value++
+        }
+        notifyGamesChanged()
+    }
 
     /** An asynchronous Room failure may leave an old reference after the cache changed. */
     internal fun evictUnusedSystemNnnCopy(
@@ -373,9 +412,7 @@ object GameLibraryFacade {
     /** 从持久游戏库中移除指定游戏（在游戏页或首页删除游戏时调用，保证库与最近列表一致）。 */
     internal fun removeGame(context: Context, uri: String): Boolean = gameWrites.update {
         var queued = false
-        updateGames(context, afterCommit = { app, previous ->
-            cleanupCommittedBookRemoval(app, previous.filter { it.uri == uri })
-        }) { games ->
+        updateGames(context) { games ->
             val targets = games.filter { it.uri == uri }
             val remaining = games.filterNot { it.uri == uri }
             queued = enqueueSystemNnnRemoval(context, targets, retireCopy = true, remaining = remaining)
@@ -385,19 +422,28 @@ object GameLibraryFacade {
         queued
     }
 
-    private suspend fun cleanupCommittedBookRemoval(context: Context, removed: List<ScanGame>) {
-        if (removed.isEmpty()) return
-        cleanupRemovedBooks(context, removed, withPendingReferences = { use ->
-            bookCleanupWrites.update { use(gamesCache.orEmpty()) }
+    /**
+     * 永久删除档案时清理它的攻略副本与导读缓存。[game] 的 uri 是档案的攻略键。
+     * 游戏移出库只会让档案离线，不清理这些数据；其他离线档案引用的条目同样保留。
+     */
+    internal suspend fun cleanupDossierBook(context: Context, dossierId: String, game: ScanGame) {
+        cleanupRemovedBooks(context, listOf(game), withPendingReferences = { use ->
+            bookCleanupWrites.update { use(gamesCache.orEmpty().withGuideKeys(context)) }
         }) {
-            GameLibraryRepository.loadGames(context)
+            GameLibraryRepository.loadGames(context).withGuideKeys(context) +
+                GameLibraryRepository.loadDetachedDossiers(context)
+                    .filter { it.dossierId != dossierId }.map { it.toModel(uri = it.guideKey) }
         }
     }
+
+    private fun List<ScanGame>.withGuideKeys(context: Context) =
+        map { it.copy(uri = GameDataKeys.of(context, it.uri).guide) }
 
     internal fun retryBookCatalogCleanup(context: Context) {
         GameLibraryRepository.post(context) { app ->
             attemptBookCleanup({ android.util.Log.w("BookGuideCleanup", "Could not retry catalog cleanup", it) }) {
-                val durable = GameLibraryRepository.loadGames(app)
+                val durable = GameLibraryRepository.loadGames(app) +
+                    GameLibraryRepository.loadDetachedDossiers(app).map { it.toModel() }
                 bookCleanupWrites.update {
                     retryCatalogImageCleanup(app.filesDir, app.cacheDir, durable + gamesCache.orEmpty())
                 }
@@ -594,8 +640,8 @@ object GameLibraryFacade {
             quickLaunchCache = quickLaunchCache?.filterNot { it.uri in removedUris }
             GameLibraryRepository.post(context) {
                 GameLibraryRepository.removeRootAndGames(it, root, removedUris)
-                cleanupCommittedBookRemoval(it, removed)
             }
+            if (!skipPersistForTest) GameDossiers.onLibraryChanged(context)
             _quickLaunchRevision.value++
             _rootsRevision.value++
             _libraryRevision.value++

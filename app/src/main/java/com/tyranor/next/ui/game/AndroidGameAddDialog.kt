@@ -257,7 +257,7 @@ internal fun AndroidGameAddDialog(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    // 与「启动文件」/「添加 PC 游戏」弹窗同款选中标识：Miuix RadioButton 绘制的粗对勾；
+                                    // 与「启动文件」弹窗同款选中标识：Miuix RadioButton 绘制的粗对勾；
                                     // onClick = null 只负责显示（选择由整行处理，无任何点击/按压效果）
                                     // 选中落点：对勾出现的一刻弹一下（不改尺寸，只改绘制图层）
                                     Box(Modifier.bounceOnChange(selected == app.packageName, depth = 0.2f)) {

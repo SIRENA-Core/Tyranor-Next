@@ -55,7 +55,7 @@ import com.tyranor.next.core.game.launch.EngineLauncher
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.model.ScanGameIntents
 import com.tyranor.next.core.privacy.AppLockController
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.theme.SecondaryTextColor
 import com.tyranor.next.theme.TextColor
@@ -609,7 +609,7 @@ private fun SaveManagementContent(
                         AppSecondaryTopBar(
                             title = stringResource(R.string.save_management_title),
                             background = ComposeColor.Transparent,
-                            contentColor = PageTextColor,
+                            contentColor = TopBarContentColor,
                         )
                     },
                 ) { innerPadding ->

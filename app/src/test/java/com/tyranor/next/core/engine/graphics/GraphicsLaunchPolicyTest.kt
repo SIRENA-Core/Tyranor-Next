@@ -20,7 +20,7 @@ class GraphicsLaunchPolicyTest {
 
     @Test fun unsupportedKernelsCarryDisabledContractWithoutSwitchingOrBorrowingSettings() {
         for (capability in listOf(
-            GraphicsCapabilities.forRuntime(GraphicsFamily.KR, EngineSettingsStore.KERNEL_KRKRSDL3),
+            GraphicsCapabilities.forRuntime(GraphicsFamily.KR, EngineSettingsStore.KERNEL_KRKRWGPU3),
             GraphicsCapabilities.forRuntime(GraphicsFamily.ARTEMIS, EngineSettingsStore.ART_KERNEL_OFFICIAL, EngineSettingsStore.ART_ENGINE_V2),
         )) {
             val extras = GraphicsLaunchPolicy.extras(saved, capability)
@@ -101,7 +101,7 @@ class GraphicsLaunchPolicyTest {
         val supported = GraphicsCapabilities.forRuntime(GraphicsFamily.SIGLUS)
         val extras = GraphicsLaunchPolicy.extras(settings, supported)
         assertEquals(true, extras[LaunchContract.GRAPHICS_FILTER_ANALYZER])
-        for (capability in listOf(supported, GraphicsCapabilities.forRuntime(GraphicsFamily.KR, EngineSettingsStore.KERNEL_KRKRSDL3))) {
+        for (capability in listOf(supported, GraphicsCapabilities.forRuntime(GraphicsFamily.KR, EngineSettingsStore.KERNEL_KRKRWGPU3))) {
             assertEquals(false, GraphicsLaunchPolicy.extras(settings.copy(enabled = false), capability)[LaunchContract.GRAPHICS_FILTER_ANALYZER])
         }
         assertEquals(false, GraphicsLaunchPolicy.extras(settings, GraphicsCapabilities.forRuntime(GraphicsFamily.ARTEMIS, EngineSettingsStore.ART_KERNEL_OFFICIAL, EngineSettingsStore.ART_ENGINE_V2))[LaunchContract.GRAPHICS_FILTER_ANALYZER])
@@ -125,10 +125,10 @@ class GraphicsLaunchPolicyTest {
             }
         }
     }
-    @Test fun sdl3HostContractKeepsSavedChainWithoutRequestingFilters() {
+    @Test fun wgpu3HostContractKeepsSavedChainWithoutRequestingFilters() {
         for (version in listOf(EngineSettingsStore.KR_AUTO, "1.2.6", "unknown")) {
             val capability = GraphicsCapabilities.forRuntime(GraphicsFamily.KR,
-                EngineSettingsStore.KERNEL_KRKRSDL3, version)
+                EngineSettingsStore.KERNEL_KRKRWGPU3, version)
             val extras = GraphicsLaunchPolicy.extras(saved, capability)
             assertFalse(capability.supported)
             assertEquals(false, extras[LaunchContract.GRAPHICS_FILTER_ENABLED])

@@ -135,7 +135,7 @@ private class ParticleDrawData(
  *
  * 粒子样式由应用设置「默认主题粒子样式」选择：气泡上升（主题色柔和光点）、按键瀑布（手柄按键
  * 符号下落）与随风飘雪（六臂雪花斜向飘落，浅色模式取较深冰蓝、深色模式取白色雪色）。
- * - 仅**默认外观风格**生效；复古玻璃、白雾玻璃与流光玻璃有独立的页面背景实现（[GlassBackground]），本组件为 no-op。
+ * - 仅**默认外观风格**生效；复古玻璃、白雾玻璃、流光玻璃与游戏画框有独立的页面背景实现（[GlassBackground]），本组件为 no-op。
  * - 粒子在绘制阶段读取动画时间，只失效绘制、不触发重组。
  * - 系统关闭动画（开发者选项/无障碍）时停止动画，保留静态粒子。
  * - 应用设置关闭「默认主题粒子」时只绘制纯色底。
@@ -143,7 +143,7 @@ private class ParticleDrawData(
  */
 @Composable
 fun DefaultPageBackgroundLayer(modifier: Modifier = Modifier) {
-    if (AppThemeColors.hasDarkBackdrop) return
+    if (AppThemeColors.hasPictureBackdrop) return
     val background = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
     val particlesEnabled by AppSettingsStore.defaultThemeParticlesEnabled.collectSettingAsState()
     if (!particlesEnabled) {

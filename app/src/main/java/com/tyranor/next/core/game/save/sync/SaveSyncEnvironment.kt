@@ -14,6 +14,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
 
+/** 游戏移出库后接管应用内存档与本机历史版本的一方（游戏档案）。 */
+internal interface SaveRetention {
+    fun saves(directory: File, siblings: List<File>)
+    fun versions(directory: File)
+}
+
 /** Platform boundary for the orchestration tests; fakes still use the real journal/history. */
 internal interface SaveSyncEnvironment {
     val enabled: Boolean
@@ -64,6 +70,8 @@ internal interface SaveSyncEnvironment {
     suspend fun retireSessions(game: ScanGame, activeKey: String) = Unit
     /** Runs inside the same directory fence as private-state removal and launch admission. */
     suspend fun cleanupAppData(game: ScanGame, activeKey: String) = Unit
+    /** 与 [cleanupAppData] 同一门禁，但把存档交给 [retention] 保管而不是删除。 */
+    suspend fun retainAppData(game: ScanGame, activeKey: String, retention: SaveRetention) = Unit
     fun openClient(config: WebDavConfig): SaveSyncTransport
 }
 
@@ -182,6 +190,12 @@ internal class AndroidSaveSyncEnvironment(private val context: Context) : SaveSy
         val directory = manager.resolveSaveLocation(game).directory
         requireSameSaveDirectory(activeKey, saveDirectoryIdentity(game) { directory })
         manager.cleanupAppData(game, directory)
+        requireSameSaveDirectory(activeKey, activeKey(game))
+    }
+    override suspend fun retainAppData(game: ScanGame, activeKey: String, retention: SaveRetention) {
+        val directory = manager.resolveSaveLocation(game).directory
+        requireSameSaveDirectory(activeKey, saveDirectoryIdentity(game) { directory })
+        manager.cleanupAppData(game, directory, retention::saves)
         requireSameSaveDirectory(activeKey, activeKey(game))
     }
     override fun openClient(config: WebDavConfig): SaveSyncTransport {

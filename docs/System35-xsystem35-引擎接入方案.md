@@ -156,7 +156,7 @@ engine/src/main/assets/
 
 现状事实：
 
-- APK `jniLibs` 已有 `libSDL3.so`（krkrsdl3），**没有** `libSDL2.so`。
+- APK `jniLibs` 已有 `libSDL3.so`（krkrwgpu3），**没有** `libSDL2.so`。
 - ONS 插件（nativeplugin zip）自带 `libSDL2.so`（2.26.3，SONAME `libSDL2.so`），运行时经 `NativeLibraryLoader` **绝对路径** `System.load` 从插件目录加载；`libonsyuri.so` 的 `DT_NEEDED` 含 `libSDL2.so`，由动态链接器在 app 库目录/已加载表中解析。
 - **若把 xsystem35 的 `libSDL2.so`（2.32.10）直接放进 APK**：SONAME 与 ONS 插件库相同即产生解析歧义 → ONS 崩溃风险。**不可接受。**
 - **现有 `org.libsdl.app`（2.26.3）Java 层在 `onCreate` 里对 native 版本做硬校验**：`loadLibraries()` 之后调 `nativeGetVersion()`，与 `"2.26.3"` 不等即置 `mBrokenLibraries` → 弹「SDL Error」对话框 → finish（`SDLActivity.java:943-964`，onCreate 内部流程，子类无法绕过）。`nativeGetVersion()` 来自 `libSDL2x.so`（2.32.10），必然返回 `"2.32.10"` ≠ `"2.26.3"`——**「复用 2.26.3 Java 层 + 2.32.10 native」不是风险项，是 100% 确定的启动失败**。
@@ -245,7 +245,7 @@ XS35_SAVE_DIR   = 生效存档目录**绝对路径**（独立 = getExternalFiles
 XS35_RENDERER   = 生效渲染后端（auto/opengl/software → 仅非 auto 时传 -renderer）
 XS35_INTEGER_SCALE = 生效布尔 → -integerscale
 XS35_MUTE_UNFOCUS  = 生效布尔 → -mute_on_unfocus
-ORIENTATION     = 在 buildXs35Intent 内显式注入（沿用 krkrsdl3 的默认 6；注意：buildIntent 尾部统一注入的
+ORIENTATION     = 在 buildXs35Intent 内显式注入（沿用 krkrwgpu3 的默认 6；注意：buildIntent 尾部统一注入的
                   只有主题色 extras，现有 Siglus/FVP/Framebuffer 分支并不注入 ORIENTATION，本引擎自行注入）
 主题色 extras 由 buildIntent 尾部统一注入
 ```

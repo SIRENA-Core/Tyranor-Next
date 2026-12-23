@@ -682,8 +682,8 @@ object SaveSyncRuntime {
         val library = RuntimeModuleBindings.loadLibraryWithBuiltInSystemNnn(context).let { games ->
             if (games.any { it.uri == game.uri }) games else games + game
         }
-        val related = relatedSaveUris(game, library) { manager.resolveSaveLocation(it).directory }
-        val directoryKey = saveDirectoryIdentity(game) { manager.resolveSaveLocation(it).directory }
+        val related = relatedSaveUris(game, library) { manager.directoryForIdentity(it) }
+        val directoryKey = saveDirectoryIdentity(game) { manager.directoryForIdentity(it) }
         val externalBusy = synchronized(externalLaunchLock) {
             externalLaunches.values.any {
                 it.uri in related || it.activeKey.isNullOrBlank() || saveDirectoryScopesOverlap(it.activeKey, directoryKey)
@@ -1023,7 +1023,7 @@ object SaveSyncRuntime {
         ExternalSaveLaunchStore(context.noBackupFilesDir, externalLaunchOwner)
 
     internal fun activeKey(context: Context, game: ScanGame): String = saveDirectoryIdentity(game) {
-        GameSaveManager(context).resolveSaveLocation(it).directory
+        GameSaveManager(context).directoryForIdentity(it)
     }
 
     private fun activeKey(context: Context, uri: String): String =
@@ -1102,7 +1102,7 @@ object SaveSyncRuntime {
                 SaveTreeSnapshot(contentHash, metadataHash)
             }
             requireSameSaveDirectory(activeKey, saveDirectoryIdentity(game) {
-                manager.resolveSaveLocation(it).directory
+                manager.directoryForIdentity(it)
             })
             return snapshot
         }
@@ -1153,7 +1153,7 @@ object SaveSyncRuntime {
             throw SaveSyncException(SaveSyncError.LOCAL_IO)
         }
         requireSameSaveDirectory(activeKey, saveDirectoryIdentity(game) {
-            manager.resolveSaveLocation(it).directory
+            manager.directoryForIdentity(it)
         })
         return SaveTreeSnapshot(contentHash, observed.metadataHash)
     }

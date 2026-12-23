@@ -3,6 +3,7 @@ package com.tyranor.next.core.game
 import android.content.Context
 import com.tyranor.next.core.cover.persistentCoverDir
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.game.dossier.GameDossiers
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.testing.AuthAndCoverTestStubsRule
@@ -42,6 +43,7 @@ class GameDeletionCleanupTest {
     @Before
     fun setUp() {
         filesDir = tempFolder.newFolder("files")
+        GameDossiers.seedRetainedCoversForTest(emptySet())
         cacheDir = tempFolder.newFolder("cache")
         noBackupDir = tempFolder.newFolder("no_backup")
         context = InMemoryPreferencesContext(
@@ -53,7 +55,7 @@ class GameDeletionCleanupTest {
     }
 
     @Test
-    fun cleanupDeletedGameRemovesManagedCoversAndDerivedCachesWithoutDuplicatingSideEffects() = runBlocking {
+    fun cleanupDeletedGameKeepsDossierCoverAndClearsDerivedCachesWithoutDuplicatingSideEffects() = runBlocking {
         val coverDir = persistentCoverDir(context).apply { mkdirs() }
         val liveCover = File(coverDir, "live_cover.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val staleCover = File(coverDir, "stale_cover.jpg").apply { writeBytes(byteArrayOf(4, 5, 6)) }
@@ -78,19 +80,17 @@ class GameDeletionCleanupTest {
         GameLibraryFacade.seedDerivedCachesForTest(recent = listOf(target, other), quickLaunch = listOf(target, other))
 
         val saveClearCalls = AtomicInteger(0)
-        val settingsClearCalls = AtomicInteger(0)
 
         cleanupDeletedGame(
             context = context,
             target = target,
             extraCoverUri = staleCover.toURI().toString(),
-            clearSaveSync = { saveClearCalls.incrementAndGet() },
-            clearPerGameSettings = { settingsClearCalls.incrementAndGet() },
+            retainSaves = { saveClearCalls.incrementAndGet() },
         )
 
         assertEquals(1, saveClearCalls.get())
-        assertEquals(1, settingsClearCalls.get())
-        assertFalse(liveCover.exists())
+        // 当前封面属于档案，移出游戏库后仍然保留；只回收没人再用的旧快照封面。
+        assertTrue(liveCover.exists())
         assertFalse(staleCover.exists())
         assertEquals(listOf(other), GameLibraryFacade.loadRecentGames(context))
         assertEquals(listOf(other), GameLibraryFacade.loadQuickLaunch(context))
@@ -99,14 +99,13 @@ class GameDeletionCleanupTest {
         cleanupDeletedGame(
             context = context,
             target = outsideTarget,
-            clearSaveSync = { saveClearCalls.incrementAndGet() },
-            clearPerGameSettings = { settingsClearCalls.incrementAndGet() },
+            retainSaves = { saveClearCalls.incrementAndGet() },
         )
         assertTrue(outsideCover.exists())
     }
 
     @Test
-    fun cleanupDeletedGameAggregatesFailuresAndRethrowsCancellationException() = runBlocking {
+    fun cleanupDeletedGameReportsFailuresAndRethrowsCancellationException() = runBlocking {
         val target = ScanGame(
             title = "ErrorTest",
             uri = "file:///games/error_test",
@@ -120,14 +119,11 @@ class GameDeletionCleanupTest {
             cleanupDeletedGame(
                 context = context,
                 target = target,
-                clearSaveSync = { throw IOException("save fail") },
-                clearPerGameSettings = { throw IllegalStateException("prefs fail") },
+                retainSaves = { throw IOException("save fail") },
             )
-            fail("expected aggregated exception")
+            fail("expected save failure")
         } catch (expected: IOException) {
             assertEquals("save fail", expected.message)
-            assertEquals(1, expected.suppressed.size)
-            assertEquals("prefs fail", expected.suppressed[0].message)
             assertTrue(GameLibraryFacade.loadRecentGames(context).isEmpty())
             assertTrue(GameLibraryFacade.loadQuickLaunch(context).isEmpty())
         }
@@ -136,8 +132,7 @@ class GameDeletionCleanupTest {
             cleanupDeletedGame(
                 context = context,
                 target = target,
-                clearSaveSync = { throw CancellationException("cancelled") },
-                clearPerGameSettings = { fail("must not run after cancellation") },
+                retainSaves = { throw CancellationException("cancelled") },
             )
             fail("expected CancellationException")
         } catch (_: CancellationException) {
@@ -147,7 +142,7 @@ class GameDeletionCleanupTest {
 
     @Test
     fun cleanupDeletedGameRunsAllStepsEvenWhenCallerCancelledMidway() = runBlocking {
-        // LOGIC-7：清理步骤（含 clearSaveSync）统一纳入 NonCancellable——调用方协程在清理
+        // LOGIC-7：清理步骤（含 retainSaves）统一纳入 NonCancellable——调用方协程在清理
         // 途中被取消（VM 销毁窗口）不得让后续步骤被跳过而残留孤儿数据；真实 clearGame 会
         // 观察取消（ensureActive），此处以挂起 + ensureActive 桩还原该行为形状
         val target = ScanGame(
@@ -163,26 +158,25 @@ class GameDeletionCleanupTest {
         GameLibraryFacade.seedDerivedCachesForTest(recent = listOf(coveredTarget), quickLaunch = listOf(coveredTarget))
 
         val gate = CompletableDeferred<Unit>()
-        val ran = mutableListOf<String>()
+        var retained = false
         val job = launch(Dispatchers.Unconfined) {
             cleanupDeletedGame(
                 context = context,
                 target = coveredTarget,
-                clearSaveSync = {
+                retainSaves = {
                     gate.await()
                     currentCoroutineContext().ensureActive()
-                    ran += "saveSync"
+                    retained = true
                 },
-                clearPerGameSettings = { ran += "perGameSettings" },
             )
         }
         job.cancel()
         gate.complete(Unit)
         job.join()
 
-        // 取消窗口内全链完成：存档同步 + 其余清理（含封面文件回收）不得被跳过
-        assertEquals(listOf("saveSync", "perGameSettings"), ran)
-        assertFalse(coverFile.exists())
+        // 取消窗口内全链完成：存档收进档案与其余收尾不得被跳过，档案封面不受影响
+        assertTrue(retained)
+        assertTrue(coverFile.exists())
         assertTrue(GameLibraryFacade.loadRecentGames(context).isEmpty())
         assertTrue(GameLibraryFacade.loadQuickLaunch(context).isEmpty())
     }

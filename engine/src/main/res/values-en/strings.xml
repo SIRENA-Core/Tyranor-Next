@@ -73,8 +73,8 @@
     <string name="engine_xsys4_back_again_to_exit">Press back again to exit the game</string>
     <string name="engine_xsys4_manual_title">Game manual</string>
     <string name="engine_xsys4_manual_back">Return to game</string>
-    <string name="engine_krkrsdl3_init_failed">krkrsdl3 engine initialization failed</string>
-    <string name="engine_krkrsdl3_runtime_pack_missing">The krkrsdl3 engine runtime is not ready. Restart the app or reinstall it.</string>
+    <string name="engine_krkrwgpu3_init_failed">krkrwgpu3 engine initialization failed</string>
+    <string name="engine_krkrwgpu3_runtime_pack_missing">The krkrwgpu3 engine runtime is not ready. Restart the app or reinstall it.</string>
     <string name="engine_fb_missing_game_dir">Launch failed: game directory is missing</string>
     <string name="engine_fb_init_failed">Engine initialization failed</string>
     <string name="engine_fb_back_again_to_exit">Press back again to exit the game</string>

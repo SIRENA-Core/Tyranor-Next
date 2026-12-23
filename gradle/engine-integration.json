@@ -1,0 +1,271 @@
+{
+  "routes": [
+    {
+      "engine": "KIRIKIRI",
+      "version": "1.3.4",
+      "activity": "com.akira.tyranoemu.remote.Kirikiroid134",
+      "process": ":kirikiri2",
+      "role": "GAME",
+      "packs": []
+    },
+    {
+      "engine": "KIRIKIRI",
+      "version": "1.3.9",
+      "activity": "com.akira.tyranoemu.remote.Kirikiroid139",
+      "process": ":kirikiri2",
+      "role": "GAME",
+      "packs": []
+    },
+    {
+      "engine": "KIRIKIRI",
+      "version": "krkrwgpu3",
+      "activity": "com.core.krkrwgpu3.KrkrWgpu3Activity",
+      "process": ":krkrwgpu3",
+      "role": "GAME",
+      "packs": ["krkrwgpu3"]
+    },
+    {
+      "engine": "ONS",
+      "version": null,
+      "activity": "com.yuri.onscripter.ONScripter",
+      "process": ":ons",
+      "role": "GAME",
+      "packs": ["ijk"]
+    },
+    {
+      "engine": "ARTEMIS",
+      "version": "1",
+      "activity": "com.akira.tyranoemu.remote.ArtemisActivityV1",
+      "process": ":artemis",
+      "role": "GAME",
+      "packs": ["ijk"]
+    },
+    {
+      "engine": "ARTEMIS",
+      "version": "2",
+      "activity": "com.akira.tyranoemu.remote.ArtemisActivityV2",
+      "process": ":artemis.compat",
+      "role": "GAME",
+      "packs": ["ijk"]
+    },
+    {
+      "engine": "ARTEMIS",
+      "version": "6",
+      "activity": "com.akira.tyranoemu.remote.ArtemisActivityV6",
+      "process": ":artemis.v6",
+      "role": "GAME",
+      "packs": ["ijk"]
+    },
+    {
+      "engine": "ARTEMIS",
+      "version": "clean",
+      "activity": "com.akira.tyranoemu.remote.ArtemisActivityClean",
+      "process": ":artemis.clean",
+      "role": "GAME",
+      "packs": ["ijk"]
+    },
+    {
+      "engine": "TYRANO",
+      "version": null,
+      "activity": "com.core.tyrano.TyranoActivity",
+      "process": ":tyrano",
+      "role": "GAME",
+      "packs": [],
+      "discriminator": "Tyrano"
+    },
+    {
+      "engine": "VN",
+      "version": null,
+      "activity": "com.core.tyrano.TyranoActivity",
+      "process": ":tyrano",
+      "role": "GAME",
+      "packs": [],
+      "discriminator": "VN"
+    },
+    {
+      "engine": "WEB_OTHER",
+      "version": null,
+      "activity": "com.core.tyrano.TyranoActivity",
+      "process": ":tyrano",
+      "role": "GAME",
+      "packs": [],
+      "discriminator": "WebOther"
+    },
+    {
+      "engine": "RPG_MV",
+      "version": "v0",
+      "activity": "com.core.tyrano.TyranoActivity",
+      "process": ":tyrano",
+      "role": "GAME",
+      "packs": [],
+      "discriminator": "RPG"
+    },
+    {
+      "engine": "RPG_MV",
+      "version": "v1",
+      "activity": "com.core.rpgmaker.RpgMakerActivity",
+      "process": ":rpgmaker",
+      "role": "GAME",
+      "packs": [],
+      "discriminator": "RPG"
+    },
+    {
+      "engine": "RPG_MV",
+      "version": "v2",
+      "activity": "com.core.rpgmaker.RpgMakerActivity",
+      "process": ":rpgmaker",
+      "role": "GAME",
+      "packs": [],
+      "discriminator": "RPG"
+    },
+    {
+      "engine": "RPG_MZ",
+      "version": "v0",
+      "activity": "com.core.tyrano.TyranoActivity",
+      "process": ":tyrano",
+      "role": "GAME",
+      "packs": [],
+      "discriminator": "RMMZ"
+    },
+    {
+      "engine": "RPG_MZ",
+      "version": "v1",
+      "activity": "com.core.tyrano.TyranoActivity",
+      "process": ":tyrano",
+      "role": "GAME",
+      "packs": [],
+      "discriminator": "RMMZ"
+    },
+    {
+      "engine": "RPG_MZ",
+      "version": "v2",
+      "activity": "com.core.rpgmaker.RpgMakerActivity",
+      "process": ":rpgmaker",
+      "role": "GAME",
+      "packs": [],
+      "discriminator": "RMMZ"
+    },
+    {
+      "engine": "SIGLUS",
+      "version": null,
+      "activity": "com.core.siglus.SiglusActivity",
+      "process": ":siglus",
+      "role": "GAME",
+      "packs": ["siglus"]
+    },
+    {
+      "engine": "REALLIVE",
+      "version": null,
+      "activity": "com.core.games.FramebufferGameActivity",
+      "process": ":fbgames",
+      "role": "GAME",
+      "packs": ["siglus"],
+      "discriminator": "reallive"
+    },
+    {
+      "engine": "AVG32",
+      "version": null,
+      "activity": "com.core.games.FramebufferGameActivity",
+      "process": ":fbgames",
+      "role": "GAME",
+      "packs": ["siglus"],
+      "discriminator": "avg32"
+    },
+    {
+      "engine": "UK2",
+      "version": null,
+      "activity": "com.core.games.FramebufferGameActivity",
+      "process": ":fbgames",
+      "role": "GAME",
+      "packs": ["siglus"],
+      "discriminator": "uk2"
+    },
+    {
+      "engine": "FVP",
+      "version": null,
+      "activity": "com.core.fvp.FvpActivity",
+      "process": ":fvp",
+      "role": "GAME",
+      "packs": ["fvp"]
+    },
+    {
+      "engine": "SOFTPAL",
+      "version": null,
+      "activity": "com.core.sena.SenaActivity",
+      "process": ":sena",
+      "role": "GAME",
+      "packs": ["sena"]
+    },
+    {
+      "engine": "ETHORNELL",
+      "version": null,
+      "activity": "com.core.ethornell.EthornellActivity",
+      "process": ":ethornell",
+      "role": "GAME",
+      "packs": ["ethornell"]
+    },
+    {
+      "engine": "CMVS",
+      "version": null,
+      "activity": "com.core.cmvs.CmvsActivity",
+      "process": ":cmvs",
+      "role": "GAME",
+      "packs": ["cmvs"]
+    },
+    {
+      "engine": "XSYS35",
+      "version": null,
+      "activity": "com.core.xsys35.Xs35Activity",
+      "process": ":xsys35",
+      "role": "GAME",
+      "packs": ["xsystem"]
+    },
+    {
+      "engine": "XSYS4",
+      "version": null,
+      "activity": "com.core.xsys4.Xs4Activity",
+      "process": ":xsys4",
+      "role": "GAME",
+      "packs": ["xsystem"]
+    },
+    {
+      "engine": "SYSTEMNNN",
+      "version": null,
+      "activity": "com.tyranor.runtime.systemnnn.PlayerActivity",
+      "process": ":systemnnn",
+      "role": "GAME",
+      "packs": ["systemnnn"]
+    }
+  ],
+  "auxiliary": [
+    {
+      "activity": "com.core.xsys4.Xs4AuditActivity",
+      "process": ":xsys4audit",
+      "role": "AUDIT",
+      "playtimeEngine": null
+    },
+    {
+      "activity": "com.core.xsys4.Xs4ManualActivity",
+      "process": ":xsys4",
+      "role": "MANUAL",
+      "playtimeEngine": null
+    },
+    {
+      "activity": "com.ies_net.artemis.VideoViewActivity",
+      "process": ":artemis",
+      "role": "VIDEO",
+      "playtimeEngine": "ARTEMIS"
+    }
+  ],
+  "packs": {
+    "siglus": ["libsiglus.so"],
+    "fvp": ["librfvp.so"],
+    "ethornell": ["libethornell.so"],
+    "krkrwgpu3": ["libkrkrwgpu3.so"],
+    "ijk": ["libijkffmpeg.so", "libijksdl.so", "libijkplayer.so"],
+    "xsystem": ["libxsystem35.so", "libxsystem4.so", "libSDL2x.so"],
+    "cmvs": ["libcmvs_android.so"],
+    "systemnnn": ["libsystemnnn.so"],
+    "sena": ["libsena.so"]
+  }
+}

@@ -42,10 +42,17 @@ object LaunchContract {
     const val PLAYTIME_SESSION_STARTED_AT = "playtimeSessionStartedAt"
     /** Wall-clock launch instant shared by activities in a playtime session. */
     const val PLAYTIME_SESSION_WALL_STARTED_AT = "playtimeSessionWallStartedAt"
+    /** Storage key of the per-game settings that apply to [ROOT_URI]; absent on intents from older versions. */
+    const val SETTINGS_DATA_KEY = "settingsDataKey"
+    /** Storage key of the dossier that owns this session; absent on intents from older versions. */
+    const val PLAYTIME_DATA_KEY = "playtimeDataKey"
 
     fun forwardPlaytimeSession(source: Intent, destination: Intent) {
         val sessionId = source.getStringExtra(PLAYTIME_SESSION_ID)?.takeIf(String::isNotBlank) ?: return
         destination.putExtra(PLAYTIME_SESSION_ID, sessionId)
+        val dataKey = source.getStringExtra(PLAYTIME_DATA_KEY)
+        if (dataKey.isNullOrBlank()) destination.removeExtra(PLAYTIME_DATA_KEY)
+        else destination.putExtra(PLAYTIME_DATA_KEY, dataKey)
         val sessionOrder = source.getLongExtra(PLAYTIME_SESSION_STARTED_AT, 0L)
         if (sessionOrder > 0L) {
             destination.putExtra(PLAYTIME_SESSION_STARTED_AT, sessionOrder)
@@ -294,7 +301,7 @@ object LaunchContract {
 
     // ---------- launchMode 固定取值 ----------
 
-    const val LAUNCH_MODE_KRKRSDL3 = "internal.krkrsdl3"
+    const val LAUNCH_MODE_KRKRWGPU3 = "internal.krkrwgpu3"
     const val LAUNCH_MODE_KIRIKIROID2 = "internal.kirikiroid2"
     const val LAUNCH_MODE_ONS = "internal.ons"
     const val LAUNCH_MODE_ARTEMIS = "internal.artemis"

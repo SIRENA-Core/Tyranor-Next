@@ -103,7 +103,7 @@ import com.tyranor.next.theme.PageTextColor
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.QuickLaunchFallback
 import com.tyranor.next.theme.glassBorder
-import com.tyranor.next.theme.AppComponentShape
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.ui.common.AppTopBar
 import com.tyranor.next.ui.common.TopBarIcon
 import com.tyranor.next.ui.common.boxBlurArgb
@@ -697,10 +697,10 @@ private fun QuickLaunchCard(
             // 滚动果冻：快速滚动时沿滚动方向轻微拉长，停下回弹（静止 = 原样）
             .scrollJelly(jelly)
             .height(172.dp)
-            .clip(AppComponentShape)
+            .clip(AppItemShape)
             .dissolveTint(dissolve, MaterialTheme.colorScheme.error)
             .background(QuickLaunchFallback)
-            .glassBorder(),
+            .glassBorder(AppItemShape),
     ) {
         val engineName = when (game.engine) {
             EngineType.UNKNOWN -> stringResource(R.string.engine_name_unknown)
@@ -785,7 +785,7 @@ private fun QuickLaunchCard(
                         modifier = Modifier
                             .width(coverWidth)
                             .height(coverWidth * 4f / 3f)
-                            .clip(AppComponentShape)
+                            .clip(AppItemShape)
                             .background(Color.White.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -838,9 +838,9 @@ private fun QuickLaunchEmptyCard(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .height(172.dp)
-            .clip(AppComponentShape)
+            .clip(AppItemShape)
             .background(NavWhite)
-            .glassBorder(),
+            .glassBorder(AppItemShape),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -894,10 +894,10 @@ private fun RecentGameCard(
             // 滚动果冻：快速滚动时沿滚动方向轻微拉长，停下回弹（静止 = 原样）
             .scrollJelly(jelly)
             .aspectRatio(1f)
-            .clip(AppComponentShape)
+            .clip(AppItemShape)
             .dissolveTint(dissolve, MaterialTheme.colorScheme.error)
             .background(game.engine.coverColor())
-            .glassBorder()
+            .glassBorder(AppItemShape)
             .then(if (isSelected != null) Modifier.semantics { selected = isSelected } else Modifier)
             .then(if (showDetails) Modifier else Modifier.semantics { contentDescription = game.title })
             .combinedClickable(
@@ -931,7 +931,7 @@ private fun RecentGameCard(
             Box(
                 Modifier.matchParentSize()
                     .graphicsLayer { alpha = selectionEmphasis() }
-                    .border(2.dp, MaterialTheme.colorScheme.primary, AppComponentShape),
+                    .border(2.dp, MaterialTheme.colorScheme.primary, AppItemShape),
             )
         }
     }

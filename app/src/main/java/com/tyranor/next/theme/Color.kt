@@ -86,6 +86,7 @@ data class NoticeCapsuleStyle(
  * - 复古玻璃：80% 深色半透玻璃面 + 浅色正文 + 0.5dp 玻璃描边 + 高斯投影（无视 [isDark]）；
  * - 白雾玻璃：70% 白纱亮面 + 深色正文 + 高对比深红错误色，无描边无投影（无视 [isDark]）；
  * - 流光玻璃：82% 深暖玻璃面 + 近白正文 + 0.5dp 白色发丝边 + 高斯投影（无视 [isDark]）；
+ * - 游戏画框：纸白实底 + 深蓝灰正文 + 深红错误色 + 0.5dp 冷灰细边 + 高斯投影（无视 [isDark]）；
  * - 默认深/浅色：与页面卡片 [NavWhite] / [TextColor] 同材质；API < 28 无高斯投影时补 0.5dp 中性发丝边。
  */
 fun noticeCapsuleStyle(
@@ -116,6 +117,14 @@ fun noticeCapsuleStyle(
         glow = NoticeFlowCapsuleGlow,
         shadow = if (supportsBlurShadow) GlassOpticalBlack else null,
         border = FlowRim,
+    )
+    AppearanceStyle.GAME_FRAME -> NoticeCapsuleStyle(
+        container = FrameCapsuleSurface,
+        content = FrameText,
+        failure = DangerFill,
+        glow = NoticeFrameCapsuleGlow,
+        shadow = if (supportsBlurShadow) GlassOpticalBlack else null,
+        border = FrameBorderGrey,
     )
     AppearanceStyle.DEFAULT -> if (isDark) {
         NoticeCapsuleStyle(
@@ -285,6 +294,71 @@ val FlowGlowCool = Color(0xFFD9E6FF)
  */
 val FlowCardSolid = Color(0xFF4A4243)
 
+// ===== 游戏画框外观风格色板（白雾化淡灰场景底图 + 近白纸面相框条目 + 深蓝灰油墨） =====
+
+/** 游戏画框页面底图兜底底色（约 #D2D1CF）：`bg_game_frame.jpg` 的平均色调。 */
+val FrameBackdropBase = Color(0xFFD2D1CF)
+
+/** 游戏画框顶部画框带与左上楔形的深蓝灰（对齐参考图左上暗部）。 */
+val FrameBackdropSlate = Color(0xFF5A5B71)
+
+/** 游戏画框左上楔形向亮部过渡的灰蓝。 */
+val FrameBackdropSlateSoft = Color(0xFF8C8D9F)
+
+/** 游戏画框顶部画框带在右侧的余影：保证白色顶栏/状态栏图标在亮底图上仍有足够对比。 */
+val FrameBackdropTopBand = Color(0xFF6A6C82)
+
+/** 游戏画框卡片/条目底色：约 95% 纸白（合成后约 #F2F2F3）。 */
+val FrameSurface = Color(0xF2F5F4F5)
+
+/** 游戏画框高亮条目/输入框/选中面：近白实色。 */
+val FrameSurfaceHigh = Color(0xFFFAFAFB)
+
+/** 游戏画框弹窗/抽屉面板的轻白纱覆盖层：约 12% 白，叠在页面同源场景底图上提亮并与页面背景拉开层次。 */
+val FramePanelVeil = Color(0x1FFFFFFF)
+
+/** 游戏画框导航/列表选中行底色：浅冷灰（呼应参考图条目枕形中调）。 */
+val FrameSelectedSurface = Color(0xFFE8E8EC)
+
+/** 游戏画框封面底部信息条等小面积覆盖：近白，保证深蓝灰正文可读。 */
+val FrameOverlaySurface = Color(0xF5F8F7F6)
+
+/** 游戏画框相框外圈白边色。 */
+val FrameBorderWhite = Color(0xFFFCFCFD)
+
+/** 游戏画框相框内分隔缝色。 */
+val FrameBorderSeam = Color(0xFFE4E4E6)
+
+/** 游戏画框白底圆钮/胶囊的细灰描边色。 */
+val FrameBorderGrey = Color(0xFFD8D9E1)
+
+/** 游戏画框相框四角切角缺口色。 */
+val FrameNotch = Color(0xFF585B64)
+
+/** 游戏画框分割线/细轮廓：冷灰。 */
+val FrameDivider = Color(0xFFE4E4E6)
+
+/** 游戏画框条目正文（深蓝灰油墨）。 */
+val FrameText = Color(0xFF333744)
+
+/** 游戏画框次要文字/辅助说明（中灰蓝）。 */
+val FrameTextSecondary = Color(0xFF636878)
+
+/** 游戏画框导航未选中图标/文字（冷灰蓝）。 */
+val FrameUnselected = Color(0xFF676C7C)
+
+/** 游戏画框页面顶栏与画框带上的近白文字。 */
+val FramePageText = Color(0xFFF4F6FB)
+
+/** 游戏画框提示胶囊按住时的内发光色（约 8% 深蓝灰）。 */
+val NoticeFrameCapsuleGlow = Color(0x14333744)
+
+/** 游戏画框提示胶囊容器：纸白实底（白底纸胶囊，深蓝灰正文 + 深红错误图标）。 */
+val FrameCapsuleSurface = Color(0xFFF7F6F5)
+
+/** 游戏画框扁平化卡片底：不透明纸白，供无法模糊/透明的壳层（如注入内置引擎弹窗的主题快照）使用。 */
+val FrameCardSolid = Color(0xFFF5F4F5)
+
 // ===== 悬浮按钮导航固定色（只随外观模式深浅取档，不随外观风格变化） =====
 
 /**
@@ -311,10 +385,10 @@ val GlassOpticalWhite = Color(0xFFFFFFFF)
 /** 光学阴影与覆盖用的纯黑：透镜档透镜按压覆盖、按住时的高光/阴影本体。 */
 val GlassOpticalBlack = Color(0xFF000000)
 
-// 页面背景：随深色模式取深/浅；玻璃系风格透明（露出根部背景）
+// 页面背景：随深色模式取深/浅；玻璃系与游戏画框透明（露出根部背景）
 val PageGrey: Color
     get() = when {
-        AppThemeColors.hasDarkBackdrop -> Color.Transparent
+        AppThemeColors.hasPictureBackdrop -> Color.Transparent
         AppThemeColors.isDark -> DarkGrey
         else -> GreyLight
     }
@@ -325,48 +399,54 @@ internal val ScreenRotationFill: Color
         val base = PageGrey
         return when {
             base.alpha >= 0.99f -> base
+            AppThemeColors.isGameFrame -> FrameBackdropBase
             AppThemeColors.isDark || AppThemeColors.hasDarkBackdrop -> Color(0xFF0B0C0E)
             else -> Color(0xFFDDE1E6)
         }
     }
 
-// 卡片/导航栏背景：随深色模式取深/浅；复古玻璃为半透明深色玻璃面，白雾玻璃为半透明白纱，流光玻璃为低透明度白色薄膜
+// 卡片/导航栏背景：随深色模式取深/浅；复古玻璃为半透明深色玻璃面，白雾玻璃为半透明白纱，流光玻璃为低透明度白色薄膜，游戏画框为近白纸面
 val NavWhite: Color
     get() = when {
         AppThemeColors.isGlass -> GlassSurface
         AppThemeColors.isMilkGlass -> MilkSurface
         AppThemeColors.isFlowGlass -> FlowSurface
+        AppThemeColors.isGameFrame -> FrameSurface
         AppThemeColors.isDark -> LighterDark
         else -> WhiteLight
     }
-// 正文/标题文字色：随深色模式取深/浅；复古玻璃、流光玻璃恒近白，白雾玻璃恒深色
+// 正文/标题文字色：随深色模式取深/浅；复古玻璃、流光玻璃恒近白，白雾玻璃与游戏画框恒深色
 val TextColor: Color
     get() = when {
         AppThemeColors.isGlass -> GlassText
         AppThemeColors.isMilkGlass -> MilkText
         AppThemeColors.isFlowGlass -> FlowText
+        AppThemeColors.isGameFrame -> FrameText
         AppThemeColors.isDark -> TextColorDark
         else -> TextColorLight
     }
-// 导航栏未选中图标/文字色：随深色模式取深/浅；复古玻璃固定浅灰，白雾玻璃用中灰，流光玻璃用半透明白
+// 导航栏未选中图标/文字色：随深色模式取深/浅；复古玻璃固定浅灰，白雾玻璃用中灰，流光玻璃用半透明白，游戏画框用冷灰蓝
 val UnselectedGrey: Color
     get() = when {
         AppThemeColors.isGlass -> GlassUnselected
         AppThemeColors.isMilkGlass -> MilkTextSecondary
         AppThemeColors.isFlowGlass -> FlowUnselected
+        AppThemeColors.isGameFrame -> FrameUnselected
         AppThemeColors.isDark -> UnselectedGreyDark
         else -> UnselectedGreyLight
     }
 
 /**
  * 页面级前景色：顶栏标题、状态栏旁文字、页面空态等直接落在背景上的文字。
- * 白雾玻璃的条目正文仍是 [TextColor]（深色），两者分离，避免亮卡黑字与深底黑字混淆。
+ * 白雾玻璃的条目正文仍是 [TextColor]（深色），两者分离，避免亮卡黑字与深底黑字混淆；
+ * 游戏画框底图整体偏亮，页面级正文使用深蓝灰油墨（顶栏另取 [TopBarContentColor] 的近白）。
  */
 val PageTextColor: Color
     get() = when {
         AppThemeColors.isMilkGlass -> MilkPageText
         AppThemeColors.isGlass -> GlassText
         AppThemeColors.isFlowGlass -> FlowText
+        AppThemeColors.isGameFrame -> FrameText
         AppThemeColors.isDark -> TextColorDark
         else -> TextColorLight
     }
@@ -377,9 +457,17 @@ val PageSecondaryTextColor: Color
         AppThemeColors.isMilkGlass -> MilkPageSecondary
         AppThemeColors.isGlass -> GlassTextSecondary
         AppThemeColors.isFlowGlass -> FlowTextSecondary
+        AppThemeColors.isGameFrame -> FrameTextSecondary
         AppThemeColors.isDark -> TextColorDark.copy(alpha = 0.72f)
         else -> TextColorLight.copy(alpha = 0.6f)
     }
+
+/**
+ * 顶部栏文字与返回箭头前景色：游戏画框的顶栏压在顶部深蓝灰画框带上，取近白；
+ * 其余外观与 [PageTextColor] 一致。页面内容区直接落在底图上的文字仍用 [PageTextColor]。
+ */
+val TopBarContentColor: Color
+    get() = if (AppThemeColors.isGameFrame) FramePageText else PageTextColor
 
 /** 抽屉辅助文字：白雾玻璃的亮面板使用深色正文。 */
 val SheetSecondaryTextColor: Color
@@ -391,6 +479,7 @@ val SecondaryTextColor: Color
         AppThemeColors.isMilkGlass -> MilkTextSecondary
         AppThemeColors.isGlass -> GlassTextSecondary
         AppThemeColors.isFlowGlass -> FlowTextSecondary
+        AppThemeColors.isGameFrame -> FrameTextSecondary
         AppThemeColors.isDark -> TextColorDark.copy(alpha = 0.72f)
         else -> TextColorLight.copy(alpha = 0.6f)
     }
@@ -402,6 +491,7 @@ val SheetScrimColor: Color
             AppThemeColors.isGlass -> 0.6f
             AppThemeColors.isMilkGlass -> 0.45f
             AppThemeColors.isFlowGlass -> 0.5f
+            AppThemeColors.isGameFrame -> 0.45f
             else -> 0.32f
         },
     )
@@ -411,40 +501,44 @@ val CoachOverlayScrim: Color = Color.Black.copy(alpha = 0.46f)
 
 /**
  * 条目右侧箭头色：与设置页 `ArrowPreference` 的箭头保持一致
- * （默认风格 = 40% 前景色；复古玻璃 = 60% 的 [GlassTextSecondary]；白雾玻璃 = 中灰）。
+ * （默认风格 = 40% 前景色；复古玻璃 = 60% 的 [GlassTextSecondary]；白雾玻璃 = 中灰；游戏画框 = 45% 深蓝灰）。
  */
 val ItemChevronColor: Color
     get() = when {
         AppThemeColors.isGlass -> GlassTextSecondary.copy(alpha = 0.6f)
         AppThemeColors.isMilkGlass -> MilkText.copy(alpha = 0.45f)
         AppThemeColors.isFlowGlass -> FlowTextSecondary.copy(alpha = 0.6f)
+        AppThemeColors.isGameFrame -> FrameText.copy(alpha = 0.45f)
         AppThemeColors.isDark -> Color(0x66FFFFFF)
         else -> Color(0x66000000)
     }
-// 弹窗内条目容器色：默认风格 = PageGrey（白底弹窗灰卡）；玻璃风格 = 对应亮玻璃面
+// 弹窗内条目容器色：默认风格 = PageGrey（白底弹窗灰卡）；玻璃风格 = 对应亮玻璃面；游戏画框 = 纸白（叠在页面背景风格的弹窗面板上）
 val DialogItemSurface: Color
     get() = when {
         AppThemeColors.isGlass -> GlassSurfaceHigh
         AppThemeColors.isMilkGlass -> MilkItemOnPanel
         AppThemeColors.isFlowGlass -> FlowSurface
+        AppThemeColors.isGameFrame -> FrameSurface
         else -> PageGrey
     }
 
-/** 平板侧栏选中行的填充：默认风格为前景色低透明度叠层（浅色加深、深色提亮），玻璃系取更亮的玻璃 / 白纱面。 */
+/** 平板侧栏选中行的填充：默认风格为前景色低透明度叠层（浅色加深、深色提亮），玻璃系取更亮的玻璃 / 白纱面，游戏画框取浅冷灰。 */
 val NavRailSelectedSurface: Color
     get() = when {
         AppThemeColors.isGlass -> GlassSurfaceHigh
         AppThemeColors.isMilkGlass -> MilkSurfaceStrong
         AppThemeColors.isFlowGlass -> FlowSurfaceHigh
+        AppThemeColors.isGameFrame -> FrameSelectedSurface
         else -> TextColor.copy(alpha = 0.08f)
     }
 
-/** 封面底部信息条等小面积覆盖：白雾玻璃用更实的白纱，避免深色封面把文字吃掉；流光玻璃用深暖色膜托住白字。 */
+/** 封面底部信息条等小面积覆盖：白雾玻璃用更实的白纱，避免深色封面把文字吃掉；流光玻璃用深暖色膜托住白字；游戏画框用近白纸面托住深蓝灰字。 */
 val NavWhiteOverlay: Color
     get() = when {
         AppThemeColors.isMilkGlass -> MilkSurfaceStrong
         AppThemeColors.isGlass -> GlassSurface.copy(alpha = 0.9f)
         AppThemeColors.isFlowGlass -> FlowOverlaySurface
+        AppThemeColors.isGameFrame -> FrameOverlaySurface
         AppThemeColors.isDark -> LighterDark.copy(alpha = 0.9f)
         else -> WhiteLight.copy(alpha = 0.9f)
     }
@@ -487,7 +581,7 @@ val ShelfLedgeRim: Color
         else -> Color(0xFFFFFFFF)
     }
 
-/** 倒影起始透明度：深色/复古玻璃板面上取适中偏清亮，浅色/白雾玻璃取略高，保证四套外观与视口内每本书都有可辨认倒影。 */
+/** 倒影起始透明度：深色/复古玻璃板面上取适中偏清亮，浅色/白雾玻璃取略高，保证五套外观与视口内每本书都有可辨认倒影。 */
 val ShelfReflectionAlpha: Float
     get() = if (AppThemeColors.isDark || AppThemeColors.isGlass) 0.34f else 0.42f
 
@@ -604,7 +698,7 @@ val ShelfKnobGlass: Color
 val ShelfKnobGlow = Color(0xB3FFFFFF)
 
 /**
- * 翻开的书：四套外观主题专属的纸张底色（不再直接复用纯白 #FFFFFF 或惨白白纱，避免在暗遮罩上刺眼）：
+ * 翻开的书：五套外观主题的纸张底色（不再直接复用纯白 #FFFFFF 或惨白白纱，避免在暗遮罩上刺眼；流光玻璃沿用深色纸、游戏画框沿用默认浅色纸）：
  * - 默认浅色：温润暖象牙轻型纸；
  * - 默认深色：沉静炭墨暖灰特种纸；
  * - 复古玻璃：带细微暖灰纸韵的深色磨砂玻璃纸；
@@ -798,7 +892,7 @@ private fun hslColor(hueDeg: Float, sat: Float, light: Float, alpha: Float = 1f)
 }
 
 /**
- * 跟随「色调轮盘」主题色生成「启动游戏」精装宝石釉面配色（全色相感知亮度归一化，保证四套主题高级通透且高对比）：
+ * 跟随「色调轮盘」主题色生成「启动游戏」精装宝石釉面配色（全色相感知亮度归一化，保证五套主题高级通透且高对比）：
  * - 复古玻璃：半透深宝石琉璃 + 清亮同色外框与微光晕；
  * - 默认深色：丝绒精装深宝石釉 + 亚麻布纹肌理；
  * - 白雾玻璃：温润半透中高深琉璃 + 亮釉细边 + 镜面顶光；
@@ -972,14 +1066,15 @@ val ShelfBackdropAlpha: Float
         else -> 0.5f
     }
 
-// ===== 书架全景「藏书阁」色板（随四套外观主题动态分档） =====
+// ===== 书架全景「藏书阁」色板（随五套外观主题动态分档） =====
 
-/** 藏书阁全景底色：柔和沉静，白雾玻璃交由 `MilkGlassPanelBackground` 叠加轻微暖雾纱，流光玻璃交由 `FlowGlassPanelBackground` 叠底图与压暗膜。 */
+/** 藏书阁全景底色：柔和沉静，白雾玻璃交由 `MilkGlassPanelBackground` 叠加轻微暖雾纱，流光玻璃交由 `FlowGlassPanelBackground` 叠底图与压暗膜，游戏画框交由 `GameFramePageBackgroundLayer` 叠白雾场景底图。 */
 val ShelfCatalogBackdrop: Color
     get() = when {
         AppThemeColors.isMilkGlass -> Color(0x5218171C)
         AppThemeColors.isGlass -> GlassBgMid.copy(alpha = 0.94f)
         AppThemeColors.isFlowGlass -> FlowPanelScrim
+        AppThemeColors.isGameFrame -> FrameBackdropBase
         AppThemeColors.isDark -> DarkGrey
         else -> GreyLight
     }
@@ -990,6 +1085,7 @@ val ShelfCatalogHeaderSurface: Color
         AppThemeColors.isMilkGlass -> MilkSurface
         AppThemeColors.isGlass -> GlassSurface.copy(alpha = 0.88f)
         AppThemeColors.isFlowGlass -> FlowSurface
+        AppThemeColors.isGameFrame -> FrameSurface
         AppThemeColors.isDark -> LighterDark.copy(alpha = 0.94f)
         else -> WhiteLight.copy(alpha = 0.92f)
     }
@@ -1007,7 +1103,7 @@ val ShelfCatalogChipSurface: Color
 val ShelfCatalogChipSelectedSurface: Color
     get() = ShelfBookTabSurface
 
-/** 藏书阁选中胶囊动态底色（适配四套主题对比度与强调色融合）。 */
+/** 藏书阁选中胶囊动态底色（适配五套主题对比度与强调色融合）。 */
 fun shelfCatalogSelectedChipBg(accent: Color): Color = when {
     AppThemeColors.isGlass || AppThemeColors.isDark -> accent.copy(alpha = 0.28f)
     AppThemeColors.isMilkGlass -> accent.copy(alpha = 0.16f)

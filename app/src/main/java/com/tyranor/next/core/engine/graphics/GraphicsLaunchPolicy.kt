@@ -31,7 +31,7 @@ internal object GraphicsLaunchPolicy {
     /**
      * 内置滤镜宿主所属的滤镜族：Siglus 本体与 RealLive / AVG32 / UK2 共用 `libsiglus.so`
      * （后者走 CPU 帧缓冲 ABI），因此同属 [GraphicsFamily.SIGLUS]；ONScripter 经 vendored
-     * SDL2 胶水代理自成 [GraphicsFamily.ONS]。`null` 表示该引擎没有内置滤镜宿主。
+     * SDL2 胶水代理自成 [GraphicsFamily.ONS]。`null` 表示不经过此辅助函数，其他适配器可直接调用 extras。
      */
     fun launchedFamily(engine: EngineType): GraphicsFamily? = when (engine) {
         EngineType.SIGLUS, EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2 ->

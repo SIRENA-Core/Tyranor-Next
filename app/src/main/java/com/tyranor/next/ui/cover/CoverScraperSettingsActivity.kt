@@ -71,12 +71,14 @@ import com.tyranor.next.core.status.PLAY_STATUS_LOG_TAG
 import com.tyranor.next.core.status.PlayStatusError
 import com.tyranor.next.core.status.PlayStatusException
 import com.tyranor.next.core.status.PlayStatusService
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.SecondaryTextColor
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.ui.common.AppScreenActivity
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.NoRippleButton
@@ -94,7 +96,6 @@ import com.tyranor.next.ui.common.motion.pressSquishGroup
 import com.tyranor.next.ui.common.motion.staggeredEntrance
 import com.tyranor.next.ui.auth.HikarinagiOAuthCallbackActivity
 import com.tyranor.next.theme.AppComponentShape
-import com.tyranor.next.theme.AppComponentCornerRadius
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -370,7 +371,7 @@ internal fun CoverScraperSettingsScreen() {
                             },
                             onNextMoeClearClick = { clearAuthOnIo { NextMoeAuthStore.clear(ctx) } },
                         )
-                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(0).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(0).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                             Column(Modifier.padding(vertical = 4.dp)) {
                                 sources.forEachIndexed { index, source ->
                                     // 以来源为 key：重排时行状态跟着来源走，序号数字滚动
@@ -400,7 +401,7 @@ internal fun CoverScraperSettingsScreen() {
                     }
 
                     item {
-                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(1).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(1).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                             Column(Modifier.padding(vertical = 4.dp)) {
                                 SwitchPreference(
                                     title = stringResource(R.string.cover_only_missing_title),
@@ -425,7 +426,7 @@ internal fun CoverScraperSettingsScreen() {
                     }
 
                     item {
-                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(2).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(2).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -758,7 +759,7 @@ private fun CoverScraperTopBar() {
     AppSecondaryTopBar(
         title = stringResource(R.string.settings_cover_scraper),
         background = Color.Transparent,
-        contentColor = PageTextColor,
+        contentColor = TopBarContentColor,
     )
 }
 

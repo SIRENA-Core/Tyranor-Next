@@ -5,6 +5,7 @@ import com.tyranor.next.core.diagnostics.AppDiagnostics
 import android.content.Context
 import com.core.engine.EnginePrefs
 import com.tyranor.next.core.game.storage.GameOverridePartitions
+import com.tyranor.next.core.game.storage.GameDataKeys
 import com.tyranor.next.core.game.storage.GameOverridesRepository
 import com.tyranor.next.core.engine.runtime.RuntimeModuleSettingsSpec
 import org.json.JSONObject
@@ -268,22 +269,31 @@ object PerGameSettingsStore {
     /** 该游戏是否存在覆盖。 */
     fun hasOverride(context: Context, gameId: String): Boolean {
         if (gameId.isBlank()) return false
-        return GameOverridesRepository.loadRowBlocking(context, gameId) != null
+        return GameOverridesRepository.loadRowBlocking(context, keyOf(context, gameId)) != null
     }
 
+    /** 游戏路径对应的设置键；换过路径的游戏沿用原来的键。 */
+    private fun keyOf(context: Context, gameId: String): String = GameDataKeys.of(context, gameId).settings
+
     /**
-     * 存在单游戏覆盖的游戏 id 列表。
-     *
-     * 用于「删除方案后清理指向它的引用」这类需要反向扫描覆盖的场景。
-     * prefs 镜像按 gameId 为键存储，键集即全部有覆盖的游戏。
+     * 清除全部单游戏覆盖（含离线档案）里字符串字段 [field] 等于 [value] 的引用，例如删除按键方案之后。
+     * prefs 镜像按数据键存储，键集即全部有覆盖的游戏。
      */
-    fun overrideGameIds(context: Context): Set<String> =
-        runCatching { prefs(context).all.keys.toSet() }.getOrDefault(emptySet())
+    fun removeStringReferences(context: Context, field: String, value: String) {
+        val keys = runCatching { prefs(context).all.keys.toSet() }.getOrDefault(emptySet())
+        for (key in keys) {
+            if (strFrom(loadByKey(context, key), field) == value) updateByKey(context, key) { put(field, null as String?) }
+        }
+    }
 
     /** 读取该游戏覆盖 JSON；无则返回空对象。 */
-    fun load(context: Context, gameId: String): JSONObject {
-        if (gameId.isBlank()) return JSONObject()
-        val row = GameOverridesRepository.loadRowBlocking(context, gameId) ?: return JSONObject()
+    fun load(context: Context, gameId: String): JSONObject =
+        if (gameId.isBlank()) JSONObject() else loadByKey(context, keyOf(context, gameId))
+
+    /** 直接按数据键读取，供游戏档案使用。 */
+    internal fun loadByKey(context: Context, key: String): JSONObject {
+        if (key.isBlank()) return JSONObject()
+        val row = GameOverridesRepository.loadRowBlocking(context, key) ?: return JSONObject()
         return runCatching { GameOverridePartitions.assemble(row) }.getOrElse { failure ->
             if (failure is kotlinx.coroutines.CancellationException) throw failure
             AppDiagnostics.record(AppDiagnosticOperation.SETTINGS, "READ_GAME_OVERRIDE", error = failure, warning = true)
@@ -397,7 +407,9 @@ object PerGameSettingsStore {
         spec: RuntimeModuleSettingsSpec,
         overrides: JSONObject,
     ): RuntimeModuleSettingsSaveResult = when (
-        val result = GameOverridesRepository.writeRuntimeModuleSettings(context, gameUri, packageName, spec, overrides)
+        val result = GameOverridesRepository.writeRuntimeModuleSettings(
+            context, gameUri, keyOf(context, gameUri), packageName, spec, overrides,
+        )
     ) {
         GameOverridesRepository.RuntimeSettingsWriteResult.Saved -> RuntimeModuleSettingsSaveResult.Saved
         GameOverridesRepository.RuntimeSettingsWriteResult.GameMissing -> RuntimeModuleSettingsSaveResult.GameMissing
@@ -791,6 +803,10 @@ object PerGameSettingsStore {
 
     /** 清除某游戏全部覆盖，回退到全局默认。 */
     fun clear(context: Context, gameId: String) {
+        if (gameId.isNotBlank()) clearByKey(context, keyOf(context, gameId))
+    }
+
+    internal fun clearByKey(context: Context, gameId: String) {
         if (gameId.isBlank()) return
         GameOverridesRepository.ensureSyncedBlocking(context)
         synchronized(GameOverridesRepository.runtimeModuleSettingsMirrorLock) {
@@ -801,7 +817,10 @@ object PerGameSettingsStore {
 
     /** 在同一把锁内读取最新镜像、修改字段并发布。Room 通过写队列按顺序落库。 */
     private fun update(context: Context, gameId: String, mutate: JSONObject.() -> Unit) {
-        if (gameId.isBlank()) return
+        if (gameId.isNotBlank()) updateByKey(context, keyOf(context, gameId), mutate)
+    }
+
+    private fun updateByKey(context: Context, gameId: String, mutate: JSONObject.() -> Unit) {
         GameOverridesRepository.ensureSyncedBlocking(context)
         synchronized(GameOverridesRepository.runtimeModuleSettingsMirrorLock) {
             val preferences = prefs(context)

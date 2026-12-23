@@ -88,12 +88,42 @@
   （`FlowSurface`）叠在采样的模糊内容上，边缘改用 `glassBorder` 的上、下缘发丝高光，阴影减弱为 0.35；
   平板侧栏同为 13% 白色薄膜面板 + 上、下缘发丝高光（`GlassNavSurface` 仅复古玻璃使用）。
 
+- **游戏画框外观风格（应用设置 → 外观主题 = 游戏画框）**：页面背景为白雾化淡灰场景底图
+  （`drawable-nodpi/bg_game_frame.jpg`，去饱和、柔和低对比）+ 顶部深蓝灰画框带 + 左上深蓝灰楔形 + 全屏细颗粒
+  + 轻暗角（`GameFramePageBackgroundLayer` 静态绘制，无动画，不随主题色变化）；
+  `PageGrey` 透明（`hasPictureBackdrop`），内容区页面级文字用 `PageTextColor`（深蓝灰油墨 `FrameText`），
+  顶部栏标题/返回箭头用 `TopBarContentColor`（画框带上的近白 `FramePageText`，其余外观等于 `PageTextColor`）。
+  `NavWhite` 为近白纸面（`FrameSurface`，约 95%），条目正文用深蓝灰 `TextColor`；
+  `Modifier.glassBorder()` 改为相框分支：纸白外框（`FrameBorderWhite`）+ 内细缝（`FrameBorderSeam`）+ 四角
+  深蓝灰切角缺口（`FrameNotch`），小尺寸组件按短边比例收缩，圆形 / 胶囊等无明显角点的形状自动不显示缺口。
+  弹窗 / 抽屉 / 侧栏面板用与页面同源的场景底图作样式背景（`GameFramePanelBackground`：`bg_game_frame.jpg`
+  + 12% 白纱提亮 + 细颗粒 + 轻暗角，不画顶部深色画框带），弹窗面板四周不加相框描边（`dialogPanelBorder()` 对
+  游戏画框原样返回，与底部抽屉一致，只有纯背景）；面板内条目用 `DialogItemSurface`（`FrameSurface` 纸白相框卡），
+  在淡灰场景上形成与页面一致的白卡层次。页面内条目 / 卡片改用直角（`AppItemShape` / `AppItemCornerRadius`，
+  见下节「组件圆角」）；弹窗、抽屉、按钮、导航、标签栏等其它组件仍只取「应用圆角调整」统一值（默认 15dp）。
+  此模式下「外观模式」不可用（置灰），色调轮盘保持可用。
+  未显式选择样式时，底部导航默认使用「液态玻璃 · 经典」，游戏画框的默认栏体表面为近白纸面 `FrameSurface`，
+  边缘用 `FrameBorderGrey` 冷灰细描边，阴影减弱为 0.35；平板侧栏为 `NavWhite` 纸白面板 + 相框描边；
+  自定义背景图位于场景底图之上、画框带/楔形/颗粒之下（`GameFrameFrameOverlay`），画框带按固定 150dp 深度渐隐；
+  页面背景层（场景底图与自定义背景图）带轻微缓慢晃动（`GameFrameSwayLayer`：两轴漂移约 ±5dp / ±3.5dp、极轻倾斜约 ±0.32°、
+  呼吸缩放约 ±0.6%，基础放大 1.04 留出安全边，约 30fps 在 `graphicsLayer` 绘制阶段读取时间、只失效图层变换不触发重组；
+  系统关闭动画时静止）；深蓝灰画框带、颗粒与暗角固定不动，弹窗/抽屉面板（`GameFramePanelBackground`）不参与晃动；
+  状态栏使用浅色图标（顶部画框带承接状态栏，`AppThemeColors.usesLightStatusBarIcons`）；底部仍是浅色场景/纸白底栏，导航栏保持深色图标（`usesLightNavigationBarIcons` 不含游戏画框）；侧栏布局下侧栏面板让出状态栏高度，避免浅色状态栏图标落在纸白面板上。
+
+- **默认主题与升级展示**：仅在 `CHRISTMAS_EVENT_ENABLED=true` 时启用。关闭后不写入节日默认值或展示版本，已有偏好继续生效。开启时，全新安装（引导未完成）时在启动首帧前把持久化默认值写为游戏画框 + 经典 MD + 主题色调 `#B38327`（`SHOWCASE_THEME_COLOR_HEX`），用户可随时在设置中切换并保存。
+  存量用户升级后首次启动（未记录版本或当前版本号高于 `last_started_version_code`）仅在进程内临时覆盖为游戏画框 + 经典 MD + 主题色调 `#B38327`，
+  不改写磁盘上的 `appearance_style` / `nav_style` / `theme_color` 原值；下次冷启动自动恢复原配置，用户主动切换外观、导航或调色时立即保存其选择并解除对应覆盖。
+  该判定在 `MainActivity` / `AppScreenActivity` 首帧前经 `AppSettingsStore.initUpdateShowcase` 完成，纯函数 `launchThemePolicy` 有 JVM 单测。
+
 - **底部抽屉和面板**沿用共享 `AppBottomSheet` 的取色。默认外观的 `containerColor` 用随深浅变化的 `PageGrey`，复古玻璃用 `GlassPanelSolid`。这两种外观的条目（`AppNavItem` 等）必须传 `NavWhite`，保持页面灰底与白卡的层级。条目用 `PageGrey` 会与默认抽屉背景融为一体（如游戏操作抽屉 `GameActionsSheet`）。
   白雾玻璃使用透明的 `containerColor`，由面板内的 `MilkGlassPanelBackground` 绘制页面底图和白纱，条目用
   `DialogItemSurface`（`MilkItemOnPanel` 45% 白纱；叠加在 50% 面板后与页面条目同亮度），
   仍保持亮面板/亮条目的层级。
   流光玻璃同样使用透明的 `containerColor`，由面板内的 `FlowGlassPanelBackground` 绘制同一张模糊底图与 77% 深暖压暗膜，
   条目用 `DialogItemSurface`（`FlowSurface` 13% 白膜），白字压在半透明薄膜上。
+  游戏画框使用透明的 `containerColor`，由面板内的 `GameFramePanelBackground` 绘制同一张页面背景场景底图
+  + 12% 白纱 + 细颗粒（不画顶部画框带）；条目用 `DialogItemSurface`（`FrameSurface` 纸白），
+  条目保留相框描边，面板四周（弹窗 / 抽屉面板）不加相框描边。
 
 - 游戏操作抽屉的拖拽交接、自绘遮罩和浮层景深见[游戏操作抽屉与浮层景深](ui-motion.md#游戏操作抽屉与浮层景深)。
 
@@ -116,9 +146,12 @@
 
 ## 组件圆角
 
-- 组件统一圆角由应用设置「应用圆角调整」控制（**5–50dp，十档：5/10/15/20/25/30/35/40/45/50，默认 15dp**），默认外观、复古玻璃、白雾玻璃与流光玻璃共用该值；列表项卡片、功能项卡片、弹窗等圆角组件统一引用 `theme/AppShapes.kt`：
+- 组件统一圆角由应用设置「应用圆角调整」控制（**5–50dp，十档：5/10/15/20/25/30/35/40/45/50，默认 15dp**），默认外观、复古玻璃、白雾玻璃、流光玻璃与游戏画框共用该值；弹窗、抽屉、按钮、导航、标签栏等其它圆角组件统一引用 `theme/AppShapes.kt`：
   `AppComponentShape`、Miuix 组件用 `AppComponentCornerRadius`、
   抽屉顶部用 `AppSheetTopShape`；禁止再散落圆角字面量。外观风格不得自带圆角默认值或按风格覆盖该设置。
+  **例外（游戏画框页面条目直角）**：页面内条目 / 卡片（MiuixCard 设置卡、`AppSectionCard` 分组卡、`AppNavItem`、入口卡、游戏卡片、各页面卡片等）统一使用
+  `AppItemShape`（Miuix 用 `AppItemCornerRadius`）——游戏画框外观下为直角（`RectangleShape` / 0dp），
+  其余外观下等于 `AppComponentShape` / `AppComponentCornerRadius`；弹窗、抽屉、按钮、导航、标签栏等其它组件不得援引。
 - 游戏页的瀑布、网格和封面流卡片经 `AppShapes.kt` 的 `gameCardShape` 取值，裁切与玻璃描边共用该形状。「游戏卡片单独圆角」默认关闭，跟随应用圆角；开启后使用保存的独立值。
 
 游戏盒实物轮廓的适用范围见[书架与藏书阁](game-shelf.md#书架与藏书阁)。透镜底栏的专用形状见[动效与窗口规范](ui-motion.md)，应用内提示条与原生按键编辑器的豁免见[公共组件规范](ui-components.md)。
@@ -130,7 +163,7 @@
 - **圆角豁免（悬浮按钮导航）**：「导航栏样式 = 悬浮按钮」后挂载的 `ui/common/FloatingGlassNavButton.kt`
   主按钮与弧上导航项使用 `CircleShape`（圆形是本样式既定形态），为有意设计；该豁免仅限该组件，其余组件不得援引。
   **材质固定为液态玻璃的浅 / 深两档**（浅色 = 白玻璃、深色 = 深色玻璃），**只按 `AppThemeColors.isDark` 取档，
-  不随外观风格（默认 / 复古玻璃 / 白雾玻璃 / 流光玻璃）分档**（本样式自带固定观感，是 3.5 节「组件必须走动态常量」的豁免；
+  不随外观风格（默认 / 复古玻璃 / 白雾玻璃 / 流光玻璃 / 游戏画框）分档**（本样式自带固定观感，是 3.5 节「组件必须走动态常量」的豁免；
   固定色取自 `theme/Color.kt` 的 `FloatingNavGlassSurface` / `FloatingNavGlassSurfaceDark` /
   `GlassUnselected` / `FloatingNavGlassUnselectedDark`，
   沿用原版图标，图标强调色与接近光效跟随主题色，触边使用半透明主题色玻璃覆盖），组件内不得引入 `AppThemeColors` 的**风格**判断（深浅取档是允许且必须的）。

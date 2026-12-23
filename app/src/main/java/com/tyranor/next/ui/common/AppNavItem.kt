@@ -31,8 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.R
-import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.theme.BookSerif
 import com.tyranor.next.theme.CurrentBookPaperPalette
 import com.tyranor.next.theme.DialogItemSurface
@@ -59,7 +59,7 @@ import com.tyranor.next.ui.common.motion.shelfBookMarker
  * 统一规范（详见 AGENTS.md「功能跳转条目统一规范」）：
  * - 所有「功能跳转列」（点击后进入/跳转/打开下一级的条目，如封面来源列表、群聊/频道项等）
  *   必须使用本组件，禁止用手写 Row/Column 拼装、禁止混用 Material 的 ListItem 等。
- * - 排版：圆角统一用 [com.tyranor.next.theme.AppComponentShape]（取「应用圆角调整」值）+ 背景 [containerColor]（默认 [NavWhite]）+ 内边距（纵向 12dp / 横向 16dp）+ 左侧图标 24dp + 右侧箭头，
+ * - 排版：形状统一用 [com.tyranor.next.theme.AppItemShape]（游戏画框为直角，其余取「应用圆角调整」值）+ 背景 [containerColor]（默认 [NavWhite]）+ 内边距（纵向 12dp / 横向 16dp）+ 左侧图标 24dp + 右侧箭头，
  *   标题用 [TextColor]、摘要用半透明辅助色；进入跳转的 icon 一律 `BoldChevronRight`（加粗）。
  * - 背景色约定：页面上条目默认 [NavWhite]（页面背景 PageGrey 灰底白卡）；弹窗内条目传 [com.tyranor.next.theme.DialogItemSurface]，
  *   与弹窗背景形成层次反差（AGENTS.md 界面规范，勿回退 PageGrey——玻璃外观下 PageGrey 透明会丢失卡片层次）。
@@ -154,7 +154,7 @@ fun AppNavItem(
                 scale = if (drawSurface) PressSquishDefaults.CardScale else PressSquishDefaults.RowScale,
                 refuse = true,
             )
-            .clip(AppComponentShape)
+            .clip(AppItemShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = indication,
@@ -162,7 +162,7 @@ fun AppNavItem(
                 onClick = { onClick?.invoke() },
             )
             .let { rowModifier ->
-                if (drawSurface) rowModifier.background(containerColor).glassBorder() else rowModifier
+                if (drawSurface) rowModifier.background(containerColor).glassBorder(AppItemShape) else rowModifier
             }
     }
     Row(

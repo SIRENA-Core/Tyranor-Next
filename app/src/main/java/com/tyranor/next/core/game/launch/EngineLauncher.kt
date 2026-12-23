@@ -12,42 +12,28 @@ import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
-import bridge.KrSafMirror
 import bridge.PrimaryStorageRoot
-import com.akira.tyranoemu.remote.ArtemisActivityClean
-import com.akira.tyranoemu.remote.Kirikiroid134
 import com.akira.tyranoemu.remote.Kirikiroid139
-import com.core.cmvs.CmvsActivity
-import com.core.diagnostics.DiagnosticCode
-import com.core.diagnostics.DiagnosticContext
 import com.core.diagnostics.DiagnosticDetails
 import com.core.diagnostics.DiagnosticSeverity
-import com.core.diagnostics.DiagnosticSource
-import com.core.diagnostics.Diagnostics
-import com.core.engine.ArtemisVersion
-import com.core.engine.EnginePrefs
 import com.core.engine.EngineSessionRegistry
-import com.core.engine.KrkrStartupDialogPolicy
 import com.core.engine.LaunchContract
 import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.core.engine.external.EmulatorLaunchStyle
 import com.tyranor.next.core.engine.external.EmulatorTarget as ExternalEmulatorTarget
-import com.core.fvp.FvpActivity
-import com.core.games.FramebufferGameActivity
-import com.core.krkrsdl3.Krkrsdl3Activity
-import com.core.nativeplugin.NativePluginConstants
 import com.core.nativeplugin.NativeRuntimePack
-import com.core.rpgmaker.RpgMakerActivity
-import com.core.siglus.SiglusActivity
 import com.core.tyrano.TyranoActivity
-import com.core.xsys35.Xs35Activity
-import com.core.xsys4.Xs4Activity
 import com.core.xsys4.Xs4AuditActivity
 import com.core.xsys4.Xs4Entry
-import com.tyranor.next.core.engine.graphics.GraphicsLaunchPolicy
 import com.tyranor.next.core.engine.graphics.putDisabledGraphicsRequest
-import com.tyranor.next.core.engine.graphics.putGraphicsExtras
+import com.tyranor.next.core.engine.graphics.putGraphicsPolicyExtras
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.builtin.BuiltinEngineRegistry
+import com.tyranor.next.core.engine.builtin.BuiltinPrepareRequest
+import com.tyranor.next.core.engine.builtin.BuiltinPrepareResult
+import com.tyranor.next.core.engine.builtin.dispatchBuiltinLaunch
+import com.tyranor.next.core.engine.builtin.ethornellStorageRoot
+import com.tyranor.next.core.engine.builtin.putXs4LaunchOptions
 import com.tyranor.next.core.engine.external.ExternalEmulatorLauncher
 import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
 import com.tyranor.next.core.engine.external.ExternalEngineLaunchRequest
@@ -63,14 +49,11 @@ import com.tyranor.next.core.engine.runtime.RuntimeModuleLaunchResult
 import com.tyranor.next.core.engine.runtime.RuntimeModuleRegistry
 import com.tyranor.next.core.game.manual.AndroidAppGames
 import com.tyranor.next.core.game.model.GamePathUtils
-import com.tyranor.next.core.game.model.EthornellPaths
+import com.tyranor.next.core.game.dossier.GameDossiers
 import com.tyranor.next.core.game.model.ScanGame
-import com.tyranor.next.core.game.playtime.GamePlaytimeRepository
 import com.tyranor.next.core.game.storage.SystemNnnCopyStore
 import com.tyranor.next.core.game.storage.SystemNnnGameDirectory
 import com.tyranor.runtime.systemnnn.SystemNnnHost
-import com.tyranor.next.core.game.model.Xs35Paths
-import com.tyranor.next.core.game.model.Xs4Paths
 import com.tyranor.next.core.game.save.GameSaveException
 import com.tyranor.next.core.game.save.GameSaveManager
 import com.tyranor.next.core.game.save.RpgSaveFormat
@@ -89,17 +72,13 @@ import com.tyranor.next.core.game.save.sync.missingRequiredSaveKey
 import com.tyranor.next.core.game.save.sync.requiresPhysicalSaveHandoff
 import com.tyranor.next.core.game.save.sync.storagePermissionCandidate
 import com.tyranor.next.core.game.save.sync.withSaveSyncLaunchAdmission
-import com.tyranor.next.core.game.scan.EngineScanner
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.game.storage.AllFilesAccess
-import com.tyranor.next.core.game.storage.EngineDetectionRepository
-import com.tyranor.next.core.game.scan.GameDirFingerprint
 import com.tyranor.next.core.game.scan.RenPyVersionDetector
 import com.tyranor.next.core.settings.AppIconSwitcher
 import com.tyranor.next.core.settings.AppSettingsStore
 import com.tyranor.next.core.settings.GraphicsCapabilities
 import com.tyranor.next.core.settings.GraphicsFamily
-import com.tyranor.next.core.settings.GraphicsSettings
 import com.tyranor.next.core.input.InputRemapRepository
 import com.tyranor.next.core.settings.EffectiveEngineSettings
 import com.tyranor.next.core.settings.EngineSettingsResolver
@@ -109,21 +88,16 @@ import com.tyranor.next.core.settings.ResolvedEngineSettings
 import com.tyranor.next.core.theme.ThemeColorPayload
 import com.tyranor.next.core.theme.ThemeColorPayloadStore
 import com.tyranor.next.core.unpack.ArtemisPfsUnpacker
-import com.yuri.onscripter.ONScripter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.nio.charset.Charset
 import java.nio.file.Files
 import java.util.Collections
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -133,9 +107,6 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object EngineLauncher {
     private const val TAG = "EngineLauncher"
-    private val HOST_REPLACED = DiagnosticCode("APP_HOST_REPLACED", DiagnosticSource.APP, "LAUNCH", "EXIT", DiagnosticSeverity.INFO)
-    private const val KR_LEGACY_PATCH_MARKER = "// TYRANOR_NEXT_KRKR_LEGACY_PATCH_V1"
-    private const val KR_FBF_STEAM_STUB_MARKER = "// TYRANOR_NEXT_FBF_STEAM_STUB_V1"
 
     /** 承载输入重映射（虚拟按键 + 手柄映射）的 Web 系引擎：旧触屏手柄数据迁移仅对这些引擎触发。 */
     private val WEB_INPUT_ENGINES = setOf(
@@ -146,11 +117,6 @@ object EngineLauncher {
     // 前台兜底回写：引擎 finish 后约 500ms 才杀进程，轮询等待其退出的间隔与上限
     private const val SESSION_EXIT_POLL_MS = 400L
     private const val SESSION_EXIT_MAX_ATTEMPTS = 8
-    private val ARTEMIS_DEFAULT_FALLBACK_CHAIN = listOf(
-        EngineSettingsStore.ART_ENGINE_V2,
-        EngineSettingsStore.ART_ENGINE_V1,
-        EngineSettingsStore.ART_ENGINE_V6,
-    )
 
     /** 支持的引擎列表（用于引擎页展示）。按名称长度从大到小排列。 */
     val supportedEngines: List<EngineType> = listOf(
@@ -185,10 +151,9 @@ object EngineLauncher {
         EngineType.MINORI,
         EngineType.MAJIRO,
         EngineType.N2SYSTEM,
-        // YURIS 走外置宿主；CatSystem2 / PC 仍经外置 Winlator（GAL 分组），引擎页条目点击进入引擎专属弹窗
+        // YURIS 走外置宿主；CatSystem2 经外置 Winlator（GAL 分组），引擎页条目点击进入引擎专属弹窗
         EngineType.YURIS,
         EngineType.CATSYSTEM2,
-        EngineType.PC,
         // PSP/Switch 不参与内置/外置 APK 链路，仅用于引擎页「主机系列」展示与外置模拟器跳转
         EngineType.PSP,
         EngineType.NINTENDO_SWITCH,
@@ -227,6 +192,10 @@ object EngineLauncher {
                 }
                 module
             } else null
+            // 同一路径上一份档案的存档没收走之前不启动，避免新游戏读到或改写它。
+            if (!GameDossiers.settleSaves(context, entry)) {
+                return@withLaunchDiagnostics LaunchResult.Failure.SavePreparationFailed(SaveSyncError.SAVE_UNAVAILABLE)
+            }
             suspend fun launchAdmitted(): LaunchResult? = try {
                 withSaveSyncLaunchAdmission(
                     resolve = { SaveSyncRuntime.launchAdmission(context, entry) },
@@ -352,7 +321,7 @@ object EngineLauncher {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     putExtra(LaunchContract.ORIGIN_MODE, true)
                     putExtra(LaunchContract.UI_LANGUAGE_TAG, AppLocaleController.engineUiLanguageTag(app))
-                    putGraphicsSettings(
+                    putGraphicsPolicyExtras(
                         EngineSettingsStore.getGraphicsSettings(app, GraphicsFamily.KR),
                         GraphicsCapabilities.forRuntime(GraphicsFamily.KR, EngineSettingsStore.KERNEL_KIRIKIRI2),
                     )
@@ -428,8 +397,8 @@ object EngineLauncher {
         allowXs4LegacyImport: Boolean,
         onDispatched: () -> Unit,
     ): LaunchResult {
-        // 未知引擎（含第三方运行时模块卸载/禁用后的降级条目）不再落入 Tyrano 宿主兜底；请用户重新扫描。
-        if (game.engine == EngineType.UNKNOWN) return LaunchResult.Failure.EngineUnknown
+        // 旧 PC 条目和未知引擎（含第三方运行时模块卸载/禁用后的降级条目）不再落入 Tyrano 宿主兜底；请用户重新扫描。
+        if (game.engine == EngineType.UNKNOWN || game.engine == EngineType.PC) return LaunchResult.Failure.EngineUnknown
         val diagnostics = LaunchDiagnostics.current()
         if (game.engine == EngineType.ETHORNELL) {
             currentCoroutineContext().ensureActive()
@@ -453,7 +422,7 @@ object EngineLauncher {
             return launchRuntimeModule(context, game, runtimeModule, expectedSaveDirectoryKey, onDispatched)
         }
         // 外置模拟器跳转：PSP / Switch 为 ROM 文件型（不解析目录），
-        // CatSystem2 / 手动添加的 PC 为 Windows 游戏（目录 + 主 exe，经 Winlator 挂载目录）。
+        // CatSystem2 为 Windows 游戏（目录 + 主 exe，经 Winlator 挂载目录）。
         // 已有外置 APK 模块的引擎（含 YU-RIS）优先走原生宿主，不再落入 Winlator。
         ExternalEmulatorRegistry.forEngine(game.engine)
             ?.takeUnless { ExternalEngineModuleRegistry.isExternalEngine(game.engine) }
@@ -540,9 +509,9 @@ object EngineLauncher {
         // SystemNNN already admitted its selected root; an app-private imported copy needs no broad grant.
         if (game.engine != EngineType.SYSTEMNNN) requestGameStorageAccess(context, game, path)?.let { return it }
         if (path == null) return LaunchResult.Failure.GameDirUnresolved
-        if (game.engine == EngineType.ETHORNELL) {
-            prepareEthornell(context, game, path, settings)?.let { return it }
-        }
+        // Ethornell 的资源根/字体/存档准备由 ethornellAdapter 在下方统一 prepareLaunch 执行；
+        // 此前的插件保障对 ETHORNELL 直接返回 null，存档互通仅 RPG Web 系，KR 镜像/存档目录及
+        // XS/CMVS/SoftPAL/Web 输入迁移分支均与 ETHORNELL 互斥，执行顺序等效。
         EnginePluginBootstrap.ensureForLaunch(context, game.engine)?.let {
             return LaunchResult.Failure.PluginBootstrapFailed(it)
         }
@@ -576,77 +545,21 @@ object EngineLauncher {
                 Log.w(TAG, "rpg save interop sync failed uri=${game.uri}", t)
             }
         }
-        val krSafMirror = if (
-            game.engine == EngineType.KIRIKIRI && GamePathUtils.isRemovableStoragePath(path)
-        ) {
-            try {
-                withContext(Dispatchers.IO) {
-                    KrSafMirror.prepare(context.applicationContext, game.uri, path)
-                }
-            } catch (ce: CancellationException) {
-                throw ce // 取消不是启动失败，原样传播给调用方
-            } catch (t: Throwable) {
-                Log.e(TAG, "prepare KRKR SAF mirror failed uri=${game.uri}", t)
-                // 只把类型化阶段交给 UI：底层异常 message 是给日志的排查线索，
-                // 不该当作界面文案（AGENTS.md 错误协议）。
-                // 非 PrepareException 的未知异常一律按「创建失败」上报（名称留空，
-                // UI 回落到「未知路径」），因为此时连失败发生在哪一步都无法断言
-                val failure = t as? KrSafMirror.PrepareException
-                return LaunchResult.Failure.KrkrMirrorPrepareFailed(
-                    stage = when (failure?.stage) {
-                        KrSafMirror.Stage.SOURCE_UNRESOLVED -> MirrorPrepareStage.SOURCE_UNRESOLVED
-                        KrSafMirror.Stage.EMPTY_MIRROR -> MirrorPrepareStage.EMPTY_MIRROR
-                        else -> MirrorPrepareStage.CREATE_FAILED
-                    },
-                    name = failure?.name,
-                )
-            }
-        } else {
-            null
-        }
-        if (game.engine == EngineType.KIRIKIRI) {
-            if (krSafMirror != null) {
-                val saveDir = File(krSafMirror.mirrorRoot, "savedata")
-                if (!saveDir.isDirectory && !saveDir.mkdirs()) {
-                    return LaunchResult.Failure.KrkrMirrorSaveDirFailed(saveDir.absolutePath)
-                }
-            } else {
-                ensureKrSaveDir(context, game, path, settings)?.let { return it }
-            }
-        }
-        // System35（xsystem35）：独立存档目录缺失时预创建，失败即类型化返回（不回退游戏根）
-        if (game.engine == EngineType.XSYS35) {
-            ensureXs35SaveDir(context, path, settings)?.let { return it }
-        }
-        if (game.engine == EngineType.XSYS4) {
-            preflightXs4(context, path, game.launchFile)?.let { return it }
-            val saveDir = resolveXs4SaveDir(context, path, game.launchFile, settings)
-                ?: return LaunchResult.Failure.Xs4SaveDirUnavailable(null)
-            ensureXs4SaveDir(saveDir)?.let { return it }
-            if (allowXs4LegacyImport && expectedSaveDirectoryKey == SAVE_DIRECTORY_KEY_PREFIX + saveDir.canonicalPath) {
-                try {
-                    val caller = currentCoroutineContext()
-                    GameSaveManager(context).importLegacyXs4SavesOnLaunch(game, File(path), saveDir, caller::ensureActive)
-                } catch (failure: GameSaveException) {
-                    Log.w(TAG, "System4 legacy save migration can be retried in save management", failure)
-                }
-            }
-        }
-        // CMVS（cmvs-rs）：NativeActivity + loader；启动前固定顶层 launch.cfg，禁止旧实例复用
-        val cmvsToken = if (game.engine == EngineType.CMVS) {
-            if (CmvsLaunchFiles.isRunning(context)) {
-                return LaunchResult.Failure.CmvsAlreadyRunning
-            }
-            val cmvsFont = CmvsLaunchFiles.ensureFont(context, settings.cmvsFont)
-            val cmvsFace = settings.cmvsFontFace
-            CmvsPreflight.check(context, game, File(path), cmvsFont, cmvsFace)?.let { return it }
-            if (cmvsFont == null) return LaunchResult.Failure.CmvsFontUnavailable
-            val token = java.util.UUID.randomUUID().toString()
-            if (!CmvsLaunchFiles.write(context, game, File(path), cmvsFont, cmvsFace, settings.cmvsProfile, token)) {
-                return LaunchResult.Failure.CmvsLaunchConfigUnavailable
-            }
-            token
-        } else null
+        // System35 / System4 / CMVS / Ethornell / Kirikiri 宿主专属前置准备（存档目录预创建、预检、旧档导入、
+        // CMVS 配置、Ethornell 资源/字体/存档准备及 KR SAF 镜像/存档目录准备）由已迁移适配器在原时点执行，
+        // 保持失败类型、日志与取消语义。
+        val prepared = BuiltinEngineRegistry.migrated[game.engine]?.prepareLaunch(
+            context = context,
+            game = game,
+            path = path,
+            settings = settings,
+            request = BuiltinPrepareRequest(
+                expectedSaveDirectoryKey = expectedSaveDirectoryKey,
+                allowLegacySaveImport = allowXs4LegacyImport,
+            ),
+        ) ?: BuiltinPrepareResult()
+        prepared.failure?.let { return it }
+        val cmvsToken = prepared.dispatchToken
         // SoftPAL（sena-rs）固定写 <游戏根>/save，与存档管理共用可用性判断。
         if (game.engine == EngineType.SOFTPAL && !GameSaveManager.softpalSaveLocation(File(path)).available) {
             return LaunchResult.Failure.SenaSaveLocationUnavailable
@@ -674,65 +587,32 @@ object EngineLauncher {
                 diagnostics?.record("INPUT_MIGRATION_FAILED", "PREPARE", DiagnosticSeverity.WARN, DiagnosticDetails.fromException(t))
             }
         }
-        // 阻塞准备（镜像/overlay/PFS）完成后统一检查取消：已取消则不执行任何启动副作用
-        currentCoroutineContext().ensureActive()
-        // 大体积引擎运行库（siglus / fvp / ethornell / krkrsdl3 / ijk / xsystem）首启从 assets 解压到应用私有目录；
-        // IJK 只服务视频覆盖层（OnsIjkVideoView / VideoViewActivity 自带「视频失败不影响游戏本体」的
-        // 降级路径），解压失败只记日志继续启动；其余分片是引擎本体依赖，失败即类型化返回。
-        // 复用 launch() 的 IO 调度，宿主进程只按绝对路径加载已解压的 .so。
-        for (packId in engineRuntimePacksFor(game.engine, settings)) {
-            if (NativeRuntimePack.ensure(context.applicationContext, packId)) continue
-            if (packId == NativeRuntimePack.PACK_IJK) {
-                Log.w(TAG, "IJK runtime pack unavailable, launching without video overlay uri=${game.uri}")
-                diagnostics?.record("VIDEO_RUNTIME_UNAVAILABLE", "PREPARE", DiagnosticSeverity.WARN)
-                continue
-            }
-            Log.w(TAG, "engine runtime pack unavailable pack=$packId uri=${game.uri}")
-            return LaunchResult.Failure.EngineLibraryPackFailed(packId)
-        }
-        return try {
-            val intent = buildIntent(context, game.engine, path, game, patchChoice, krSafMirror, settings).apply {
-                putExtra(LaunchContract.ROOT_URI, game.uri)
-                diagnostics?.attach(this)
-                cmvsToken?.let { putExtra(LaunchContract.CMVS_LAUNCH_TOKEN, it) }
-                if (GamePlaytimeRepository.supports(game.engine) && game.uri.isNotBlank()) {
-                    val wallStartedAt = System.currentTimeMillis()
-                    val sessionOrder = GamePlaytimeRepository.nextSessionOrder(context, wallStartedAt)
-                    putExtra(LaunchContract.PLAYTIME_SESSION_ID, java.util.UUID.randomUUID().toString())
-                    putExtra(LaunchContract.PLAYTIME_SESSION_STARTED_AT, sessionOrder)
-                    putExtra(LaunchContract.PLAYTIME_SESSION_WALL_STARTED_AT, wallStartedAt)
+        // 阻塞准备（镜像/overlay/PFS）完成后进入内置分发：取消检查、运行库准备、Intent 共享附加、
+        // 启动前取消检查与 CMVS 回查由 BuiltinLaunchCoordinator.kt 统一按原顺序执行。
+        // Artemis 的补丁/Android 设置/版本选择由适配器 buildDispatchIntent 在原构建时点执行。
+        return dispatchBuiltinLaunch(
+            context = context,
+            game = game,
+            settings = settings,
+            diagnostics = diagnostics,
+            cmvsToken = cmvsToken,
+            onDispatched = onDispatched,
+            buildIntent = {
+                val adapter = requireNotNull(BuiltinEngineRegistry.migrated[game.engine]) {
+                    "Missing built-in adapter for ${game.engine}"
                 }
-            }
-            // Intent 组装后、真正拉起引擎前最后一次确认，取消后不 startActivity
-            currentCoroutineContext().ensureActive()
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (game.engine == EngineType.ETHORNELL) {
-                intent.putExtra(LaunchContract.ETHORNELL_DISPATCH_TOKEN, EthornellOperationGate.issue(context, game.uri))
-            }
-            val dispatchedAt = System.currentTimeMillis()
-            context.startActivity(intent)
-            if (cmvsToken != null) {
-                // 宿主进程与 App 解耦；即使用户离开本页/启动协程被取消，也要把失败送到常驻 UI。
-                val error = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                    kotlinx.coroutines.delay(1800)
-                    readCmvsDiagnosticFailure(context.filesDir, cmvsToken, dispatchedAt)
+                val built = adapter.buildDispatchIntent(context, game, path, settings, patchChoice, prepared)
+                val intent = built.intent
+                if (built.failure == null && intent != null) {
+                    applyPlayerPresentation(context, game, intent)
+                    built.afterPresentation?.invoke(context)
+                    adapter.beforeDispatch(context, game, path, settings)
                 }
-                if (error != null) {
-                    diagnostics?.cmvsErrorReportedByHost = error.reported
-                    diagnostics?.cmvsErrorUnassociated = !error.associated
-                    val failure = LaunchResult.Failure.CmvsInitFailed(error.code)
-                    LaunchFailureBus.publish(failure)
-                    return failure
-                }
-            }
-            completeLaunch(context, game, onDispatched)
-        } catch (ce: CancellationException) {
-            throw ce // 取消不是启动失败，原样传播给调用方
-        } catch (_: ArtemisSettingsUnavailableException) {
-            LaunchResult.Failure.ArtemisSettingsUnavailable
-        } catch (e: Exception) {
-            LaunchResult.Failure.StartFailed(e.message)
-        }
+                built
+            },
+            classifyFailure = { error -> LaunchResult.Failure.StartFailed(error.message) },
+            complete = { dispatched -> completeLaunch(context, game, dispatched) },
+        )
     }
 
     /**
@@ -1160,7 +1040,7 @@ object EngineLauncher {
         }
     }
 
-    /** 目录等价判定：优先 canonicalPath，失败退回字符串比较（与 stopOppositeRpgHost 同策略）。 */
+    /** 目录等价判定：优先 canonicalPath，失败退回字符串比较。 */
     private fun samePath(a: String, b: String): Boolean = try {
         File(a).canonicalPath == File(b).canonicalPath
     } catch (_: Throwable) {
@@ -1336,176 +1216,7 @@ object EngineLauncher {
             GamePathUtils.isRemovableStoragePath(normalized)
     }
 
-    /** 引擎 → 随包运行库分片；空表示该引擎的运行库仍直接放在 APK `lib/` 内。 */
-    private fun engineRuntimePacksFor(
-        engine: EngineType,
-        settings: ResolvedEngineSettings,
-    ): List<String> = buildList {
-        when (engine) {
-            EngineType.SIGLUS,
-            EngineType.REALLIVE,
-            EngineType.AVG32,
-            EngineType.UK2 -> add(NativeRuntimePack.PACK_SIGLUS)
-
-            EngineType.FVP -> add(NativeRuntimePack.PACK_FVP)
-
-            EngineType.ETHORNELL -> add(NativeRuntimePack.PACK_ETHORNELL)
-
-            EngineType.CMVS -> add(NativeRuntimePack.PACK_CMVS)
-            EngineType.SOFTPAL -> add(NativeRuntimePack.PACK_SENA)
-            EngineType.SYSTEMNNN -> add(NativeRuntimePack.PACK_SYSTEMNNN)
-
-            // 视频播放（ONS 覆盖层 / Artemis VideoView）依赖 IJK 三件套。
-            EngineType.ONS,
-            EngineType.ARTEMIS -> add(NativeRuntimePack.PACK_IJK)
-
-            EngineType.XSYS35,
-            EngineType.XSYS4 -> add(NativeRuntimePack.PACK_XSYSTEM)
-
-            EngineType.KIRIKIRI -> if (settings.krKernel == EngineSettingsStore.KERNEL_KRKRSDL3) {
-                add(NativeRuntimePack.PACK_KRKRSDL3)
-            }
-
-            else -> Unit
-        }
-    }
-
-    /** 构建引擎 Intent；path 为真实文件路径。
-     *  字体偏好契约：`default_font`（全局作用域下空串=引擎按所有权标记清理残留；
-     *  游戏作用域下空串=写空 Item 表示内置字体，仅该游戏回落内置）与
-     *  `force_default_font`（false 写 "0"）**必须无条件注入**——引擎侧
-     *  applyFontPreferences 仅在 hasExtra 时执行写入/清理，缺省会让
-     *  引擎配置里的旧值永久残留（issue #74）。 */
-    private fun buildIntent(
-        context: Context,
-        engine: EngineType,
-        path: String,
-        game: ScanGame,
-        patchChoice: ArtemisPatchChoice? = null,
-        krSafMirror: KrSafMirror.Prepared? = null,
-        settings: ResolvedEngineSettings,
-    ): Intent {
-        val intent = when (engine) {
-            EngineType.KIRIKIRI ->
-                buildKirikiriIntent(context, path, game, krSafMirror, settings)
-
-            EngineType.ONS -> {
-                val ons = settings.ons
-                val args = ArrayList<String>()
-                args.add("--root")
-                args.add(path)
-                args.add("--font")
-                args.add(if (path.endsWith("/")) "${path}default.ttf" else "$path/default.ttf")
-                args.add(if (ons.stretchFull) "--fullscreen2" else "--fullscreen")
-                if (ons.disableVideo) args.add("--no-video")
-                args.add("--enc:" + EngineSettingsStore.normalizeEncoding(ons.encoding))
-                val saveDir = if (ons.scopedSaveDir) {
-                    val external = context.getExternalFilesDir(null) ?: context.filesDir
-                    File(File(external, "save"), File(path).name)
-                } else {
-                    File(path, "save")
-                }
-                val saveDirReady = saveDir.isDirectory ||
-                    saveDir.mkdirs() ||
-                    (!ons.scopedSaveDir && createSafDirectoryForStoragePath(context, saveDir.absolutePath))
-                if (!saveDirReady) {
-                    Log.w(TAG, "ONS save dir not created before launch, still passing --save-dir=${saveDir.absolutePath}")
-                }
-                args.add("--save-dir")
-                args.add(saveDir.absolutePath)
-                Log.i(TAG, "ONS launch scopedSaveDir=${ons.scopedSaveDir} saveDir=${saveDir.absolutePath} ready=$saveDirReady")
-                if (ons.sharpness) {
-                    args.add("--sharpness")
-                    args.add(safeSharpnessValue(ons.sharpnessValue))
-                }
-                Intent(context, ONScripter::class.java).apply {
-                    putStringArrayListExtra(LaunchContract.GAME_ARGS, args)
-                    putExtra(LaunchContract.GAME_URI, Uri.fromFile(java.io.File(path)).toString())
-                    putExtra(LaunchContract.PATH, path)
-                    putExtra(LaunchContract.GAME_PATH, path)
-                    putExtra(LaunchContract.ROOT_URI, game.uri)
-                    putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-                    putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_ONS)
-                    putExtra(LaunchContract.IGNORE_CUTOUT, ons.ignoreCutout)
-                    putLaunchedGraphicsSettings(game.engine, settings)
-                }
-            }
-
-            EngineType.TYRANO,
-            EngineType.RPG_MV,
-            EngineType.RPG_MZ,
-            EngineType.VN,
-            EngineType.WEB_OTHER -> buildWebIntent(context, path, game, settings)
-
-            EngineType.ARTEMIS -> buildArtemisIntent(context, path, game, patchChoice, settings)
-
-            EngineType.SIGLUS -> buildSiglusIntent(context, path, game, settings)
-
-            EngineType.REALLIVE,
-            EngineType.AVG32,
-            EngineType.UK2 -> buildFramebufferIntent(context, path, game, settings)
-
-            EngineType.XSYS35 -> buildXs35Intent(context, path, game, settings)
-
-            EngineType.XSYS4 -> buildXs4Intent(context, path, game, settings)
-            EngineType.SYSTEMNNN -> SystemNnnHost.createLaunchIntent(
-                context, File(path), game.title, game.uri, settings.systemNnnFullscreen, settings.systemNnnReadingSize,
-                settings.systemNnnExeAnalysis, settings.systemNnnDebugMode,
-            ).apply {
-                // The engine keeps no copy identity; pass the original directory as the legacy key.
-                SystemNnnGameDirectory.resolve(game.uri)?.absolutePath?.let {
-                    putExtra(LaunchContract.RUNTIME_MODULE_SOURCE_IDENTITY_PATH, it)
-                }
-            }
-
-            EngineType.FVP -> buildFvpIntent(context, path, game, settings)
-            EngineType.ETHORNELL -> buildEthornellIntent(context, path, game, settings)
-            EngineType.CMVS -> buildCmvsIntent(context, path, game)
-            EngineType.SOFTPAL -> buildSenaIntent(context, path, game, settings)
-
-            EngineType.RPGMAKER,
-            EngineType.RENPY,
-            EngineType.RUFFLE,
-            EngineType.GODOT3,
-            EngineType.GODOT4,
-            EngineType.IMPACTO,
-            EngineType.EASYRPG,
-            EngineType.SHIINARIO,
-            EngineType.AGE,
-            EngineType.MINORI,
-            EngineType.MAJIRO,
-            EngineType.N2SYSTEM,
-            EngineType.YURIS -> error("${engine.displayName} is handled by external engine launcher")
-
-            EngineType.RUNTIME_MODULE -> error("${engine.displayName} is handled by RuntimeModuleLauncher")
-
-            // CatSystem2 / PC 由外置 Winlator 承载，在 launchInternalChecked 前置分流，不会走到这里
-            EngineType.CATSYSTEM2,
-            EngineType.PC -> error("${engine.displayName} is handled by ExternalEmulatorLauncher")
-
-            // PSP / Switch 由外置模拟器跳转承载，在 launchInternalChecked 前置分流，不会走到这里
-            EngineType.PSP,
-            EngineType.NINTENDO_SWITCH -> error("${engine.displayName} is handled by ExternalEmulatorLauncher")
-
-            // 手动添加的安卓应用按包名直接跳转，在 launchInternalChecked 前置分流，不会走到这里
-            EngineType.ANDROID_APP -> error("${engine.displayName} is handled by Android app launch")
-
-            EngineType.UNKNOWN -> Intent(context, TyranoActivity::class.java).apply {
-                putExtra(LaunchContract.PATH, path)
-                putExtra(LaunchContract.GAME_PATH, path)
-                putExtra(LaunchContract.ROOT_URI, game.uri)
-                putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-                putExtra(LaunchContract.TYPE, "Tyrano")
-                // 输入重映射的逐游戏开关按 gameId 查询；不传会让宿主回落到目录路径，
-                // 与本游戏的单游戏设置（键为 uri）对不上而始终取全局值
-                putExtra(LaunchContract.RPG_MAKER_MOD_GAME_ID, game.uri)
-            }
-        }
-        applyPlayerPresentation(context, game, intent)
-        return intent
-    }
-
-    private fun applyPlayerPresentation(context: Context, game: ScanGame, intent: Intent) {
+    internal fun applyPlayerPresentation(context: Context, game: ScanGame, intent: Intent) {
         if (!intent.hasExtra(LaunchContract.GRAPHICS_FILTER_CHAIN)) intent.putDisabledGraphicsRequest()
         intent.putExtra(LaunchContract.ORIENTATION, LaunchOrientationMonitor.resolvePlayerOrientation(context))
         intent.putExtra(LaunchContract.UI_LANGUAGE_TAG, AppLocaleController.engineUiLanguageTag(context))
@@ -1560,9 +1271,9 @@ object EngineLauncher {
     }
 
     /**
-     * Windows 游戏（CatSystem2 / 手动添加的 PC）经外置 Winlator 启动：解析游戏目录真实路径 →
+     * Windows 游戏（CatSystem2）经外置 Winlator 启动：解析游戏目录真实路径 →
      * 解析主 exe（`launchFile` 优先）→ 交给 Winlator 挂载目录（自动空闲盘符）并按相对文件名启动。
-     * 运行参数由 Winlator 管理，主 App 只负责识别与跳转。
+     * 合并全局和单游戏参数后交给 Winlator。
      *
      * YU-RIS 不会到这里：它已有外置 APK 模块，在调用方的
      * `ExternalEngineModuleRegistry.isExternalEngine` 分流处就被排除。
@@ -1604,75 +1315,6 @@ object EngineLauncher {
         return LaunchResult.Failure.ExternalEmulatorFailed(result)
     }
 
-    /**
-     * Siglus 启动：真实路径 + 语言覆盖 + 标题回写定位哈希。
-     * 存档目录由引擎固定为 `<游戏根>/savedata`（一期不支持独立存档）。
-     */
-    private fun buildSiglusIntent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-        settings: ResolvedEngineSettings,
-    ): Intent = Intent(context, SiglusActivity::class.java).apply {
-        putGraphicsSettings(settings.siglusGraphics, GraphicsCapabilities.forRuntime(GraphicsFamily.SIGLUS))
-        putExtra(LaunchContract.PATH, path)
-        putExtra(LaunchContract.GAME_PATH, path)
-        putExtra(LaunchContract.PROJECT_ROOT, path)
-        putExtra(LaunchContract.GAME_DIR, path)
-        putExtra(LaunchContract.ROOT_URI, game.uri)
-        putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-        putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_SIGLUS)
-        val language = settings.siglusLanguage
-        if (!language.isNullOrBlank() && language != EngineSettingsStore.SIGLUS_LANGUAGE_AUTO) {
-            putExtra(LaunchContract.SIGLUS_LANGUAGE, language)
-        }
-        val pathHash = Integer.toHexString(path.hashCode())
-        putExtra(LaunchContract.SIGLUS_PATH_HASH, pathHash)
-        // 标题回写登记：宿主写 GAMENAME，app 侧导入时需要 uri 与目录名（判断是否用户改过名）
-        context.applicationContext
-            .getSharedPreferences(EnginePrefs.APP_PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(EnginePrefs.KEY_SIGLUS_URI_PREFIX + pathHash, game.uri)
-            .putString(EnginePrefs.KEY_SIGLUS_DEFAULT_TITLE_PREFIX + pathHash, File(path).name)
-            .apply()
-    }
-
-    /**
-     * RealLive / AVG32 / UK2 启动：真实路径 + 引擎 id + 文本编码。
-     * 存档目录由引擎固定写入游戏目录（AVG32 = `SAVE.INI`；RealLive = `savedata_rs`；
-     * UK2 = `FLAGnn.DAT`），一期不支持独立存档。
-     */
-    private fun buildFramebufferIntent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-        settings: ResolvedEngineSettings,
-    ): Intent = Intent(context, FramebufferGameActivity::class.java).apply {
-        // RealLive / AVG32 / UK2 与 Siglus 共用同一 libsiglus.so 运行库并走 CPU 帧缓冲 ABI，
-        // 滤镜设置与单游戏覆盖键沿用 Siglus，不另立偏好键。
-        putLaunchedGraphicsSettings(game.engine, settings)
-        putExtra(LaunchContract.PATH, path)
-        putExtra(LaunchContract.GAME_PATH, path)
-        putExtra(LaunchContract.PROJECT_ROOT, path)
-        putExtra(LaunchContract.GAME_DIR, path)
-        putExtra(LaunchContract.ROOT_URI, game.uri)
-        putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-        putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_FRAMEBUFFER)
-        putExtra(LaunchContract.GAMES_ENGINE, framebufferEngineId(game.engine))
-        val nls = settings.fbNls
-        if (nls.isNotBlank() && nls != EngineSettingsStore.FB_NLS_AUTO) {
-            putExtra(LaunchContract.GAMES_NLS, nls)
-        }
-    }
-
-    /** EngineType → 上游 `game_fb_open` 的 engine id（未知/歧义时交给引擎按内容自动探测）。 */
-    private fun framebufferEngineId(engine: EngineType): String? = when (engine) {
-        EngineType.REALLIVE -> "reallive"
-        EngineType.AVG32 -> "avg32"
-        EngineType.UK2 -> "uk2"
-        else -> null
-    }
-
     /** Restore a live task without re-reading changed settings/resources or sending a new game payload. */
     private fun restoreEthornell(context: Context, game: ScanGame): LaunchResult {
         return try {
@@ -1694,217 +1336,6 @@ object EngineLauncher {
         }
     }
 
-    /** Resolve the resource volume before preparing the fixed game-local save directory. */
-    private fun ethornellStorageRoot(path: String): File? {
-        val primaryRoot = PrimaryStorageRoot.get()
-        if (path == primaryRoot || path.startsWith("$primaryRoot/")) return File(primaryRoot)
-        if (path == "/storage/emulated/0" || path.startsWith("/storage/emulated/0/")) return File("/storage/emulated/0")
-        if (!path.startsWith("/storage/")) return null
-        val volume = path.removePrefix("/storage/").substringBefore('/')
-        if (!Regex("[A-Za-z0-9_-]+").matches(volume)) return null
-        return File("/storage/$volume")
-    }
-
-    private fun prepareEthornell(
-        context: Context, game: ScanGame, path: String, settings: ResolvedEngineSettings,
-    ): LaunchResult.Failure? {
-        fun failed(error: EthornellPrepareError) = LaunchResult.Failure.EthornellPrepareFailed(error)
-        var stage = EthornellPrepareError.RESOURCE_ROOT
-        return try {
-            val root = File(path).canonicalFile
-            if (Uri.parse(game.uri).scheme == "content") {
-                val allowed = ethornellStorageRoot(path)?.canonicalFile ?: return failed(EthornellPrepareError.RESOURCE_ROOT)
-                if (!root.toPath().startsWith(allowed.toPath())) return failed(EthornellPrepareError.RESOURCE_ROOT)
-            }
-            if (!root.isDirectory || !root.canRead()) return failed(EthornellPrepareError.RESOURCE_ROOT)
-            if (EngineScanner.detectEngine(root).engine != EngineType.ETHORNELL) return failed(EthornellPrepareError.BOOTSTRAP)
-            stage = EthornellPrepareError.FONT
-            if (EthornellPaths.validatedFont(context.filesDir, settings.ethornellFont) == null) {
-                return failed(EthornellPrepareError.FONT)
-            }
-            stage = EthornellPrepareError.USER_DATA
-            com.tyranor.next.core.game.save.EthornellSaveStore(context.filesDir, game.uri, root).recoverForLaunch()
-            val dir = EthornellPaths.gameUserDataDir(root)
-            EthornellPaths.validateGameUserDataDir(root, dir.absolutePath)
-            if ((!dir.isDirectory && !dir.mkdirs()) || !dir.canWrite()) {
-                return failed(EthornellPrepareError.USER_DATA)
-            }
-            null
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: java.io.IOException) {
-            failed(stage)
-        } catch (_: SecurityException) {
-            failed(stage)
-        }
-    }
-
-    private fun buildCmvsIntent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-    ): Intent = Intent(context, CmvsActivity::class.java).apply {
-        putExtra(LaunchContract.PATH, path)
-        putExtra(LaunchContract.GAME_PATH, path)
-        putExtra(LaunchContract.PROJECT_ROOT, path)
-        putExtra(LaunchContract.GAME_DIR, path)
-        putExtra(LaunchContract.ROOT_URI, game.uri)
-        putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-        putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_CMVS)
-    }
-
-    private fun buildEthornellIntent(
-        context: Context, path: String, game: ScanGame, settings: ResolvedEngineSettings,
-    ): Intent = Intent().setClassName(context, "com.core.ethornell.EthornellActivity").apply {
-        putExtra(LaunchContract.PATH, File(path).canonicalPath)
-        putExtra(LaunchContract.GAME_PATH, File(path).canonicalPath)
-        putExtra(LaunchContract.ROOT_URI, game.uri)
-        putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_ETHORNELL)
-        putExtra(LaunchContract.ETHORNELL_NLS, settings.ethornellNls)
-        putExtra(LaunchContract.ETHORNELL_TEXT_HIDPI, settings.ethornellTextHidpi)
-        putExtra(LaunchContract.ETHORNELL_FONT_PATH, EthornellPaths.validatedFont(context.filesDir, settings.ethornellFont))
-        putExtra(LaunchContract.ETHORNELL_USER_DATA_DIR, EthornellPaths.gameUserDataDir(File(path)).absolutePath)
-        putExtra(LaunchContract.UI_LANGUAGE_TAG, com.tyranor.next.core.i18n.AppLocaleController.wrap(context).resources.configuration.locales[0].toLanguageTag())
-    }
-
-    /** FVP uses its own fixed `<resource root>/save` protocol. */
-    private fun buildFvpIntent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-        settings: ResolvedEngineSettings,
-    ): Intent = Intent(context, FvpActivity::class.java).apply {
-        putExtra(LaunchContract.PATH, path)
-        putExtra(LaunchContract.GAME_PATH, path)
-        putExtra(LaunchContract.PROJECT_ROOT, path)
-        putExtra(LaunchContract.GAME_DIR, path)
-        putExtra(LaunchContract.ROOT_URI, game.uri)
-        putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-        putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_FVP)
-        putExtra(LaunchContract.FVP_NLS, settings.fvpNls)
-        putExtra(LaunchContract.FVP_SYSTEM_FONT, settings.fvpSystemFont)
-        putExtra(LaunchContract.FVP_TEXT_HIDPI, settings.fvpTextHidpi)
-        if (settings.fvpFont.isNotBlank()) {
-            putExtra(LaunchContract.FVP_FONT_PATH, settings.fvpFont)
-        }
-    }
-
-    /**
-     * SoftPAL（sena-rs）启动：宿主 `com.core.sena.SenaActivity` 位于 engine 模块，
-     * 与本文件其余原生宿主同语义只下发游戏根；文本编码/语言/整数缩放/调试开关
-     * 由全局 + 单游戏三级合并（[ResolvedEngineSettings]）决定。存档目录可用性已在
-     * 启动前置检查（[LaunchResult.Failure.SenaSaveLocationUnavailable]）。
-     */
-    private fun buildSenaIntent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-        settings: ResolvedEngineSettings,
-    ): Intent = Intent().setClassName(context, "com.core.sena.SenaActivity").apply {
-        val gameRoot = File(path).canonicalPath
-        putExtra(LaunchContract.PATH, gameRoot)
-        putExtra(LaunchContract.GAME_PATH, gameRoot)
-        putExtra(LaunchContract.ROOT_URI, game.uri)
-        putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-        putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_SOFTPAL)
-        putExtra(LaunchContract.EXTRA_SENA_NLS, settings.senaNls)
-        putExtra(LaunchContract.EXTRA_SENA_LANG, settings.senaLang)
-        putExtra(LaunchContract.EXTRA_SENA_INTEGER_SCALE, settings.senaIntegerScale)
-        putExtra(LaunchContract.EXTRA_SENA_DEBUG, settings.senaDebug)
-    }
-
-    /**
-     * System35（xsystem35）启动：`-gamedir` 指向含场景档的实际游戏目录（普通形态 = 游戏根，
-     * `GAMEDATA/` 形态 = 该子目录），存档目录按「独立存档」生效值解析（与存档镜像同源，
-     * 见 [Xs35Paths.scopedSaveDir] / [Xs35Paths.gameDirSaveDir]）。
-     * 标题回写登记复用 Siglus 协议：宿主写 `xsys35_title.<pathHash>`，库加载时条件导入。
-     */
-    private fun buildXs35Intent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-        settings: ResolvedEngineSettings,
-    ): Intent {
-        val effectiveDir = Xs35Paths.effectiveGameDir(File(path))
-        // ensureXs35SaveDir 已在上游保证独立存档开启时外部存储可用；此处为不可达分支：
-        // 不复用 filesDir 兜底（审核 1-S1/2-S4/3-IMPORTANT-3），由 launch 外层 try/catch 收口为 StartFailed。
-        val saveDir = resolveXs35SaveDir(context, path, settings)
-            ?: throw IllegalStateException("xs35 scoped save dir unavailable after ensure")
-        val pathHash = Integer.toHexString(path.hashCode())
-        // 标题回写登记：宿主按同一 hash 写标题，app 侧导入时需要 uri 与目录名（判断是否用户改过名）
-        context.applicationContext
-            .getSharedPreferences(EnginePrefs.APP_PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(EnginePrefs.KEY_XSYS35_URI_PREFIX + pathHash, game.uri)
-            .putString(EnginePrefs.KEY_XSYS35_DEFAULT_TITLE_PREFIX + pathHash, File(path).name)
-            .apply()
-        return Intent(context, Xs35Activity::class.java).apply {
-            putExtra(LaunchContract.PATH, effectiveDir.absolutePath)
-            putExtra(LaunchContract.GAME_PATH, effectiveDir.absolutePath)
-            putExtra(LaunchContract.PROJECT_ROOT, effectiveDir.absolutePath)
-            putExtra(LaunchContract.GAME_DIR, effectiveDir.absolutePath)
-            putExtra(LaunchContract.ROOT_URI, game.uri)
-            putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-            putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_XSYS35)
-            putExtra(LaunchContract.XS35_PATH_HASH, pathHash)
-            putExtra(LaunchContract.XS35_SAVE_DIR, saveDir.absolutePath)
-            putExtra(LaunchContract.XS35_SCOPED_SAVE_DIR, settings.xs35ScopedSaveDir)
-            if (settings.xs35Renderer != EngineSettingsStore.XSYS35_RENDERER_AUTO) {
-                putExtra(LaunchContract.XS35_RENDERER, settings.xs35Renderer)
-            }
-            putExtra(LaunchContract.XS35_INTEGER_SCALE, settings.xs35IntegerScale)
-            putExtra(LaunchContract.XS35_MUTE_UNFOCUS, settings.xs35MuteUnfocus)
-        }
-    }
-
-    /**
-     * System35 生效存档目录（与 [ensureXs35SaveDir]、`GameSaveManager.resolveSaveLocation` 同源，
-     * 推导只在 [Xs35Paths]）：独立存档开 = 外部存档目录，外部存储不可用返回 null（调用方按
-     * 类型化失败处理，绝不回退游戏根）；关闭 = `<生效游戏目录>/save`。
-     */
-    private fun resolveXs35SaveDir(context: Context, path: String, settings: ResolvedEngineSettings): File? {
-        if (settings.xs35ScopedSaveDir) {
-            val external = context.getExternalFilesDir(null) ?: return null
-            return Xs35Paths.scopedSaveDir(external, path)
-        }
-        return Xs35Paths.gameDirSaveDir(Xs35Paths.effectiveGameDir(File(path)))
-    }
-
-    /**
-     * System35 存档目录预创建（仿 [ensureKrSaveDir]，**不回退游戏根**）：
-     * 独立存档开（默认）= 应用外部存档目录，外部存储不可用即类型化失败（path = null）；
-     * 关闭 = `<生效游戏目录>/save`（`GAMEDATA/` 形态即该子目录内）。
-     */
-    private fun ensureXs35SaveDir(
-        context: Context,
-        path: String,
-        settings: ResolvedEngineSettings,
-    ): LaunchResult.Failure? {
-        val saveDir = resolveXs35SaveDir(context, path, settings)
-            ?: return LaunchResult.Failure.Xs35SaveDirUnavailable(path = null)
-        if (saveDir.isDirectory) return null
-        if (saveDir.exists()) return LaunchResult.Failure.Xs35SavePathNotDirectory(saveDir.absolutePath)
-        if (saveDir.mkdirs() || saveDir.isDirectory) return null
-        return LaunchResult.Failure.Xs35SaveDirUnavailable(saveDir.absolutePath)
-    }
-
-    private fun buildXs4Intent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-        settings: ResolvedEngineSettings,
-    ): Intent {
-        val saveDir = resolveXs4SaveDir(context, path, game.launchFile, settings)
-            ?: throw IllegalStateException("xs4 scoped save dir unavailable after ensure")
-        return Intent(context, Xs4Activity::class.java).apply {
-            putXs4Options(path, game, settings)
-            putExtra(LaunchContract.ROOT_URI, game.uri)
-            putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_XSYS4)
-            putExtra(LaunchContract.XS4_SAVE_DIR, saveDir.absolutePath)
-            putExtra(LaunchContract.XS4_SCOPED_SAVE_DIR, settings.xs4ScopedSaveDir)
-        }
-    }
-
     internal suspend fun auditXs4(context: Context, game: ScanGame): LaunchResult = withLaunchDiagnostics(EngineType.XSYS4, "AIN_AUDIT") { diagnostics ->
         require(game.engine == EngineType.XSYS4)
         val path = resolveGameDirectory(context, game)
@@ -1920,7 +1351,7 @@ object EngineLauncher {
         val settings = EngineSettingsResolver.resolve(context, game, path)
         val intent = Intent(context, Xs4AuditActivity::class.java).apply {
             diagnostics.attach(this)
-            putXs4Options(path, game, settings)
+            putXs4LaunchOptions(path, game, settings)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         applyPlayerPresentation(context, game, intent)
@@ -1934,245 +1365,12 @@ object EngineLauncher {
         }
     }
 
-    private fun Intent.putXs4Options(path: String, game: ScanGame, settings: ResolvedEngineSettings) {
-        putExtra(LaunchContract.PATH, path)
-        putExtra(LaunchContract.GAME_PATH, path)
-        putExtra(LaunchContract.PROJECT_ROOT, path)
-        putExtra(LaunchContract.GAME_DIR, path)
-        putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-        game.launchFile?.let { putExtra(LaunchContract.XS4_ENTRY, it) }
-        putExtra(LaunchContract.XS4_ENCODING, settings.xs4Encoding)
-        putExtra(LaunchContract.XS4_FONT_GOTHIC_PATH, settings.xs4FontGothicPath)
-        putExtra(LaunchContract.XS4_FONT_MINCHO_PATH, settings.xs4FontMinchoPath)
-        putExtra(LaunchContract.XS4_JOYPAD, settings.xs4Joypad)
-        val advanced = settings.xs4Advanced
-        advanced.gothicIndex?.let { putExtra(LaunchContract.XS4_GOTHIC_INDEX, it) }
-        advanced.minchoIndex?.let { putExtra(LaunchContract.XS4_MINCHO_INDEX, it) }
-        advanced.fnlPath?.let { putExtra(LaunchContract.XS4_FNL_PATH, it) }
-        advanced.fontScale?.let { putExtra(LaunchContract.XS4_FONT_SCALE, it) }
-        advanced.proportional?.let { putExtra(LaunchContract.XS4_PROPORTIONAL, it) }
-        advanced.saveFormat?.let { putExtra(LaunchContract.XS4_SAVE_FORMAT, it) }
-        putExtra(LaunchContract.XS4_ECHO_MESSAGE, advanced.echoMessage)
-        val delay = advanced.messageDelay ?: settings.xs4MsgskipDelay.takeIf { it > 0 }
-        delay?.let { putExtra(LaunchContract.XS4_MSGSKIP_DELAY, it) }
-    }
-
-    private fun resolveXs4SaveDir(
-        context: Context,
-        path: String,
-        launchFile: String?,
-        settings: ResolvedEngineSettings,
-    ): File? {
-        if (settings.xs4ScopedSaveDir) {
-            val external = context.getExternalFilesDir(null) ?: return null
-            return Xs4Paths.scopedSaveDir(external, path)
-        }
-        return Xs4Paths.gameDirSaveDir(File(path), launchFile)
-    }
-
-    private fun preflightXs4(context: Context, path: String, launchFile: String?): LaunchResult.Failure? {
-        val reqGlEsVersion = context.getSystemService(ActivityManager::class.java)
-            ?.deviceConfigurationInfo?.reqGlEsVersion
-        return Xs4Preflight.check(
-            iniFound = Xs4Entry.resolve(File(path), launchFile) != null,
-            reqGlEsVersion = reqGlEsVersion,
-        )
-    }
-
-    private fun ensureXs4SaveDir(saveDir: File): LaunchResult.Failure? {
-        if (saveDir.isDirectory) return null
-        if (saveDir.exists()) return LaunchResult.Failure.Xs4SavePathNotDirectory(saveDir.absolutePath)
-        if (saveDir.mkdirs() || saveDir.isDirectory) return null
-        return LaunchResult.Failure.Xs4SaveDirUnavailable(saveDir.absolutePath)
-    }
-
     /**
-     * KRKR 启动：按设置页选择的内核（krkrsdl3 / 吉里吉里2）与引擎版本（auto/1.3.9/1.3.4）
-     * 路由到对应引擎宿主，并注入字体、独立存档与渲染/内存偏好。
+     * ONS 非独立存档创建失败时也调用同一兜底；该 helper 只处理 `savedata` 结尾路径，
+     * 因此 ONS 的 `save` 路径仍按旧行为返回 false（仅记告警继续下发 `--save-dir`）。
+     * KR 的 `savedata` 兜底行为保持不变。
      */
-    private fun buildKirikiriIntent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-        safMirror: KrSafMirror.Prepared?,
-        settings: ResolvedEngineSettings,
-    ): Intent {
-        val gid = game.uri
-        val needsSafFallback = GamePathUtils.isRemovableStoragePath(path)
-        val kernel = settings.krKernel
-        val skipStartupDialogs = settings.krSkipStartupDialogs
-        val engineRoot = safMirror?.mirrorRoot?.absolutePath ?: path
-        val pickedLaunchEntry = pickKrActivateEntry(engineRoot, game)
-        if (kernel == EngineSettingsStore.KERNEL_KRKRSDL3) {
-            val output = KrSdl3Output.resolve(settings.krRenderer)
-            val args = buildKrkrsdl3Args(context, path, pickedLaunchEntry, settings, output)
-            // krkrsdl3 内核：gameargs 首项为启动文件绝对路径，后续为 TVP 命令行参数
-            return Intent(context, Krkrsdl3Activity::class.java).apply {
-                putGraphicsSettings(settings.krGraphics, GraphicsCapabilities.forRuntime(GraphicsFamily.KR, kernel, settings.krEngineVersion))
-                putStringArrayListExtra(LaunchContract.GAME_ARGS, args)
-                putExtra(LaunchContract.PATH, path)
-                putExtra(LaunchContract.GAME_PATH, pickedLaunchEntry)
-                putExtra(LaunchContract.PROJECT_ROOT, path)
-                putExtra(LaunchContract.GAME_DIR, path)
-                putExtra(LaunchContract.ROOT_URI, game.uri)
-                putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-                putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_KRKRSDL3)
-                putExtra(KrkrStartupDialogPolicy.EXTRA_ENABLED, skipStartupDialogs)
-                putExtra(LaunchContract.FOCUS, "true")
-            }
-        }
-        val version = settings.krEngineVersion
-        val activity = when (version) {
-            EngineSettingsStore.KR_134 -> Kirikiroid134::class.java
-            else -> Kirikiroid139::class.java
-        }
-        val launchEntry = pickedLaunchEntry
-        val scoped = settings.krScopedSaveDir
-        val actualSaveRoot = safMirror?.let { File(it.mirrorRoot, "savedata") }
-            ?: resolveKrSaveDir(context, path, kernel, scoped)
-        val effectiveScoped = scoped || safMirror != null
-        // 字体值与其作用域由 EngineSettingsResolver 统一解析（ResolvedEngineSettings），
-        // 启动链只消费结果：覆盖存在→game scope 写游戏目录 XML；跟随全局→不带 scope extra
-        // （无 scope extra=引擎按全局落点，兼容旧版 App）。注意旧版引擎会忽略 scope extra
-        // 仍写全局 XML：新 App + 旧引擎的组合会退化为旧的全局泄漏行为，scope 语义依赖
-        // 引擎与 App 一同更新，注释在此写明以免被读成"双向安全"。
-        val defaultFont = settings.krDefaultFont
-        val forceFont = settings.krForceDefaultFont
-        val defaultFontGameScope = settings.krDefaultFontGameScope
-        val forceFontGameScope = settings.krForceFontGameScope
-        val mirrorOverlayReader = if (settings.krPatchOverlayMode == EngineSettingsStore.KR_PATCH_OVERLAY_OFF) {
-            null
-        } else {
-            safMirror?.let { createKrMirrorOverlayReader(context, it) }
-        }
-        val patchOverlay = prepareKrPatchOverlay(context, engineRoot, settings.krPatchOverlayMode, mirrorOverlayReader, isMirror = safMirror != null)
-        val steamConfigOverlay = prepareKrSteamConfigOverlay(context, engineRoot, settings.krPatchOverlayMode, mirrorOverlayReader)
-        return Intent(context, activity).apply {
-            // KR2 引擎把 path 视为“启动条目”，gamedir = path 的父目录。
-            putExtra(LaunchContract.PATH, launchEntry)
-            putExtra(LaunchContract.GAME_PATH, launchEntry)
-            putExtra(LaunchContract.PROJECT_ROOT, engineRoot)
-            putExtra(LaunchContract.GAME_DIR, engineRoot)
-            putExtra(LaunchContract.ORIGINAL_PROJECT_ROOT, path)
-            putExtra(LaunchContract.GAME_SAVE_ROOT, actualSaveRoot.absolutePath)
-            putExtra(LaunchContract.ROOT_URI, game.uri)
-            putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-            putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_KIRIKIROID2)
-            putExtra(KrkrStartupDialogPolicy.EXTRA_ENABLED, skipStartupDialogs)
-            putExtra(LaunchContract.SAF_FILE_FALLBACK, needsSafFallback)
-            patchOverlay?.let {
-                putExtra(LaunchContract.KR_PATCH_OVERLAY_TARGET, it.targetPatch.absolutePath)
-                putExtra(LaunchContract.KR_PATCH_OVERLAY_PATH, it.overlayPatch.absolutePath)
-                putExtra(LaunchContract.KR_PATCH_OVERLAY_MODE, it.mode)
-            }
-            steamConfigOverlay?.let {
-                putExtra(LaunchContract.KR_STEAM_CONFIG_OVERLAY_TARGET, it.targetConfig.absolutePath)
-                putExtra(LaunchContract.KR_STEAM_CONFIG_OVERLAY_PATH, it.overlayConfig.absolutePath)
-            }
-            safMirror?.let {
-                putExtra(LaunchContract.BASE_DOC, game.uri)
-                putExtra(LaunchContract.SAF_MIRROR_ROOT, it.mirrorRoot.absolutePath)
-                putExtra(LaunchContract.SAF_MIRROR_INDEX, it.indexFile.absolutePath)
-                putExtra(LaunchContract.SAF_MIRROR_FILES, it.fileCount)
-                // 诊断汇总由 engine 侧 prepare 输出一次（审查第十轮 #21），不再重复打印
-            }
-            putExtra(LaunchContract.SCOPED_SAVE_DIR, effectiveScoped)
-            if (effectiveScoped) {
-                putExtra(LaunchContract.SCOPED_SAVE_ROOT, actualSaveRoot.absolutePath)
-            }
-            putExtra(LaunchContract.FOCUS, "true")
-            // 引擎版本
-            putExtra(LaunchContract.KR_ENGINE_VERSION, when (version) {
-                EngineSettingsStore.KR_134 -> "1.3.4"
-                else -> "1.3.9"
-            })
-            // 字体偏好：四个字体 extras（DEFAULT_FONT/FORCE_DEFAULT_FONT 与两个全局参照
-            // FONT_GLOBAL_*）必须无条件注入。引擎侧 applyFontPreferences 仅在 hasExtra 时
-            // 执行写入/按所有权标记清理——若仅在非空/为真时注入，用户关闭强制或清空字体
-            // 后引擎 XML 里的旧值会永久残留（issue #74「换字体无法生效」的根因：残留的
-            // force_default_font=1 一直压住新设置的字体）；全局参照的恒下发同样是引擎侧
-            // hasExtra 回收门控的判据，按需下发会静默破坏升级自愈。
-            // scope：单游戏覆盖（含 ""=内置字体）带 FONT_SCOPE_*="game" 写游戏目录 XML；
-            // 跟随全局不带 scope extra=按全局落点（兼容旧版 App；旧版引擎忽略 scope extra
-            // 会退化重泄漏，见上方说明）。
-            // 装配逻辑抽为纯函数（见 krFontLaunchExtras），JVM 用例锚定 extra 组合与 Boolean 类型。
-            krFontLaunchExtras(defaultFont, defaultFontGameScope, forceFont, forceFontGameScope,
-                settings.krGlobalDefaultFont, settings.krGlobalForceFont)
-                .forEach { (key, value) ->
-                    when (value) {
-                        is Boolean -> putExtra(key, value)
-                        is String -> putExtra(key, value)
-                        // 新增 extra 类型必须同步此分支：静默丢弃会产出类型不匹配的启动契约
-                        else -> error("krFontLaunchExtras: unexpected extra value type for $key")
-                    }
-                }
-            putGraphicsSettings(settings.krGraphics, GraphicsCapabilities.forRuntime(GraphicsFamily.KR, kernel, settings.krEngineVersion))
-            // 渲染/内存偏好 JSON：单游戏覆盖 与 全局 逐键合并；字段映射由 KrRenderPrefs 单一来源提供
-            runCatching {
-                putExtra(LaunchContract.KR_ENGINE_PREFS, EngineSettingsStore.buildKrEnginePrefsJson(context) { pref ->
-                    PerGameSettingsStore.getStr(context, gid, pref.overrideField)?.trim()
-                })
-            }.onFailure { android.util.Log.w("EngineLauncher", "build krkr_engine_prefs failed", it) }
-        }
-    }
-
-    private fun buildKrkrsdl3Args(
-        context: Context,
-        path: String,
-        launchEntry: String,
-        settings: ResolvedEngineSettings,
-        output: KrSdl3Output,
-    ): ArrayList<String> {
-        val args = arrayListOf(launchEntry, "-render=${output.renderer}")
-        val saveDir = resolveKrSaveDir(context, path, EngineSettingsStore.KERNEL_KRKRSDL3, settings.krScopedSaveDir)
-        if (saveDir.exists() || saveDir.mkdirs()) {
-            args.add("-savedir=${saveDir.absolutePath}")
-        }
-        return args
-    }
-
-    private fun resolveKrSaveDir(context: Context, path: String, kernel: String, scoped: Boolean): File {
-        if (!scoped) return File(path, "savedata")
-        return if (kernel == EngineSettingsStore.KERNEL_KRKRSDL3) {
-            val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
-            File(File(baseDir, "save"), GamePathUtils.safeSaveName(path))
-        } else {
-            File(File(File(context.filesDir, "krkr_mirror"), GamePathUtils.safeSaveName(path)), "savedata")
-        }
-    }
-
-    private fun ensureKrSaveDir(
-        context: Context,
-        game: ScanGame,
-        path: String,
-        settings: ResolvedEngineSettings,
-    ): LaunchResult.Failure? {
-        val scoped = settings.krScopedSaveDir
-        val kernel = settings.krKernel
-        val saveDir = resolveKrSaveDir(context, path, kernel, scoped)
-        if (saveDir.isDirectory) return null
-        if (saveDir.exists()) return LaunchResult.Failure.KrkrSavePathNotDirectory(saveDir.absolutePath)
-        if (saveDir.mkdirs() || saveDir.isDirectory) return null
-        if (!scoped && ensureKrGameSaveDirViaSaf(context, game, path)) return null
-        return LaunchResult.Failure.KrkrSaveDirUnavailable(saveDir.absolutePath, scoped)
-    }
-
-    private fun ensureKrGameSaveDirViaSaf(context: Context, game: ScanGame, path: String): Boolean {
-        return try {
-            val saveDir = DocumentFile.fromTreeUri(context.applicationContext, Uri.parse(game.uri))
-                ?.takeIf { it.isDirectory }
-                ?.findFile("savedata")
-                ?: DocumentFile.fromTreeUri(context.applicationContext, Uri.parse(game.uri))
-                    ?.takeIf { it.isDirectory }
-                    ?.createDirectory("savedata")
-            if (saveDir?.isDirectory == true) return true
-            createSafDirectoryForStoragePath(context, "$path/savedata")
-        } catch (_: Throwable) {
-            createSafDirectoryForStoragePath(context, "$path/savedata")
-        }
-    }
-
-    private fun createSafDirectoryForStoragePath(context: Context, storagePath: String): Boolean {
+    internal fun createSafDirectoryForStoragePath(context: Context, storagePath: String): Boolean {
         val normalized = storagePath.replace('\\', '/').trimEnd('/')
         val parsed = parseStoragePath(normalized) ?: return false
         val (volume, relative) = parsed
@@ -2224,266 +1422,6 @@ object EngineLauncher {
         }
     }
 
-    /**
-     * Artemis 启动：手动版本直达；自动版本按历史成功记录与目录/PFS 指纹生成候选链，
-     * 再由 ArtemisLauncherBaseActivity 在早退时跨进程尝试下一候选版本。
-     * 策略为“启动时询问”时由 UI 层先弹窗确认（needsArtemisPatchConfirm）；
-     * [patchChoice] 为弹窗选择，本次/总是按 auto、不再按 off 覆盖生效值（持久化在 launch() 完成）。
-     *
-     * 自研 clean-room 内核（[EngineSettingsStore.ART_KERNEL_CLEAN]）走独立分支：单库无版本、
-     * 不做 PFS/system.ini 补丁、不参与官方回退链（严格自研，失败即退出）。
-     */
-    private class ArtemisSettingsUnavailableException : Exception()
-
-    private fun buildArtemisIntent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-        patchChoice: ArtemisPatchChoice? = null,
-        settings: ResolvedEngineSettings,
-    ): Intent {
-        if (settings.artKernel == EngineSettingsStore.ART_KERNEL_CLEAN) {
-            return buildArtemisCleanIntent(context, path, game)
-        }
-        // 版本/补丁策略的覆盖值已在解析器内走白名单，非法持久化值回退全局（P0-3）
-        var version = settings.artVersion
-        var autoPatch = settings.artAutoPatch
-        val androidSettings = ArtemisPfsUnpacker.AndroidSettings(
-            resolution = settings.artResolution,
-            sideCut = settings.artSideCut,
-            surfaceCacheSize = settings.artSurfaceCacheSize,
-            fontCacheSize = settings.artFontCacheSize,
-            powerSaving = settings.artPowerSaving,
-        )
-        when (patchChoice) {
-            ArtemisPatchChoice.ONCE, ArtemisPatchChoice.ALWAYS -> autoPatch = EngineSettingsStore.AUTO_PATCH_AUTO
-            ArtemisPatchChoice.NEVER -> autoPatch = EngineSettingsStore.AUTO_PATCH_OFF
-            null -> Unit
-        }
-        applyArtemisBasePatchIfNeeded(path, autoPatch)
-        if (!ArtemisPfsUnpacker.applyAndroidSettings(path, androidSettings)) {
-            throw ArtemisSettingsUnavailableException()
-        }
-        // 自动补丁=off 时禁用自动回退；否则 auto 版本启用兼容回退
-        val auto = version == EngineSettingsStore.ART_ENGINE_AUTO &&
-            autoPatch != EngineSettingsStore.AUTO_PATCH_OFF
-        var fallbackVersions = listOf(version)
-        var planReason = "manual"
-        var stage = 0
-        if (auto) {
-            // 自动识别缓存（迁移方案阶段 5）：优先命中 DB 记忆（含引擎子进程经 prefs 写回的
-            // 成功版本，consume-and-clear 归一）；指纹变化即失效，重走特征识别。
-            val pathHash = Integer.toHexString(path.hashCode())
-            val fingerprint = GameDirFingerprint.compute(path)
-            val remembered = EngineDetectionRepository.lookupArtemisBlocking(context, game.uri, pathHash, fingerprint)
-            if (remembered != null) {
-                version = remembered
-                fallbackVersions = fallbackChainStartingWith(remembered)
-                planReason = "history"
-                Log.i(TAG, "Artemis auto history hit path=$path version=$version chain=${fallbackVersions.joinToString(",")} fingerprint=$fingerprint")
-            } else {
-                val plan = ArtemisEngineFingerprintDetector.buildAutoPlan(path)
-                version = plan.initialVersion
-                fallbackVersions = plan.fallbackVersions
-                planReason = plan.reason
-                Log.i(TAG, "Artemis auto fingerprint selected path=$path version=$version chain=${fallbackVersions.joinToString(",")} reason=$planReason")
-            }
-            stage = artemisFallbackStage(version)
-        } else {
-            stage = artemisFallbackStage(version)
-        }
-        // 旧库/旧配置可能残留已删除的版本 id（3/4/5）或 legacy id：先归一到当前可用版本，
-        // 使下发的 activity/库名/stage/候选链/index 与宿主 ArtemisVersion.find 同一口径。
-        version = (ArtemisVersion.requested(version) ?: ArtemisVersion.V1).id
-        // 候选链先按当前 ArtemisVersion 可用集合过滤，再在过滤后的列表上定位 index：
-        // 宿主 ArtemisLauncherBaseActivity 会丢弃不可用版本却沿用原 index，未过滤时过滤后的
-        // 链首（通常是 V2）会被当成「已尝试」而跳过（旧记忆值/缺失版本即触发该问题）。
-        val availableFallbacks = fallbackVersions.mapNotNull { ArtemisVersion.find(it)?.id }.distinct()
-        val dispatchFallbacks = (listOf(version) + availableFallbacks).distinct()
-        val (activity, libName) = artemisActivityAndLib(version)
-        val fallbackIndex = dispatchFallbacks.indexOf(version).coerceAtLeast(0)
-        return Intent(context, activity).apply {
-            putExtra(LaunchContract.PATH, path)
-            putExtra(LaunchContract.GAME_PATH, path)
-            putExtra(LaunchContract.ROOT_URI, game.uri)
-            putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-            putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_ARTEMIS)
-            putExtra(LaunchContract.SCOPED_SAVE_DIR, false)
-            // 按实际首选库设置门禁，保留原始请求供后续候选重新判定。
-            putArtemisGraphicsSettings(settings, version)
-            // artemis_loader 按 "lib<engineLibName>.so" 拼路径，需传库名（不带 lib 前缀）
-            putExtra(LaunchContract.ENGINE_LIB_NAME, libName)
-            putExtra(LaunchContract.ARTEMIS_AUTO_FALLBACK, auto)
-            putExtra(LaunchContract.ARTEMIS_FALLBACK_STAGE, stage)
-            putExtra(LaunchContract.ARTEMIS_CURRENT_VERSION, version)
-            putExtra(LaunchContract.ARTEMIS_FALLBACK_VERSIONS, dispatchFallbacks.joinToString(","))
-            putExtra(LaunchContract.ARTEMIS_FALLBACK_INDEX, fallbackIndex)
-            putExtra(LaunchContract.ARTEMIS_AUTO_PLAN_REASON, planReason)
-        }
-    }
-
-    /**
-     * 自研内核启动 Intent：独立 Activity/进程 + `artemis-clean` 库名。
-     * 不写 PFS 基础补丁与 system.ini（该内核直接从游戏包内读取配置/资源，散装补丁无意义），
-     * 不传回退链（严格自研）。方向由统一出口写入主进程判定的具体单向横屏值。
-     */
-    private fun buildArtemisCleanIntent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-    ): Intent = Intent(context, ArtemisActivityClean::class.java).apply {
-        putExtra(LaunchContract.PATH, path)
-        putExtra(LaunchContract.GAME_PATH, path)
-        putExtra(LaunchContract.ROOT_URI, game.uri)
-        putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-        putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.LAUNCH_MODE_ARTEMIS)
-        putExtra(LaunchContract.SCOPED_SAVE_DIR, false)
-        // artemis_loader 按 "lib<engineLibName>.so" 拼路径，需传库名（不带 lib 前缀）
-        putExtra(LaunchContract.ENGINE_LIB_NAME, NativePluginConstants.ARTEMIS_CLEAN_ENGINE_LIB_NAME)
-        putExtra(LaunchContract.ARTEMIS_AUTO_FALLBACK, false)
-        putExtra(LaunchContract.ARTEMIS_CURRENT_VERSION, "clean")
-    }
-
-    /** 官方内核携带滤镜请求，不通过增强选项隐式改写版本或回退链。 */
-    private fun Intent.putArtemisGraphicsSettings(settings: ResolvedEngineSettings, version: String = "") {
-        putGraphicsExtras(GraphicsLaunchPolicy.artemisExtras(settings.artGraphics,
-            GraphicsCapabilities.forRuntime(GraphicsFamily.ARTEMIS, settings.artKernel, version)))
-    }
-
-    private fun Intent.putGraphicsSettings(settings: GraphicsSettings, capability: GraphicsCapabilities) {
-        putGraphicsExtras(GraphicsLaunchPolicy.extras(settings, capability))
-    }
-
-    /**
-     * 内置滤镜宿主的滤镜下发：设置取哪一族、能力按哪一族算，都由
-     * [GraphicsLaunchPolicy.launchedExtras] 单点决定，避免「ONS 分支误用 siglusGraphics」
-     * 这类接线错误只能靠真机才发现。无内置滤镜宿主的引擎不下发（由各自分支已有逻辑决定）。
-     */
-    private fun Intent.putLaunchedGraphicsSettings(engine: EngineType, settings: ResolvedEngineSettings) {
-        val extras = GraphicsLaunchPolicy.launchedExtras(
-            engine, settings.siglusGraphics, settings.onsGraphics)
-            ?: return
-        putGraphicsExtras(extras)
-    }
-
-    private fun fallbackChainStartingWith(version: String): List<String> =
-        (listOf(version) + ARTEMIS_DEFAULT_FALLBACK_CHAIN.filterNot { it == version }).distinct()
-
-    private fun artemisFallbackStage(version: String): Int =
-        (ArtemisVersion.requested(version) ?: ArtemisVersion.V1).fallbackStage()
-
-    private fun artemisActivityAndLib(version: String): Pair<Class<*>, String> =
-        (ArtemisVersion.requested(version) ?: ArtemisVersion.V1).let { it.activityClass to it.engineLibraryName }
-
-    private fun buildWebIntent(
-        context: Context,
-        path: String,
-        game: ScanGame,
-        settings: ResolvedEngineSettings,
-    ): Intent {
-        // Tyrano 与 RPG Maker Web 共用同一组 WebView 宿主设置。
-        val scoped = settings.webScopedSaveDir
-        val rpgMakerModEnabled = settings.rpgMakerModEnabled
-        val scopedSaveRoot = if (scoped) {
-            context.getExternalFilesDir(null)?.let { external ->
-                File(File(File(external, "save"), "tyrano"), GamePathUtils.safeSaveName(path)).absolutePath
-            }
-        } else {
-            null
-        }
-        // v1/v2 由独立 rpgmaker 运行时（:rpgmaker 进程）承载；v0 与 MZ v1（占位版本）
-        // 沿用原 tyrano 宿主的 v0 链路，不传版本 extras，行为与历史版本完全一致。
-        // 版本/legacy 读取仅在 RPG 会话进行，Tyrano/VN/WebOther 启动路径零新增开销。
-        val rpgSession = game.engine == EngineType.RPG_MV || game.engine == EngineType.RPG_MZ
-        val rpgMakerVersion = when (game.engine) {
-            EngineType.RPG_MV -> settings.rpgMvVersion
-            EngineType.RPG_MZ -> settings.rpgMzVersion
-            else -> null
-        }
-        val rpgLegacyRenderer = if (rpgSession) settings.rpgLegacyRenderer else false
-        val useRpgMakerRuntime = when (game.engine) {
-            EngineType.RPG_MV -> rpgMakerVersion == EngineSettingsStore.RPG_MV_V1 ||
-                rpgMakerVersion == EngineSettingsStore.RPG_MV_V2
-            EngineType.RPG_MZ -> rpgMakerVersion == EngineSettingsStore.RPG_MZ_V2
-            else -> false
-        }
-        if (rpgSession) {
-            // 与宿主侧 resolveGameDir 同型归一：目录（游戏路径为文件时取其父目录）
-            val sessionGameDir = File(path).let { f -> (if (f.isFile) f.parentFile else f)?.absolutePath }
-            stopOppositeRpgHost(context, useRpgMakerRuntime, sessionGameDir)
-        }
-        val target = if (useRpgMakerRuntime) RpgMakerActivity::class.java else TyranoActivity::class.java
-        return Intent(context, target).apply {
-            putExtra(LaunchContract.PATH, path)
-            putExtra(LaunchContract.GAME_PATH, path)
-            putExtra(LaunchContract.PROJECT_ROOT, path)
-            putExtra(LaunchContract.GAME_DIR, path)
-            putExtra(LaunchContract.ROOT_URI, game.uri)
-            putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
-            val webType = when (game.engine) {
-                EngineType.RPG_MV -> "RPG"
-                EngineType.RPG_MZ -> "RMMZ"
-                EngineType.VN -> "VN"
-                EngineType.WEB_OTHER -> "WebOther"
-                else -> "Tyrano"
-            }
-            putExtra(LaunchContract.TYPE, webType)
-            putExtra(LaunchContract.LAUNCH_MODE, "internal.${webType.lowercase()}")
-            // Tyrano / WebOther / VN：固定端口（WebView 存储按 origin 隔离，随机会丢存档）
-            if (game.engine == EngineType.TYRANO || game.engine == EngineType.WEB_OTHER || game.engine == EngineType.VN) {
-                putExtra(LaunchContract.WEB_SHELL_PORT, settings.webShellPort)
-            }
-            putExtra(LaunchContract.SCOPED_SAVE_DIR, scoped)
-            scopedSaveRoot?.let { putExtra(LaunchContract.SCOPED_SAVE_ROOT, it) }
-            putExtra(LaunchContract.WEB_EXTERNAL_NETWORK, settings.webExternalNetwork)
-            putExtra(LaunchContract.RPG_MAKER_MOD_ENABLED, rpgMakerModEnabled)
-            putExtra(LaunchContract.RPG_MAKER_MOD_GAME_ID, game.uri)
-            if (useRpgMakerRuntime) {
-                rpgMakerVersion?.let { putExtra(LaunchContract.RPG_MAKER_VERSION, it) }
-                putExtra(LaunchContract.RPG_LEGACY_RENDERER, rpgLegacyRenderer)
-                // MV v2 与 MZ v2：Steam 客户端兼容（v1 无真 fs 桥、v0 走 TyranoActivity，均不注入）
-                putExtra(LaunchContract.RPG_STEAM_COMPAT, settings.rpgSteamCompat)
-                // MZ 专有：Effekseer 闸门与音频流式解码。MV 会话不下发，宿主按缺省值与
-                // 引擎类型门控（见 RpgMakerActivity 的 RPG_EFFEKSEER_MODE 读取）。
-                if (game.engine == EngineType.RPG_MZ) {
-                    putExtra(LaunchContract.RPG_EFFEKSEER_MODE, settings.rpgEffekseerMode)
-                    putExtra(LaunchContract.RPG_AUDIO_STREAMING, settings.rpgAudioStreaming)
-                }
-            }
-        }
-    }
-
-    /**
-     * 仅当会话登记表显示另一宿主正运行【同一游戏】时才回收对方进程（PR review 意见：
-     * 按进程后缀终止会误杀后台无关的 Tyrano/RPG 会话并可能丢失未存档进度）。
-     * 会话登记由各宿主 onCreate/onDestroy 经 EngineSessionRegistry 维护（跨进程文件，
-     * 主进程读取始终为最新值）；getRunningAppProcesses 仅返回本应用（同 uid）进程。
-     */
-    private fun stopOppositeRpgHost(context: Context, targetIsRpgMaker: Boolean, sessionGameDir: String?) {
-        if (sessionGameDir.isNullOrBlank()) return
-        val oppositeHost = if (targetIsRpgMaker) EngineSessionRegistry.HOST_TYRANO else EngineSessionRegistry.HOST_RPGMAKER
-        val registered = EngineSessionRegistry.currentGame(context, oppositeHost) ?: return
-        val matches = try {
-            File(registered).canonicalPath == File(sessionGameDir).canonicalPath
-        } catch (_: Throwable) {
-            registered == sessionGameDir
-        }
-        if (!matches) return
-        val oppositeSuffix = if (targetIsRpgMaker) ":tyrano" else ":rpgmaker"
-        runCatching {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            am?.runningAppProcesses
-                ?.filter { it.processName.endsWith(oppositeSuffix) }
-                ?.forEach { processInfo ->
-                    runCatching {
-                        Diagnostics.record(HOST_REPLACED, DiagnosticContext(engine = oppositeSuffix.drop(1).uppercase()),
-                            DiagnosticDetails(status = processInfo.pid))
-                        android.os.Process.killProcess(processInfo.pid)
-                    }
-                }
-        }
-    }
-
     /** 单游戏手动补丁结果（UI 层映射本地化文案）。 */
     enum class ArtemisManualPatchResult { SUCCESS, FAILED, GAME_DIR_UNRESOLVED, PERMISSION_REQUIRED }
 
@@ -2513,406 +1451,11 @@ object EngineLauncher {
         if (action(path)) ArtemisManualPatchResult.SUCCESS else ArtemisManualPatchResult.FAILED
     }
 
-    /**
-     * RinneMobile 的 Artemis 启动链路会在启动前补齐部分 PFS 打包游戏所需的基础文件。
-     * “启动时询问”策略已由 UI 层弹窗确认（needsArtemisPatchConfirm），到达这里时
-     * ask 已按弹窗结果改写为 auto/off：auto（含 ask 遗留路径）幂等自动补丁，off 跳过。
-     */
-    private fun applyArtemisBasePatchIfNeeded(path: String, strategy: String) {
-        if (strategy == EngineSettingsStore.AUTO_PATCH_OFF) return
-        if (!ArtemisPfsUnpacker.needsBasePatch(path)) return
-        ArtemisPfsUnpacker.applyBasePatch(path)
-    }
-
-    /**
-     * 为 KR2 挑选“启动条目”路径（让 gamedir = path 的父目录 = 游戏目录）。优先：launchTarget
-     * 指定的 xp3 → 目录内 data.xp3/startup.tjs 等常见启动条目 → 任意一个 xp3 → 目录本身。
-     */
-    private fun pickKrActivateEntry(path: String, game: ScanGame): String {
-        val files = java.io.File(path).listFiles()
-            ?.filter { it.isFile }
-            .orEmpty()
-
-        // 用户通过“启动文件”手动指定的入口优先（文件不存在时回退自动逻辑）
-        game.launchFile?.takeIf { it.isNotBlank() }?.let { manual ->
-            val exact = java.io.File(path, manual)
-            val f = if (exact.isFile) exact else java.io.File(path, manual.lowercase(Locale.ROOT))
-            if (f.isFile) return f.absolutePath
-        }
-
-        // 脚本/主启动归档优先（此类 xp3 内含 start.ks / FirstConductor 等启动脚本），
-        // 避开 bgimage/bgm/video/voice 等纯素材档。
-        LaunchFileCandidates.KR_PREFERRED_NAMES.forEach { name ->
-            files.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { return it.absolutePath }
-        }
-
-        // launchTarget 若存在且非素材档，作为候选用
-        val target = game.launchTarget.takeIf { LaunchFileCandidates.isLaunchTargetCandidate(it) }
-        if (target != null) {
-            val exact = java.io.File(path, target)
-            val f = if (exact.isFile) exact else java.io.File(path, target.lowercase(Locale.ROOT))
-            if (f.isFile) return f.absolutePath
-        }
-
-        // 兜底：任意非 bg* 的 xp3
-        files.firstOrNull {
-            it.name.lowercase().endsWith(".xp3") && !it.name.lowercase().startsWith("bg")
-        }?.let { return it.absolutePath }
-
-        return path
-    }
-
-    private data class KrPatchCleanupResult(
-        val patchFile: File,
-        val bytes: ByteArray,
-        val hadUserContent: Boolean,
-        val cleanedManagedBlock: Boolean,
-        val hadManagedMarker: Boolean,
-        /** 镜像占位的 patch.tjs 经 SAF 读取失败：真实内容不可判定，必须跳过 overlay 合成。 */
-        val mirrorReadFailed: Boolean = false,
-    )
-
-    private data class KrPatchOverlay(
-        val targetPatch: File,
-        val overlayPatch: File,
-        val mode: String,
-    )
-
-    private data class KrSteamConfigOverlay(
-        val targetConfig: File,
-        val overlayConfig: File,
-    )
-
-    /**
-     * 生成 KRKR 虚拟 patch.tjs overlay。
-     *
-     * 不再直接向用户游戏目录写入兼容脚本；只在 app 私有目录生成合成 patch.tjs，
-     * 再由 KRKR 文件 hook 在读取游戏 patch.tjs 时做只读重定向。
-     *
-     * SD 卡镜像游戏的本体 patch.tjs 在镜像里是 0 字节占位：用户 patch 检测必须经
-     * SAF 索引读真实内容，否则会把游戏自带的 patch.tjs（含插件引导）误判为不存在、
-     * 用基础 overlay 顶掉，游戏插件链失效（issue #129 的 GamepadPort 崩溃）。
-     */
-    private fun prepareKrPatchOverlay(context: Context, engineRoot: String, mode: String, mirrorReader: KrMirrorOverlayReader?, isMirror: Boolean): KrPatchOverlay? {
-        if (mode == EngineSettingsStore.KR_PATCH_OVERLAY_OFF) {
-            // Preserve legacy local managed-block cleanup when overlays are disabled.
-            // Mirror placeholders must never be inspected as source patch contents here.
-            if (!isMirror) cleanupTyranorManagedKrPatchScript(File(engineRoot), null)
-            return null
-        }
-        val root = File(engineRoot)
-        if (!root.isDirectory || engineRoot.startsWith("content://")) return null
-        val cleanup = cleanupTyranorManagedKrPatchScript(root, mirrorReader)
-        if (cleanup?.mirrorReadFailed == true) {
-            Log.i(TAG, "KRKR patch overlay skipped: mirror patch.tjs unreadable via SAF root=$engineRoot")
-            return null
-        }
-        val hasSteamPlugin = rootContainsFbfSteamPlugin(root)
-        val force = mode == EngineSettingsStore.KR_PATCH_OVERLAY_FORCE
-        val includeBasicPatch = force || cleanup?.hadUserContent != true
-        val includeSteamStub = hasSteamPlugin && (force || mode == EngineSettingsStore.KR_PATCH_OVERLAY_AUTO)
-        if (!includeBasicPatch && !includeSteamStub) {
-            Log.i(TAG, "KRKR patch overlay skipped root=$engineRoot mode=$mode userPatch=true steam=false")
-            return null
-        }
-
-        val additionsText = buildString {
-            if (includeBasicPatch) append(krBasicPatchOverlayScript())
-            if (includeSteamStub) append(krFbfSteamStubScript())
-        }
-        val baseBytes = if (force || includeSteamStub) cleanup?.bytes ?: ByteArray(0) else ByteArray(0)
-        val patchCharset = detectKrPatchCharset(baseBytes)
-        val additions = additionsText.toByteArray(patchCharset)
-        if (additions.isEmpty()) return null
-
-        val output = ByteArrayOutputStream(baseBytes.size + additions.size + 4).apply {
-            if (baseBytes.isNotEmpty()) {
-                write(baseBytes)
-                write("\n".toByteArray(patchCharset))
-            }
-            write(additions)
-        }.toByteArray()
-
-        return runCatching {
-            val overlayDir = File(File(context.filesDir, "krkr_patch_overlay"), GamePathUtils.safeSaveName(engineRoot))
-            if (!overlayDir.isDirectory && !overlayDir.mkdirs()) {
-                Log.w(TAG, "KRKR patch overlay directory unavailable root=$engineRoot dir=${overlayDir.absolutePath}")
-                return null
-            }
-            val overlay = File(overlayDir, "patch.tjs")
-            overlay.writeBytes(output)
-            val target = File(root, "patch.tjs")
-            Log.i(
-                TAG,
-                "KRKR patch overlay prepared root=$engineRoot mode=$mode basic=$includeBasicPatch steam=$includeSteamStub userPatch=${cleanup?.hadUserContent == true} bytes=${output.size}",
-            )
-            KrPatchOverlay(target, overlay, mode)
-        }.onFailure { error ->
-            if (error is CancellationException) throw error
-            Log.w(TAG, "KRKR patch overlay prepare failed root=$engineRoot", error)
-        }.getOrNull()
-    }
-
-    /**
-     * 部分 Windows Steam 版 KRKR 移植包会带 ds.ini，并用 Language=xxx 决定 UI 语言。
-     * 不直接修改用户游戏目录，只在 app 私有目录生成 schinese 版本并由 NativeBridge 只读映射。
-     * SD 镜像下 ds.ini 是 0 字节占位：经 SAF 索引读真实内容做基底；读不到真实内容时
-     * 不生成 overlay（最小配置会顶掉真实 ds.ini 的其余配置，比没有更糟）。
-     */
-    private fun prepareKrSteamConfigOverlay(
-        context: Context,
-        engineRoot: String,
-        mode: String,
-        mirrorReader: KrMirrorOverlayReader?,
-    ): KrSteamConfigOverlay? {
-        val root = File(engineRoot)
-        if (!root.isDirectory || engineRoot.startsWith("content://") || !rootContainsFbfSteamPlugin(root)) return null
-        if (mode == EngineSettingsStore.KR_PATCH_OVERLAY_OFF) return null
-
-        val config = File(root, "ds.ini")
-        if (!config.isFile && mirrorReader == null) return null
-        return runCatching {
-            val localSize = if (config.isFile) config.length() else 0L
-            val mirrored = if (localSize == 0L && mirrorReader != null) {
-                mirrorReader.read("ds.ini", 1024 * 1024)
-            } else {
-                null
-            }
-            when (mirrored) {
-                KrMirrorOverlayReader.Result.Absent -> return null
-                KrMirrorOverlayReader.Result.Unavailable -> {
-                    Log.w(TAG, "KRKR ds.ini source unreadable, skipping steam config overlay root=$engineRoot")
-                    return null
-                }
-                else -> Unit
-            }
-            val bytes = (mirrored as? KrMirrorOverlayReader.Result.Content)?.bytes ?: config.readBytes()
-            val charset = detectKrPatchCharset(bytes)
-            val text = bytes.toString(charset)
-            val languageRegex = Regex("(?im)^(\\s*Language\\s*=\\s*)[^\\r\\n]*")
-            val patched = if (languageRegex.containsMatchIn(text)) {
-                languageRegex.replace(text) { match ->
-                    "${match.groupValues[1]}schinese"
-                }
-            } else {
-                text.trimEnd() + "\nLanguage=schinese\n"
-            }
-            if (patched == text) return null
-            val overlayDir = File(File(context.filesDir, "krkr_config_overlay"), GamePathUtils.safeSaveName(engineRoot))
-            if (!overlayDir.isDirectory && !overlayDir.mkdirs()) {
-                Log.w(TAG, "KRKR Steam config overlay directory unavailable root=$engineRoot dir=${overlayDir.absolutePath}")
-                return null
-            }
-            val overlay = File(overlayDir, "ds.ini")
-            overlay.writeText(patched, charset)
-            Log.i(
-                TAG,
-                "KRKR Steam config overlay prepared root=$engineRoot target=${config.absolutePath} overlay=${overlay.absolutePath}",
-            )
-            KrSteamConfigOverlay(config, overlay)
-        }.onFailure { error ->
-            if (error is CancellationException) throw error
-            Log.w(TAG, "KRKR Steam config overlay prepare failed root=${root.absolutePath}", error)
-        }.getOrNull()
-    }
-
-    /**
-     * PR 44b6be2 曾在启动时向游戏目录 patch.tjs 自动追加 Tyranor Next 兼容脚本。
-     * 这里只清理历史版本写入的精确托管块，并返回清理后的原始 patch 内容供 overlay 合成。
-     */
-    private fun cleanupTyranorManagedKrPatchScript(root: File, mirrorReader: KrMirrorOverlayReader?): KrPatchCleanupResult? {
-        val patch = File(root, "patch.tjs")
-        if (!patch.isFile && mirrorReader == null) return null
-        return runCatching {
-            // A missing placeholder is not proof that the source bootstrap is absent.
-            // Only a successful SAF absence probe permits synthesis of the basic patch.
-            val localSize = if (patch.isFile) patch.length() else 0L
-            val mirrored = if (localSize == 0L && mirrorReader != null) {
-                mirrorReader.read("patch.tjs", 4 * 1024 * 1024)
-            } else {
-                null
-            }
-            if (mirrored == KrMirrorOverlayReader.Result.Absent) return null
-            if (mirrored == KrMirrorOverlayReader.Result.Unavailable) {
-                Log.w(TAG, "KRKR patch.tjs source unreadable, skipping overlay synthesis root=${root.absolutePath}")
-                return KrPatchCleanupResult(
-                    patchFile = patch,
-                    bytes = ByteArray(0),
-                    hadUserContent = false,
-                    cleanedManagedBlock = false,
-                    hadManagedMarker = false,
-                    mirrorReadFailed = true,
-                )
-            }
-            val safBytes = (mirrored as? KrMirrorOverlayReader.Result.Content)?.bytes
-            val original = safBytes ?: patch.readBytes()
-            val blocks = listOf(
-                krLegacyPatchScript(fontScale = 1.0f),
-                krFbfSteamStubScript(),
-            )
-            var cleaned = original
-            blocks.forEach { block ->
-                cleaned = removeAllByteSequences(cleaned, block.toByteArray(Charsets.UTF_8))
-                cleaned = removeAllByteSequences(cleaned, block.toByteArray(Charsets.UTF_16LE))
-            }
-            if (safBytes == null && !cleaned.contentEquals(original)) {
-                patch.writeBytes(cleaned)
-                Log.i(TAG, "KRKR managed patch.tjs block cleaned root=${root.absolutePath} bytes=${original.size - cleaned.size}")
-            } else if (
-                original.containsByteSequence(KR_LEGACY_PATCH_MARKER.toByteArray(Charsets.UTF_8)) ||
-                original.containsByteSequence(KR_FBF_STEAM_STUB_MARKER.toByteArray(Charsets.UTF_8)) ||
-                original.containsByteSequence(KR_LEGACY_PATCH_MARKER.toByteArray(Charsets.UTF_16LE)) ||
-                original.containsByteSequence(KR_FBF_STEAM_STUB_MARKER.toByteArray(Charsets.UTF_16LE))
-            ) {
-                Log.w(TAG, "KRKR managed patch.tjs marker found but exact block did not match; left untouched root=${root.absolutePath}")
-            }
-            KrPatchCleanupResult(
-                patchFile = patch,
-                bytes = cleaned,
-                hadUserContent = hasMeaningfulPatchContent(cleaned),
-                cleanedManagedBlock = !cleaned.contentEquals(original),
-                hadManagedMarker = original.containsByteSequence(KR_LEGACY_PATCH_MARKER.toByteArray(Charsets.UTF_8)) ||
-                    original.containsByteSequence(KR_FBF_STEAM_STUB_MARKER.toByteArray(Charsets.UTF_8)) ||
-                    original.containsByteSequence(KR_LEGACY_PATCH_MARKER.toByteArray(Charsets.UTF_16LE)) ||
-                    original.containsByteSequence(KR_FBF_STEAM_STUB_MARKER.toByteArray(Charsets.UTF_16LE)),
-            )
-        }.onFailure { error ->
-            if (error is CancellationException) throw error
-            Log.w(TAG, "KRKR managed patch.tjs cleanup failed root=${root.absolutePath}", error)
-        }.getOrNull()
-    }
-
-    /** Build the bounded reader from the engine payload without reparsing the resource index. */
-    private fun createKrMirrorOverlayReader(context: Context, prepared: KrSafMirror.Prepared): KrMirrorOverlayReader =
-        KrMirrorOverlayReader.fromPrepared(prepared) { uri -> context.contentResolver.openInputStream(Uri.parse(uri)) }
-
-    private fun rootContainsFbfSteamPlugin(root: File): Boolean {
-        val files = root.listFiles() ?: return false
-        return files.any { file ->
-            file.isFile && file.name.equals("FBFSteamPlugin.dll", ignoreCase = true)
-        }
-    }
-
-    private fun krBasicPatchOverlayScript(): String = """
-        |
-        |
-        |// TYRANOR_NEXT_KRKR_PATCH_OVERLAY_V1
-        |System.setArgument("-debugwin","no");
-        |Plugins.link("kirikiroid2.dll");
-        |
-    """.trimMargin()
-
-    private fun krLegacyPatchScript(fontScale: Float): String = """
-        |
-        |
-        |$KR_LEGACY_PATCH_MARKER
-        |System.setArgument("-debugwin","no");
-        |Plugins.link("kirikiroid2.dll");
-        |with(Font) {
-        |global._origFontHeightProp = &.height;
-        |property hook_font_height {
-        |setter(v) { global._origFontHeightProp = v * $fontScale; }
-        |getter { return global._origFontHeightProp; }
-        |}
-        |&.height = &(hook_font_height incontextof null);
-        |}
-        |
-    """.trimMargin()
-
     internal fun hasMeaningfulPatchContent(bytes: ByteArray): Boolean =
         bytes.any { byte ->
             val value = byte.toInt() and 0xFF
             value > 0x20 && value != 0xFE && value != 0xFF
         }
-
-    private fun detectKrPatchCharset(bytes: ByteArray): Charset {
-        if (bytes.size >= 2) {
-            val b0 = bytes[0].toInt() and 0xFF
-            val b1 = bytes[1].toInt() and 0xFF
-            if (b0 == 0xFF && b1 == 0xFE) return Charsets.UTF_16LE
-            if (b0 == 0xFE && b1 == 0xFF) return Charsets.UTF_16BE
-        }
-        val sampleSize = bytes.size.coerceAtMost(512)
-        if (sampleSize >= 16) {
-            var evenZeros = 0
-            var oddZeros = 0
-            for (i in 0 until sampleSize) {
-                if (bytes[i].toInt() == 0) {
-                    if (i % 2 == 0) evenZeros++ else oddZeros++
-                }
-            }
-            if (oddZeros > sampleSize / 4 && oddZeros > evenZeros * 2) return Charsets.UTF_16LE
-            if (evenZeros > sampleSize / 4 && evenZeros > oddZeros * 2) return Charsets.UTF_16BE
-        }
-        return Charsets.UTF_8
-    }
-
-    private fun krFbfSteamStubScript(): String = """
-        |
-        |
-        |$KR_FBF_STEAM_STUB_MARKER
-        |class CFBFSteam {
-        |function CFBFSteam() {}
-        |function finalize() {}
-        |function Init() { return true; }
-        |function Shutdown() { return true; }
-        |function RestartAppIfNecessary(appId) { return false; }
-        |function IsSteamRunning() { return true; }
-        |function IsSubscribed() { return true; }
-        |function IsSubscribedApp(appId) { return true; }
-        |function IsDLCInstalled(appId) { return true; }
-        |function GetUserLanguage() { return "schinese"; }
-        |function GetCurrentGameLanguage() { return "schinese"; }
-        |function GetAvailableGameLanguages() { return "schinese,english,japanese"; }
-        |function GetPersonaName() { return "Tyranor"; }
-        |function GetAppID() { return 0; }
-        |function GetSteamID() { return "0"; }
-        |function SetAchievement(name) { return true; }
-        |function ClearAchievement(name) { return true; }
-        |function GetAchievement(name) { return false; }
-        |function IndicateAchievementProgress(name, current, max) { return true; }
-        |function StoreStats() { return true; }
-        |function ResetAllStats(achievementsToo) { return true; }
-        |function SetStat(name, value) { return true; }
-        |function GetStat(name) { return 0; }
-        |function IsOverlayEnabled() { return false; }
-        |function ActivateGameOverlay(dialog) { return false; }
-        |function ActivateGameOverlayToWebPage(url) { return false; }
-        |}
-        |global.FBFSteam = new CFBFSteam();
-        |
-    """.trimMargin()
-
-    private fun removeAllByteSequences(source: ByteArray, needle: ByteArray): ByteArray {
-        if (source.isEmpty() || needle.isEmpty()) return source
-        var index = source.indexOfByteSequence(needle, startIndex = 0)
-        if (index < 0) return source
-        val out = ByteArrayOutputStream(source.size)
-        var cursor = 0
-        while (index >= 0) {
-            out.write(source, cursor, index - cursor)
-            cursor = index + needle.size
-            index = source.indexOfByteSequence(needle, startIndex = cursor)
-        }
-        out.write(source, cursor, source.size - cursor)
-        return out.toByteArray()
-    }
-
-    private fun ByteArray.containsByteSequence(needle: ByteArray): Boolean =
-        indexOfByteSequence(needle, startIndex = 0) >= 0
-
-    private fun ByteArray.indexOfByteSequence(needle: ByteArray, startIndex: Int): Int {
-        if (needle.isEmpty()) return startIndex.coerceIn(0, size)
-        val max = size - needle.size
-        var i = startIndex.coerceAtLeast(0)
-        while (i <= max) {
-            var j = 0
-            while (j < needle.size && this[i + j] == needle[j]) j++
-            if (j == needle.size) return i
-            i++
-        }
-        return -1
-    }
 
     /**
      * 「启动文件」选择器数据：候选文件名列表 + 当前生效项，一次读取供弹窗展示。
@@ -2925,10 +1468,10 @@ object EngineLauncher {
         val path = resolveGameDirectory(context, game)
         val entries = readLaunchFileEntries(context, game, path)
         return when (game.engine) {
-            // CatSystem2 / 手动添加的 PC 用 Windows exe 候选（过滤干扰项并按可信度排序）；
+            // CatSystem2 用 Windows exe 候选（过滤干扰项并按可信度排序）；
             // CatSystem2 额外接受 .bin（Runtime 可能被改名/改扩展名）并优先 cs2.exe。
             // YU-RIS 不在其列：外置宿主直接吃游戏目录，操作面板已不为它显示「启动文件」。
-            EngineType.CATSYSTEM2, EngineType.PC -> LaunchFileCandidates.windowsOptions(
+            EngineType.CATSYSTEM2 -> LaunchFileCandidates.windowsOptions(
                 entries,
                 launchFileDirName(path, game.title),
                 game.engine,
@@ -2965,7 +1508,7 @@ object EngineLauncher {
         val uri = runCatching { Uri.parse(uriText) }.getOrNull() ?: return emptyList()
         if (!uri.scheme.equals("content", ignoreCase = true)) return emptyList()
         return runCatching {
-            // 扫描保存的是树内子文档 URI；纯树 URI（如手动添加 PC 的目录授权）退回树根文档 id
+            // 扫描保存的是树内子文档 URI；纯树 URI 退回树根文档 id
             val documentId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
                 ?: DocumentsContract.getTreeDocumentId(uri)
             val childrenUri = if (DocumentsContract.isTreeUri(uri)) {
@@ -2995,16 +1538,6 @@ object EngineLauncher {
     /** 候选排序用的目录名：真实路径可用时取目录名，否则回退游戏标题（扫描/手动添加默认均为目录名）。 */
     private fun launchFileDirName(path: String?, title: String): String =
         path?.let { runCatching { File(it).name }.getOrNull() }?.takeIf { it.isNotBlank() } ?: title
-
-    /** 与 OnsSettings.safeSharpness 一致：只接受 0.1~10.0 的数字，否则回退 "2"。 */
-    private fun safeSharpnessValue(value: String): String {
-        val v = value.trim()
-        if (v.isEmpty()) return "2"
-        val parsed = v.toDoubleOrNull() ?: return "2"
-        if (parsed.isNaN() || parsed.isInfinite()) return "2"
-        if (parsed < 0.1 || parsed > 10.0) return "2"
-        return v
-    }
 
     /** 文件型外置入口使用解析出的文件父目录，包装目录仍使用自身。 */
     private fun resolveLaunchEntryDirectory(context: Context, game: ScanGame): String? {
@@ -3048,7 +1581,7 @@ object EngineLauncher {
                 // requestGameStorageAccess, so an unreadable directory can reach the grant UI.
                 if (!file.isAbsolute) return null
                 // Provider/path validation is lexical until the storage permission gate. Canonical
-                // containment and actual readability are checked in prepareEthornell afterwards.
+                // containment and actual readability are checked during Ethornell launch preparation.
                 if (uri.scheme == "content") {
                     val allowed = ethornellStorageRoot(mapped) ?: return null
                     if (!file.toPath().normalize().startsWith(allowed.toPath())) return null

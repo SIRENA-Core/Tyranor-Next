@@ -4,7 +4,7 @@
 //! [compressed_len:i64] [uncompressed_len:i64] + 2 字节 zlib 头 + raw deflate，
 //! 解出为 UTF-16 LE 文本。
 //!
-//! 无独立入口：krkrsdl3 引擎的 TextStream 读条目时也原生解码该包裹
+//! 无独立入口：krkrwgpu3 引擎的 TextStream 读条目时也原生解码该包裹
 //!（mode0/1/2 皆支持），故解包产物无论是否解开游戏都能跑；此处顺带
 //! 解开是为了让导出的脚本文本可直接编辑。
 

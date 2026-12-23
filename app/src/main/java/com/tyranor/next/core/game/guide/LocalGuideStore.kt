@@ -6,15 +6,20 @@ import android.provider.DocumentsContract
 import android.util.Log
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.game.storage.GameDataKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,6 +27,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -72,7 +78,8 @@ data class LocalGuideSlot(val guide: LocalGuide?)
  * 超过 [MAX_BYTES] 的不收（txt 攻略通常几十到两三百 KB，更大的多半不是攻略，读进来也翻不动）。
  *
  * 导入时把 UTF-8 正文写入备用文件，再原子替换 JSON 元数据以提交新副本。
- * 原文件之后改动或删除都不影响；副本按游戏 URI 区分，移除库条目后删除。
+ * 原文件之后改动或删除都不影响；副本跟随游戏档案（[GameDataKeys]），永久删除档案时才清理。
+ * 界面用的方法收游戏路径，档案内部的方法直接收键。
  */
 object LocalGuideStore {
     private const val TAG = "LocalGuide"
@@ -89,22 +96,28 @@ object LocalGuideStore {
     private val writeLock = Mutex()
     private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private fun stateOf(uri: String) = states.getOrPut(uri) { MutableStateFlow(null) }
+    private fun stateOf(key: String) = states.getOrPut(key) { MutableStateFlow(null) }
+
+    private fun keyOf(context: Context, gameUri: String) = GameDataKeys.of(context, gameUri).guide
 
     /** 这本书导入的攻略：第一次订阅时在 IO 线程读盘并解析，之后跟随导入 / 移除 / 翻页即时更新。 */
-    fun observe(context: Context, gameUri: String): Flow<LocalGuideSlot> = flow {
-        val state = stateOf(gameUri)
-        if (state.value == null) {
-            withContext(Dispatchers.IO) {
-                writeLock.withLock {
-                    if (state.value == null) {
-                        state.compareAndSet(null, LocalGuideSlot(read(context.applicationContext, gameUri)))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observe(context: Context, gameUri: String): Flow<LocalGuideSlot> =
+        GameDataKeys.observe(context, gameUri).map { it.guide }.distinctUntilChanged().flatMapLatest { key ->
+            flow {
+                val state = stateOf(key)
+                if (state.value == null) {
+                    withContext(Dispatchers.IO) {
+                        writeLock.withLock {
+                            if (state.value == null) {
+                                state.compareAndSet(null, LocalGuideSlot(read(context.applicationContext, key)))
+                            }
+                        }
                     }
                 }
+                emitAll(state.filterNotNull())
             }
         }
-        emitAll(state.filterNotNull())
-    }
 
     /** 列出游戏目录里的 txt（攻略字样的排前面）；目录读不到时为空。 */
     suspend fun findCandidates(context: Context, game: ScanGame): List<LocalGuideCandidate> = withContext(Dispatchers.IO) {
@@ -137,9 +150,10 @@ object LocalGuideStore {
                 page = 0,
                 document = LocalGuideText.layout(decoded.text),
             )
+            val key = keyOf(app, gameUri)
             val saved = writeLock.withLock {
-                write(app, gameUri, guide, decoded.text)?.also { committed ->
-                    stateOf(gameUri).value = LocalGuideSlot(committed)
+                write(app, key, guide, decoded.text)?.also { committed ->
+                    stateOf(key).value = LocalGuideSlot(committed)
                 }
             }
             if (saved == null) return@withContext LocalGuideImport.Failure(LocalGuideError.UNREADABLE)
@@ -150,7 +164,7 @@ object LocalGuideStore {
     suspend fun remove(context: Context, gameUri: String): Boolean = withContext(Dispatchers.IO) {
         var removed = false
         attemptBookCleanup({ Log.w(TAG, "Could not remove imported guide", it) }) {
-            removeAndWait(context, gameUri, ::reportBodyCleanupFailure)
+            removeAndWait(context, keyOf(context, gameUri), ::reportBodyCleanupFailure)
             removed = true
         }
         removed
@@ -173,13 +187,25 @@ object LocalGuideStore {
         }
     }
 
+    /** 当前导入的攻略；没有或无法读取时为 null。 */
+    internal suspend fun current(context: Context, gameUri: String): LocalGuide? = withContext(Dispatchers.IO) {
+        writeLock.withLock { read(context.applicationContext, gameUri) }
+    }
+
+    /** 攻略副本的正文，供导出使用；读不到时为 null。 */
+    internal suspend fun text(context: Context, gameUri: String, guide: LocalGuide): String? = withContext(Dispatchers.IO) {
+        val file = localGuideFile(context.applicationContext.filesDir, gameUri, guide.bodyExtension)
+        writeLock.withLock { if (file.isFile) file.readText(StandardCharsets.UTF_8) else null }
+    }
+
     private fun reportBodyCleanupFailure(failure: Exception) {
         Log.w(TAG, "Could not clean up uncommitted guide body", failure)
     }
 
     /** 记下读到第几页：界面立即翻过去，落盘排在写入队列里（只改小小的 .json）。 */
     fun rememberPage(context: Context, gameUri: String, page: Int) {
-        val state = stateOf(gameUri)
+        val key = keyOf(context, gameUri)
+        val state = stateOf(key)
         val current = state.value?.guide ?: return
         val clamped = page.coerceIn(0, (current.document.pages.size - 1).coerceAtLeast(0))
         if (clamped == current.page) return
@@ -191,7 +217,7 @@ object LocalGuideStore {
                 // 落盘前确认还是同一份攻略（期间被移除 / 换掉就不写）
                 val latest = state.value?.guide ?: return@withLock
                 if (latest.importedAt != next.importedAt) return@withLock
-                attemptBookCleanup({ Log.w(TAG, "Page write failed", it) }) { writeMeta(app, gameUri, latest) }
+                attemptBookCleanup({ Log.w(TAG, "Page write failed", it) }) { writeMeta(app, key, latest) }
             }
         }
     }

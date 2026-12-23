@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 internal val LocalShelfBookLeaf = staticCompositionLocalOf { false }
 
 /**
- * 翻开的书内页「纸墨」色板（同时兼容默认浅/深、复古玻璃、白雾玻璃四套外观主题与深/浅书页）。
+ * 翻开的书内页「纸墨」色板（同时兼容默认浅/深、复古玻璃、白雾玻璃、流光玻璃与游戏画框五套外观主题与深/浅书页）。
  * 保持与主书页目录/管理页一致的纸面、墨色、烫金与朱砂印泥语义，保证 WCAG 可读对比度。
  */
 @Immutable
@@ -65,7 +65,7 @@ internal data class BookPaperPalette(
     val checkboxCheck: Color,
 )
 
-/** 按四套外观主题解析当前书页的「纸墨」色板（纯函数，可用于离线单测）。 */
+/** 按五套外观主题解析当前书页的「纸墨」色板（纯函数，可用于离线单测）。 */
 internal fun bookPaperPalette(
     isGlass: Boolean,
     isMilkGlass: Boolean,

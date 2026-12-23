@@ -1293,7 +1293,7 @@ public final class CnnPipelineTest {
         // would overwrite it.
         stats.frame(111, 222, 333, 444, 555, 666);
 
-        // Clean cropped reuse: host bridge (Anime4kRuntime.onRawFrame / Krkrsdl3Graphics) owns
+        // Clean cropped reuse: host bridge (Anime4kRuntime.onRawFrame / KrkrWgpu3Graphics) owns
         // stats.frame(...), so renderCroppedTexture must not overwrite it.
         assertEquals(77, pipeline.renderCroppedTexture(10, 640, 360, 0f, 0f, 1f, 1f, 640, 360, true, false));
         assertEquals("Cropped clean-frame reuse must leave stats.frame ownership to host bridge",
@@ -1637,7 +1637,7 @@ public final class CnnPipelineTest {
                 "KirikiroidRawFrameBridge",
                 "ArtemisOfficialBridge",
                 "ArtemisOfficialSurfaceProxy",
-                "Krkrsdl3Graphics",
+                "KrkrWgpu3Graphics",
                 "SiglusGraphicsProxy",
                 "ArtemisPerformanceOverlay",
                 "GraphicsAnalyzerPanel"
@@ -1722,6 +1722,7 @@ public final class CnnPipelineTest {
                 "GraphicsFilterPipeline.java",
                 "GraphicsGpuTimer.java",
                 "KirikiroidRawFrameBridge.java",
+                "FilterDisplay.java",
                 "TextureDisplayWindow.java"
         };
         Set<String> pureSet = new HashSet<>(Arrays.asList(pureJavaFiles));

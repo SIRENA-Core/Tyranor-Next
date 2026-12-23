@@ -77,4 +77,25 @@ class EngineScannerN2SystemTest {
         assertFalse(N2SystemGameCatalog.matches(setOf("other/start", "skip"), rules))
         assertFalse(N2SystemGameCatalog.matches(noah, rules))
     }
+
+    @Test
+    fun nestedMarkerSeparatesTwoLayoutsWithTheSameArchives() {
+        val rules = requireNotNull(ImpactoHostProfiles.parse(
+            """{"profiles":[
+                {"id":"base","name":"Base","detect":{"allOf":["data.arc"],"noneOf":["extras/marker.dat"]}},
+                {"id":"extra","name":"Extra","detect":{"allOf":["data.arc","extras/marker.dat"]}}
+            ]}"""
+        ))
+        val base = ImpactoGameCatalog.Rules(listOf(rules.games.first()), emptyList())
+        val extra = ImpactoGameCatalog.Rules(listOf(rules.games.last()), emptyList())
+        val files = setOf("data.arc")
+        val marked = files + "extras/marker.dat"
+        assertEquals(setOf("extras"), base.subdirectoryNames)
+        assertEquals(setOf("marker.dat"), base.subdirectoryEntryNames)
+        assertTrue(N2SystemGameCatalog.matches(files, base))
+        assertFalse(N2SystemGameCatalog.matches(files, extra))
+        assertFalse(N2SystemGameCatalog.matches(marked, base))
+        assertTrue(N2SystemGameCatalog.matches(marked, extra))
+        assertFalse(N2SystemGameCatalog.matches(setOf("extras/marker.dat"), rules))
+    }
 }

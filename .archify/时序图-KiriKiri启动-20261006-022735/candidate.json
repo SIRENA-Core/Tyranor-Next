@@ -107,7 +107,7 @@
       "sublabel": "独立引擎进程",
       "sources": [
         {
-          "path": "engine/src/main/java/com/core/krkrsdl3/Krkrsdl3Activity.kt",
+          "path": "engine/src/main/java/com/core/krkrwgpu3/KrkrWgpu3Activity.kt",
           "line": 29
         },
         {
@@ -371,7 +371,7 @@
       "items": [
         "buildIntent 注入 PATH / PROJECT_ROOT / GAME_SAVE_ROOT / ROOT_URI / SAF_MIRROR_* 等 LaunchContract 键",
         "统一附加主题色、界面语言与画质滤镜 extras，引擎侧 EngineThemeColors.fromIntent 消费",
-        "krkrsdl3 走 GAME_ARGS：启动条目 + -render=… + -savedir=…；两种内核均固定横屏并支持跳过启动对话框"
+        "krkrwgpu3 走 GAME_ARGS：启动条目 + -render=… + -savedir=…；两种内核均固定横屏并支持跳过启动对话框"
       ]
     },
     {

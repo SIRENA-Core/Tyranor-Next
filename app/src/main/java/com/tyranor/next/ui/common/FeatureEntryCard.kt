@@ -30,6 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.theme.AppComponentCornerRadius
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.theme.glassBorder
 import com.tyranor.next.ui.common.motion.MotionTokens
 import com.tyranor.next.ui.common.motion.pressSquishGroup
@@ -65,8 +67,8 @@ internal fun FeatureEntryCard(
         label = "featureEntryGhost",
     )
     MiuixCard(
-        modifier = modifier.pressSquishGroup(enabled = enabled).fillMaxWidth().glassBorder(),
-        cornerRadius = AppComponentCornerRadius,
+        modifier = modifier.pressSquishGroup(enabled = enabled).fillMaxWidth().glassBorder(AppItemShape),
+        cornerRadius = AppItemCornerRadius,
     ) {
         Box(
             modifier = Modifier

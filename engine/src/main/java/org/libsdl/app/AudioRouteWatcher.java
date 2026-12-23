@@ -21,7 +21,7 @@ import android.util.Log;
  * the native writer thread re-reads the field on every call, so playback continues seamlessly.
  *
  * Engines whose host registers through {@link #ensureRegistered()} (ONS via SDLActivity) use
- * this Java AudioTrack backend directly. krkrsdl3/SDL3 handles hotplug natively; Kirikiroid2's
+ * this Java AudioTrack backend directly. krkrwgpu3/SDL3 handles hotplug natively; Kirikiroid2's
  * audio bypasses this shim entirely (Oboe in libgame.so), so both stay unaffected.
  */
 public final class AudioRouteWatcher {

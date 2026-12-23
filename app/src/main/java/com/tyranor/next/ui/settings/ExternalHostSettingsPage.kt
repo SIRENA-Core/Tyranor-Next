@@ -36,7 +36,7 @@ import com.tyranor.next.core.engine.external.ExternalEngineUpdate
 import com.tyranor.next.core.engine.external.ExternalEngineUpdateChecker
 import com.tyranor.next.core.settings.ExternalHostLanguage
 import com.tyranor.next.theme.MiuixSettingsTheme
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.NoRippleTextButton
 import com.tyranor.next.ui.common.TopBarIcon
@@ -79,7 +79,7 @@ internal fun ExternalHostSettingsPage(
                 AppSecondaryTopBar(
                     title = stringResource(title),
                     background = Color.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                     trailing = {
                         TopBarIcon(
                             painterResource(R.drawable.ic_save),

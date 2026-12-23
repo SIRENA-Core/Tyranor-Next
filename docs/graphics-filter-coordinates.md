@@ -1,9 +1,9 @@
 # 滤镜纹理方向接口
 
-> **更新（当前实现）**：Kirikiroid2 1.2.6 内核已从随包运行库中移除，本文涉及 1.2.6 的适配、身份哈希与显存预算仅作历史记录；当前随包版本为 auto / 1.3.9 / 1.3.4，以及 krkrsdl3 内核。
+> **更新（当前实现）**：Kirikiroid2 1.2.6 内核已从随包运行库中移除，本文涉及 1.2.6 的适配、身份哈希与显存预算仅作历史记录；当前随包版本为 auto / 1.3.9 / 1.3.4，以及 krkrwgpu3 内核。
 
 输入方向指纹理第0行在图像中的位置，不由OpenGL坐标原点或Android版本单独决定。
-Surface中转并按显示UV归一化的官方Artemis、Siglus及帧缓冲截取的krkrsdl3采用底左输入。
+Surface中转并按显示UV归一化的官方Artemis、Siglus及帧缓冲截取的krkrwgpu3采用底左输入。
 KR2 1.3.4/1.3.9通过宿主拦截桥读取Cocos四边形的局部位置与UV对应关系；
 只有轴对齐、四角齐全且方向一致的输入才能参与滤镜。旋转UV、重复角点、非有限值等跳过。
 以sprite局部图像为准，不将后续有意的显示旋转当作图像存储方向变化。
@@ -34,8 +34,8 @@ CPU检查以原始导出为参考，不等同于设备GPU/FP16或训练检查点
 
 - **当前 HEAD 修订实机重跑**：2026-11-22 审查修复改写了 `CnnPipeline`、`GlErrors`、`GraphicsFilterPipeline`、`ArtemisOfficialBridge` 与 `artemis_official_graphics.cpp` 等核心文件，当前 HEAD 仅通过 JVM 单测、原生 Debug 编译、应用编译与离线校验，尚未在真机重跑。
 - **Kirikiroid2 视频 / 开场动画静态复用样本**：`1.3.4` 与 `1.3.9` 已在 Java 侧引入 `MAX_CONSECUTIVE_STATIC_REUSES = 60` 有界连续复用上限以兜底潜在 `UpdateDrawBuffer` 漏报，但尚未在真实视频/开场动画场景采集 `frameDirty` 序列实证。
-- **非 Adreno GPU（Mali / 其他厂商驱动，当前暂无硬件测试条件）**：krkrsdl3 / Siglus / Artemis / Kirikiroid2 路径均未在 ARM Mali 或其他非 Adreno GPU 上完成真机验收；瓦片 GPU 的带宽、半浮点精度与驱动索引扩展行为须在实机到位后补测。
-- **Siglus / krkrsdl3 与静态停帧专项复核**：Siglus 与 krkrsdl3 尚未在 2026-11-21 之后的修订上重跑，且 2026-11-21 的 `HENPRI` / `9-nine-` 样本均处于持续动画刷新状态、未单独抓到 `GPU —ms` 静态零帧间隔（静态停帧实机数据仍仅来源于 2026-11-18 `Adreno 840` 历史样本）。
+- **非 Adreno GPU（Mali / 其他厂商驱动，当前暂无硬件测试条件）**：krkrwgpu3 / Siglus / Artemis / Kirikiroid2 路径均未在 ARM Mali 或其他非 Adreno GPU 上完成真机验收；瓦片 GPU 的带宽、半浮点精度与驱动索引扩展行为须在实机到位后补测。
+- **Siglus / krkrwgpu3 与静态停帧专项复核**：Siglus 与 krkrwgpu3 尚未在 2026-11-21 之后的修订上重跑，且 2026-11-21 的 `HENPRI` / `9-nine-` 样本均处于持续动画刷新状态、未单独抓到 `GPU —ms` 静态零帧间隔（静态停帧实机数据仍仅来源于 2026-11-18 `Adreno 840` 历史样本）。
 - **GLES 3.0/3.1 `GL_EXT_draw_buffers_indexed` 与无 `GL_RGBA16F` 设备旁路**：`SM-X710` 为 GLES 3.2 核心支持，不依赖 EXT 扩展的分支（包含缺失写入入口旁路与无半浮点渲染附件回退）未在真实老旧驱动上触发实测。
 - 新设备或剩余专项验收完成后应更新本清单，再解除对应外推限制。
 

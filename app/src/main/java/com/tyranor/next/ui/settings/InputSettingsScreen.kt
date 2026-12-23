@@ -48,10 +48,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tyranor.next.R
 import com.tyranor.next.core.input.InputRemapRepository
-import com.tyranor.next.theme.PageTextColor
-import com.tyranor.next.theme.AppComponentCornerRadius
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppScreenActivity
 import com.tyranor.next.ui.common.AppSearchField
@@ -259,7 +260,7 @@ internal fun InputSettingsScreen() {
                 AppSecondaryTopBar(
                     title = stringResource(R.string.input_settings_title),
                     background = ComposeColor.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                 )
             },
         ) { innerPadding ->
@@ -393,8 +394,8 @@ internal fun InputSettingsScreen() {
                 item {
                     // 卡片不设标题：条目自身已含标题与说明，避免与卡片标题重复
                     MiuixCard(
-                        modifier = Modifier.pressSquishGroup().staggeredEntrance(2).fillMaxWidth().glassBorder(),
-                        cornerRadius = AppComponentCornerRadius,
+                        modifier = Modifier.pressSquishGroup().staggeredEntrance(2).fillMaxWidth().glassBorder(AppItemShape),
+                        cornerRadius = AppItemCornerRadius,
                     ) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             ArrowPreference(

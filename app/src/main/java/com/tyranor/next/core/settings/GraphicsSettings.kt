@@ -18,6 +18,9 @@ enum class GraphicsFamily(val preferenceKey: String, val overrideKey: String) {
     // 共用同一套滤镜设置与单游戏覆盖键。
     SIGLUS("siglus_graphics_v1", "siglus_graphics_v1"),
     ONS("ons_graphics_v1", "ons_graphics_v1"),
+    FVP("fvp_graphics_v1", "fvp_graphics_v1"),
+    ETHORNELL("ethornell_graphics_v1", "ethornell_graphics_v1"),
+    SOFTPAL("softpal_graphics_v1", "softpal_graphics_v1"),
 }
 
 /**
@@ -40,6 +43,9 @@ fun EngineType.graphicsFamily(): GraphicsFamily? = when (this) {
     EngineType.ARTEMIS -> GraphicsFamily.ARTEMIS
     EngineType.SIGLUS, EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2 -> GraphicsFamily.SIGLUS
     EngineType.ONS -> GraphicsFamily.ONS
+    EngineType.FVP -> GraphicsFamily.FVP
+    EngineType.ETHORNELL -> GraphicsFamily.ETHORNELL
+    EngineType.SOFTPAL -> GraphicsFamily.SOFTPAL
     // 不写 `else -> null`：新增枚举值必须在此显式表态，否则编译失败（R18-3）。
     EngineType.TYRANO,
     EngineType.RPGMAKER,
@@ -50,8 +56,6 @@ fun EngineType.graphicsFamily(): GraphicsFamily? = when (this) {
     EngineType.XSYS35,
     EngineType.XSYS4,
     EngineType.SYSTEMNNN,
-    EngineType.FVP,
-    EngineType.ETHORNELL,
     EngineType.RENPY,
     EngineType.RUFFLE,
     EngineType.GODOT3,
@@ -71,8 +75,6 @@ fun EngineType.graphicsFamily(): GraphicsFamily? = when (this) {
     EngineType.PSP,
     EngineType.NINTENDO_SWITCH,
     EngineType.CMVS,
-    // SoftPAL（sena-rs）：一期自建 SenaFrameView，不接入现有滤镜链（M3 再评估 FramebufferGraphicsProxy）。
-    EngineType.SOFTPAL,
     EngineType.UNKNOWN,
     -> null
 }
@@ -194,7 +196,7 @@ data class GraphicsCapabilities(val supported: Boolean, val runtimeDependent: Bo
                         EngineSettingsStore.KR_134 -> NativePluginConstants.LIB_GAME_134
                         else -> null
                     }
-                    if (kernel == EngineSettingsStore.KERNEL_KRKRSDL3) {
+                    if (kernel == EngineSettingsStore.KERNEL_KRKRWGPU3) {
                         // 发布内核只向宿主提供 wgpu（默认）与 software 输出，不再开放 GLES 舞台接口 V1。
                         false
                     } else kernel in setOf(EngineSettingsStore.KR_AUTO, EngineSettingsStore.KERNEL_KIRIKIRI2) &&
@@ -207,9 +209,8 @@ data class GraphicsCapabilities(val supported: Boolean, val runtimeDependent: Bo
                 // 恒可配置：Siglus 走 engine owner + GLES consumer，
                 // RealLive / AVG32 / UK2 经应用自有 GLES 线程上传 CPU 帧；GLES3 不可用时后三者回退经典路径。
                 GraphicsFamily.SIGLUS -> true
-                // ONScripter 经 vendored SDL2 胶水代理接入，恒可配置；
-                // 运行时动态获取脚本逻辑尺寸，SDL 将输出完整画入代理窗口。
-                GraphicsFamily.ONS -> true
+                // 宿主按运行时输出能力选择代理或回退直出。
+                GraphicsFamily.SOFTPAL, GraphicsFamily.ETHORNELL, GraphicsFamily.FVP, GraphicsFamily.ONS -> true
             }
             return GraphicsCapabilities(supported)
         }
@@ -283,7 +284,7 @@ object GraphicsSettingsCodec {
                 artEnabled = snapshot[EngineSettingsStore.KEY_ARTEMIS_ANIME4K_ENABLED] as? Boolean ?: false,
                 artMode = EngineSettingsStore.normalizeArtAnime4kMode(snapshot[EngineSettingsStore.KEY_ARTEMIS_ANIME4K_MODE] as? String))
             GraphicsFamily.SIGLUS -> GraphicsSettings.defaults(family)
-            GraphicsFamily.ONS -> GraphicsSettings.defaults(family)
+            GraphicsFamily.SOFTPAL, GraphicsFamily.ETHORNELL, GraphicsFamily.FVP, GraphicsFamily.ONS -> GraphicsSettings.defaults(family)
         }
     }
 
@@ -331,7 +332,7 @@ object GraphicsSettingsCodec {
             chain = listOf(GraphicsNode(artMode.takeIf { it in IDS && it != "lanczos" } ?: "s"), GraphicsNode("lanczos")),
         )
         GraphicsFamily.SIGLUS -> GraphicsSettings.defaults(family)
-        GraphicsFamily.ONS -> GraphicsSettings.defaults(family)
+        GraphicsFamily.SOFTPAL, GraphicsFamily.ETHORNELL, GraphicsFamily.FVP, GraphicsFamily.ONS -> GraphicsSettings.defaults(family)
     }
 
     fun legacyOverride(json: JSONObject, family: GraphicsFamily): GraphicsOverride = when (family) {
@@ -351,7 +352,7 @@ object GraphicsSettingsCodec {
             )
         }
         GraphicsFamily.SIGLUS -> GraphicsOverride()
-        GraphicsFamily.ONS -> GraphicsOverride()
+        GraphicsFamily.SOFTPAL, GraphicsFamily.ETHORNELL, GraphicsFamily.FVP, GraphicsFamily.ONS -> GraphicsOverride()
     }
 
     private fun decodeRefresh(value: Any?): Int? {

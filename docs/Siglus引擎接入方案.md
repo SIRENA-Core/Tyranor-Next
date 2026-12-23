@@ -74,7 +74,7 @@ siglus_string_free(ptr)
 | `lib/arm64-v8a/libsiglus.so` | 20,493,704 B（已 strip，仅依赖 `liblog/libandroid/libdl/libOpenSLES/libm/libc`） |
 | JNI shim | 385,896 B（自研 shim 可替代，无需打包） |
 | 上游 APK（`pre-release`，`1eadb38`） | 95.8MB，双 ABI；**重复打包** `libsiglus_scene_vm.so`（与 `libsiglus.so` 完全同尺寸，可省一份） |
-| 对比 | 本项目已内置 `libkrkrsdl3.so` 28.4MB → 体积可接受 |
+| 对比 | 本项目已内置 `libkrkrwgpu3.so` 28.4MB → 体积可接受 |
 | 桌面 cdylib 参考 | macOS `libsiglus_scene_vm.dylib` 18.7MB（与 Android 同量级） |
 | 存档 | `<project_dir>/savedata`（读取兼容 `<project_dir>/save`），`config.sav`/`global.sav`/截图 png；与 PC 同格式 |
 | 密钥 | 首次启动自动爆破 EXE key 并写回 `<游戏根>/key.toml`（写失败仅内存生效）；需游戏根写权限 |
@@ -130,7 +130,7 @@ App（游戏库卡片点击）
 
 ### 3.3 关键决策
 
-1. **jniLibs 直打包**：`engine/src/main/jniLibs/arm64-v8a/libsiglus.so`，随 APK 分发，CI 不需要 Rust 工具链（与 `libkrkrsdl3.so` 同模式）；二期如需免发版升级再平移 `nativeplugin` zip。
+1. **jniLibs 直打包**：`engine/src/main/jniLibs/arm64-v8a/libsiglus.so`，随 APK 分发，CI 不需要 Rust 工具链（与 `libkrkrwgpu3.so` 同模式）；二期如需免发版升级再平移 `nativeplugin` zip。
 2. **shim 自研**：不复制上游 `siglus_jni.cpp`（仅 ~500 行且缺少 IME/语言/元数据入口），在 `engine/src/main/cpp/siglus_bridge.cpp` 自研（dlopen `libsiglus.so`，只依赖系统库），规避 MPL 混入 engine 源码树。
 3. **一期不含封面**：不接入 `cover.png` 等；标题回写按用户要求保留。
 4. **权限**：Siglus 需要读游戏资源 + 写 `savedata/`、`key.toml` → 复用 `EngineLauncher.requestAllFilesAccessIfNeeded`（MANAGE_EXTERNAL_STORAGE）。

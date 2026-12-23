@@ -107,11 +107,11 @@ import com.tyranor.next.core.settings.EffectiveEngineSettings
 import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.theme.glassBorder
-import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.LocalDialogBodyExit
 import com.tyranor.next.ui.common.AppNavItem
@@ -197,7 +197,7 @@ fun EngineScreen(
     }
     var ppssppVersion by remember { mutableStateOf(EngineSettingsStore.getPpssppVersion(context)) }
     var moduleDialogEngine by rememberSaveable { mutableStateOf<EngineType?>(null) }
-    // YU-RIS 等「引擎专属外置运行时」弹窗：只列该引擎的目标（如 Winlator），标题与内置版本弹窗同构
+    // CatSystem2 等「引擎专属外置运行时」弹窗：只列该引擎的目标（如 Winlator），标题与内置版本弹窗同构
     var emulatorDialogEngine by rememberSaveable { mutableStateOf<EngineType?>(null) }
     // 每次呼出弹窗都换一个编号。弹窗退场期间窗口已放行触摸，此时再点引擎会写入新的目标，
     // 随后上一个弹窗退场结束才交付关闭回调：若回调无条件清空状态，新弹窗刚呼出就被吞掉（单点概率呼不出）。
@@ -437,7 +437,7 @@ fun EngineScreen(
                     showIcon = showEngineCardIcon,
                     onClick = {
                         when {
-                            // 外置 APK 模块优先：YU-RIS 同时登记了 Winlator，但原生宿主才是当前启动路径
+                            // 外置 APK 模块优先：YU-RIS 等由专属宿主承载
                             module != null -> {
                                 moduleDialogEngine = engine
                                 moduleDialogSeq++
@@ -624,13 +624,13 @@ private fun StorageOverviewCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .glassBorder(),
+            .glassBorder(AppItemShape),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors = CardDefaults.cardColors(
             containerColor = NavWhite,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        shape = AppComponentShape,
+        shape = AppItemShape,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -924,21 +924,21 @@ private fun EngineRowCard(
     val bannerWidth = if (compact) 88.dp else 120.dp
     val fadeWidth = minOf(47.dp, bannerWidth * 0.5f)
     val fadeStart = (bannerWidth - fadeWidth).value / bannerWidth.value
-    // 白雾/复古的卡片底色带透明度，固定色遮罩会留下接缝；让图片自身 alpha 淡出，
+    // 图片背景主题（复古/白雾/流光/游戏画框）的卡片底色带透明度，固定色遮罩会留下接缝；让图片自身 alpha 淡出，
     // 过渡终点直接取卡片背景。默认主题保持原来的 NavWhite 色遮罩，不动其它风格。
-    val useImageFadeMask = AppThemeColors.hasDarkBackdrop
+    val useImageFadeMask = AppThemeColors.hasPictureBackdrop
     Card(
         modifier = modifier
             .pressSquish(enabled = enabled, scale = PressSquishDefaults.CardScale, refuse = true)
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .glassBorder(),
+            .glassBorder(AppItemShape),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors = CardDefaults.cardColors(
             containerColor = NavWhite,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        shape = AppComponentShape,
+        shape = AppItemShape,
     ) {
         Row(
             modifier = Modifier
@@ -1155,7 +1155,7 @@ private fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
     EngineType.ETHORNELL, EngineType.CMVS, EngineType.SYSTEMNNN,
     EngineType.SOFTPAL,
     EngineType.RENPY, EngineType.YURIS, EngineType.CATSYSTEM2, EngineType.IMPACTO, EngineType.SHIINARIO, EngineType.AGE, EngineType.MINORI, EngineType.MAJIRO, EngineType.N2SYSTEM -> EngineTab.GAL
-    // PC（手动添加，经 Winlator 运行）与主机模拟器同属「主机」分类
+    // PC 仅保留旧记录的分类，不再列入引擎页
     EngineType.PSP, EngineType.NINTENDO_SWITCH, EngineType.PC,
     EngineType.GODOT3, EngineType.GODOT4 -> EngineTab.CONSOLE
     // 手动添加的安卓应用不进入引擎页（supportedEngines 未收录），此处仅为 when 完备性
@@ -1192,7 +1192,7 @@ private val rpgMakerWebBuiltin = listOf(
 /** 各内置引擎的「版本条目」弹窗内容（条目顺序即展示顺序）。 */
 private val builtinDialogEntries: Map<EngineType, List<EngineDialogEntry>> = mapOf(
     EngineType.ETHORNELL to listOf(builtinEntry("internal.ethornell", "ethornell-rs / Android host ABI 1")),
-    EngineType.SYSTEMNNN to listOf(builtinEntry("internal.systemnnn", "SystemNNN-Emberfall 0.8.1")),
+    EngineType.SYSTEMNNN to listOf(builtinEntry("internal.systemnnn", "SystemNNN-Emberfall 0.9.1")),
     EngineType.TYRANO to tyranorWebBuiltin,
     EngineType.WEB_OTHER to tyranorWebBuiltin,
     EngineType.VN to tyranorWebBuiltin,
@@ -1233,7 +1233,7 @@ private val builtinDialogEntries: Map<EngineType, List<EngineDialogEntry>> = map
         builtinEntry("krkr-139", "Kirikiroid2-1.3.9"),
         builtinEntry("krkr-134", "Kirikiroid2-1.3.4"),
         if (EffectiveEngineSettings.supportsKrNativeHost(android.os.Build.VERSION.SDK_INT)) {
-            builtinEntry("krkr-sdl3", "Krkrsdl3-tyn")
+            builtinEntry("krkr-wgpu3", "KrkrWgpu3-tyn")
         } else null,
     ),
 )

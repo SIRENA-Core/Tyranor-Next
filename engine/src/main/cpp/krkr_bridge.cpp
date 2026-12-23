@@ -99,6 +99,8 @@ struct GameApi {
 };
 
 JavaVM* gVm = nullptr;
+// Native runtime worker threads have no application class loader.
+jclass gBridgeClass = nullptr;
 std::mutex gMutex;
 GameApi gGame;
 std::string gPathPrefix;
@@ -314,7 +316,7 @@ void notifyGameReady() {
         if (gVm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
         attached = true;
     }
-    jclass bridge = env->FindClass("bridge/NativeBridge");
+    jclass bridge = static_cast<jclass>(env->NewLocalRef(gBridgeClass));
     if (bridge != nullptr) {
         jmethodID callback = env->GetStaticMethodID(bridge, "onKrkrGameReady", "()V");
         if (callback != nullptr) env->CallStaticVoidMethod(bridge, callback);
@@ -500,7 +502,7 @@ int callJavaOpen(const char* path, int flags) {
     }
 
     int fd = -1;
-    jclass clazz = env->FindClass("bridge/NativeBridge");
+    jclass clazz = static_cast<jclass>(env->NewLocalRef(gBridgeClass));
     if (clazz != nullptr) {
         jmethodID method = env->GetStaticMethodID(clazz, "open", "(Ljava/lang/String;I)I");
         if (method != nullptr) {
@@ -530,7 +532,7 @@ std::string callJavaPathMethod(const char* path, const char* methodName) {
     }
 
     std::string result;
-    jclass clazz = env->FindClass("bridge/NativeBridge");
+    jclass clazz = static_cast<jclass>(env->NewLocalRef(gBridgeClass));
     if (clazz != nullptr) {
         jmethodID method = env->GetStaticMethodID(
                 clazz, methodName, "(Ljava/lang/String;)Ljava/lang/String;");
@@ -566,7 +568,7 @@ std::string callJavaPathModeMethod(const char* path, int mode, const char* metho
     }
 
     std::string result;
-    jclass clazz = env->FindClass("bridge/NativeBridge");
+    jclass clazz = static_cast<jclass>(env->NewLocalRef(gBridgeClass));
     if (clazz != nullptr) {
         jmethodID method = env->GetStaticMethodID(
                 clazz, methodName, "(Ljava/lang/String;I)Ljava/lang/String;");
@@ -628,7 +630,7 @@ jlong callJavaMetadataSize(const char* path) {
     {
         std::lock_guard<std::mutex> lock(lookupMutex);
         if (cachedClass == nullptr || cachedMethod == nullptr) {
-            jclass local = env->FindClass("bridge/NativeBridge");
+            jclass local = static_cast<jclass>(env->NewLocalRef(gBridgeClass));
             if (local != nullptr) {
                 jmethodID localMethod = env->GetStaticMethodID(local, "metadataSize", "(Ljava/lang/String;)J");
                 if (localMethod != nullptr) {
@@ -983,7 +985,7 @@ jlong callJavaMirrorMutation(int operation, const char* from, const char* to) {
     // (review round 10, #5). Only an exception thrown by the Java routing itself fails
     // closed with EIO: the syscall state is then unknown, which also covers a Java-side
     // CancellationException rethrown by runMirrorMutation (deliberate fail-closed).
-    jclass clazz = env->FindClass("bridge/NativeBridge");
+    jclass clazz = static_cast<jclass>(env->NewLocalRef(gBridgeClass));
     if (clazz == nullptr) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         if (attached) gVm->DetachCurrentThread();
@@ -1254,19 +1256,7 @@ Java_bridge_NativeBridge_setMirrorPrefix(JNIEnv* env, jclass, jstring prefix) {
                         value.empty() ? "(unset)" : value.c_str(), !value.empty() ? 1 : 0);
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_bridge_NativeBridge_relocate(JNIEnv*, jclass) {
-    std::string library;
-    {
-        std::lock_guard<std::mutex> lock(gMutex);
-        library = gGame.library;
-        if (gPathPrefix.empty()) {
-            __android_log_print(ANDROID_LOG_WARN, kTag, "SAF open hook skipped: empty prefix");
-            return 0;
-        }
-    }
-    if (library.empty()) return 0;
-
+static jint installFileHooks(const std::string& library) {
     const bool openHooked = gOriginalOpen != nullptr
             || hookGotSymbol(library, "open", reinterpret_cast<void*>(hookedOpen), &gOriginalOpen);
     const bool open64Hooked = gOriginalOpen64 != nullptr
@@ -1310,6 +1300,30 @@ Java_bridge_NativeBridge_relocate(JNIEnv*, jclass) {
             | (rmdirHooked ? 4096 : 0) | (opendirHooked ? 8192 : 0)
             | (stat64Hooked ? 16384 : 0) | (freopenHooked ? 32768 : 0)
             | (freopen64Hooked ? 65536 : 0);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_bridge_NativeBridge_relocate(JNIEnv*, jclass) {
+    std::string library;
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        library = gGame.library;
+        if (gPathPrefix.empty()) {
+            __android_log_print(ANDROID_LOG_WARN, kTag, "SAF open hook skipped: empty prefix");
+            return 0;
+        }
+    }
+    if (library.empty()) return 0;
+
+    return installFileHooks(library);
+}
+
+// The Rust host has its own session API. Only share file routing, never libgame's scene ABI.
+static jboolean bindWgpuMirror(JNIEnv*, jclass) {
+    const jint hooks = installFileHooks("libkrkrwgpu3.so");
+    // open, fopen, stat, access, rename, unlink, remove, mkdir, rmdir, opendir.
+    constexpr jint required = 1 | 4 | 16 | 128 | 256 | 512 | 1024 | 2048 | 4096 | 8192;
+    return (hooks & required) == required ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jlong JNICALL
@@ -1357,13 +1371,7 @@ Java_bridge_NativeBridge_write(JNIEnv* env, jclass, jstring path, jbyteArray byt
     return (written == static_cast<size_t>(length) && closeResult == 0) ? JNI_TRUE : JNI_FALSE;
 }
 
-// JNI_OnLoad is invoked when libkrkr_bridge_v2.so is loaded via
-// System.loadLibrary("krkr_bridge_v2")
-// in Kirikiroid134/139 (KirikiroidLauncherBaseActivity.onLoadNativeLibraries). This must only
-// happen in the :kirikiri2 process, where the engine module's classes are visible to the
-// application class loader. Loading this library from a non-application context (e.g. an
-// isolated native process) will cause FindClass("bridge/NativeBridge") to fail and JNI_OnLoad
-// to return JNI_ERR.
+// Load from a Kirikiroid or krkrwgpu3 host with the application class loader.
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     gVm = vm;
     // NativeBridge is also exported by the legacy inline-hook library. Bind
@@ -1378,11 +1386,15 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
         env->ExceptionClear();
         __android_log_print(ANDROID_LOG_ERROR, kTag,
                             "NativeBridge class unavailable for RegisterNatives; "
-                            "ensure libkrkr_bridge_v2.so is only loaded by the :kirikiri2 process "
+                            "ensure libkrkr_bridge_v2.so is loaded by a Kirikiri host process "
                             "where the engine module's ClassLoader can resolve bridge/NativeBridge");
         return JNI_ERR;
     }
+    gBridgeClass = static_cast<jclass>(env->NewGlobalRef(bridge));
+    if (gBridgeClass == nullptr) return JNI_ERR;
     JNINativeMethod methods[] = {
+            {const_cast<char*>("bindWgpuMirror"), const_cast<char*>("()Z"),
+             reinterpret_cast<void*>(bindWgpuMirror)},
             {const_cast<char*>("initialize"), const_cast<char*>("(Ljava/lang/String;)Z"),
              reinterpret_cast<void*>(Java_bridge_NativeBridge_initialize)},
             {const_cast<char*>("launch"), const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Z)Z"),
@@ -1403,6 +1415,8 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     };
     if (env->RegisterNatives(bridge, methods, sizeof(methods) / sizeof(methods[0])) != JNI_OK) {
         env->ExceptionClear();
+        env->DeleteGlobalRef(gBridgeClass);
+        gBridgeClass = nullptr;
         env->DeleteLocalRef(bridge);
         __android_log_print(ANDROID_LOG_ERROR, kTag, "RegisterNatives failed");
         return JNI_ERR;

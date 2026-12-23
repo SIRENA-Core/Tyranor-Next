@@ -191,7 +191,7 @@ class GraphicsSettingsCodecTest {
         val kr = GraphicsCapabilities.forRuntime(GraphicsFamily.KR, EngineSettingsStore.KERNEL_KIRIKIRI2)
         assertTrue(kr.supported)
         assertFalse(GraphicsCapabilities.forRuntime(GraphicsFamily.ARTEMIS, EngineSettingsStore.ART_KERNEL_CLEAN).supported)
-        assertFalse(GraphicsCapabilities.forRuntime(GraphicsFamily.KR, EngineSettingsStore.KERNEL_KRKRSDL3).supported)
+        assertFalse(GraphicsCapabilities.forRuntime(GraphicsFamily.KR, EngineSettingsStore.KERNEL_KRKRWGPU3).supported)
         assertTrue(GraphicsCapabilities.forRuntime(GraphicsFamily.ARTEMIS, EngineSettingsStore.ART_KERNEL_OFFICIAL, EngineSettingsStore.ART_ENGINE_V6).supported)
         assertFalse(GraphicsCapabilities.forRuntime(GraphicsFamily.ARTEMIS, EngineSettingsStore.ART_KERNEL_OFFICIAL, EngineSettingsStore.ART_ENGINE_V2).supported)
         assertTrue(GraphicsCapabilities.forRuntime(GraphicsFamily.SIGLUS).supported)
@@ -309,6 +309,9 @@ class GraphicsSettingsCodecTest {
             EngineType.REALLIVE to GraphicsFamily.SIGLUS,
             EngineType.AVG32 to GraphicsFamily.SIGLUS,
             EngineType.UK2 to GraphicsFamily.SIGLUS,
+            EngineType.SOFTPAL to GraphicsFamily.SOFTPAL,
+            EngineType.ETHORNELL to GraphicsFamily.ETHORNELL,
+            EngineType.FVP to GraphicsFamily.FVP,
             EngineType.ONS to GraphicsFamily.ONS,
         )
         // 显式列出「确认没有滤镜族」的引擎：不在 expected 也不在此处的引擎一律判失败，
@@ -316,11 +319,11 @@ class GraphicsSettingsCodecTest {
         val noFamily = setOf(
             EngineType.TYRANO, EngineType.RPGMAKER, EngineType.RPG_MV, EngineType.RPG_MZ,
             EngineType.VN, EngineType.WEB_OTHER, EngineType.XSYS35, EngineType.XSYS4,
-            EngineType.SYSTEMNNN, EngineType.FVP, EngineType.ETHORNELL, EngineType.RENPY,
+            EngineType.SYSTEMNNN, EngineType.RENPY,
             EngineType.RUFFLE, EngineType.RUNTIME_MODULE, EngineType.YURIS, EngineType.CATSYSTEM2,
             EngineType.GODOT3, EngineType.GODOT4,
             EngineType.IMPACTO, EngineType.EASYRPG, EngineType.SHIINARIO, EngineType.AGE, EngineType.MINORI, EngineType.MAJIRO, EngineType.N2SYSTEM, EngineType.PC, EngineType.ANDROID_APP, EngineType.PSP,
-            EngineType.NINTENDO_SWITCH, EngineType.CMVS, EngineType.SOFTPAL, EngineType.UNKNOWN,
+            EngineType.NINTENDO_SWITCH, EngineType.CMVS, EngineType.UNKNOWN,
         )
         for (engine in EngineType.entries) {
             val family = engine.graphicsFamily()

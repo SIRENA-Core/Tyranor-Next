@@ -52,10 +52,11 @@ import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
 import com.tyranor.next.core.game.save.sync.WebDavClient
 import com.tyranor.next.core.game.save.sync.WebDavConfig
 import com.tyranor.next.core.game.save.sync.WebDavSettingsStore
-import com.tyranor.next.theme.PageTextColor
-import com.tyranor.next.theme.AppComponentCornerRadius
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppScreenActivity
@@ -408,7 +409,7 @@ private fun WebDavSettingsScreen() {
                 AppSecondaryTopBar(
                     title = stringResource(R.string.webdav_title),
                     background = ComposeColor.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                 )
             },
         ) { innerPadding ->
@@ -422,8 +423,8 @@ private fun WebDavSettingsScreen() {
                 // 稳定 key + 统一弹簧位移：错误卡片插入 / 移除时下方卡片平滑让位，而不是整列跳动
                 item(key = "webdavMaster") {
                     MiuixCard(
-                        modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(0).fillMaxWidth().glassBorder(),
-                        cornerRadius = AppComponentCornerRadius,
+                        modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(0).fillMaxWidth().glassBorder(AppItemShape),
+                        cornerRadius = AppItemCornerRadius,
                     ) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             SwitchPreference(
@@ -439,8 +440,8 @@ private fun WebDavSettingsScreen() {
                 if (pendingExitSessions.isNotEmpty()) {
                     item(key = "pendingExternalExitSessions") {
                         MiuixCard(
-                            modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(1).fillMaxWidth().glassBorder(),
-                            cornerRadius = AppComponentCornerRadius,
+                            modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(1).fillMaxWidth().glassBorder(AppItemShape),
+                            cornerRadius = AppItemCornerRadius,
                         ) {
                             Column(Modifier.padding(vertical = 4.dp)) {
                                 pendingExitSessions.forEach { session ->
@@ -487,8 +488,8 @@ private fun WebDavSettingsScreen() {
                 pageError?.let { error ->
                     item(key = "webdavPageError") {
                         MiuixCard(
-                            modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(1).fillMaxWidth().glassBorder(),
-                            cornerRadius = AppComponentCornerRadius,
+                            modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(1).fillMaxWidth().glassBorder(AppItemShape),
+                            cornerRadius = AppItemCornerRadius,
                         ) {
                             Column {
                                 // 配置错误 ↔ 读取错误互换时模糊替换
@@ -517,8 +518,8 @@ private fun WebDavSettingsScreen() {
                 }
                 item(key = "webdavServer") {
                     MiuixCard(
-                        modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(2).fillMaxWidth().glassBorder(),
-                        cornerRadius = AppComponentCornerRadius,
+                        modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(2).fillMaxWidth().glassBorder(AppItemShape),
+                        cornerRadius = AppItemCornerRadius,
                     ) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             ArrowPreference(
@@ -577,8 +578,8 @@ private fun WebDavSettingsScreen() {
                 }
                 item(key = "webdavMode") {
                     MiuixCard(
-                        modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(3).fillMaxWidth().glassBorder(),
-                        cornerRadius = AppComponentCornerRadius,
+                        modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(3).fillMaxWidth().glassBorder(AppItemShape),
+                        cornerRadius = AppItemCornerRadius,
                     ) {
                         // 「手动」模式的说明摘要出现 / 消失时，卡片高度弹簧过渡而不是瞬间跳变
                         Column(Modifier.animateContentSizeSpring().padding(vertical = 4.dp)) {
@@ -648,8 +649,8 @@ private fun WebDavSettingsScreen() {
                 }
                 item(key = "webdavManual") {
                     MiuixCard(
-                        modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(4).fillMaxWidth().glassBorder(),
-                        cornerRadius = AppComponentCornerRadius,
+                        modifier = Modifier.pressSquishGroup().then(listItemMotion()).staggeredEntrance(4).fillMaxWidth().glassBorder(AppItemShape),
+                        cornerRadius = AppItemCornerRadius,
                     ) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             val directions = SaveSyncDirection.entries

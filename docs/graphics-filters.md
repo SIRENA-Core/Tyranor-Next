@@ -1,14 +1,14 @@
 # 共用画质滤镜链
 
-> **更新（当前实现）**：Kirikiroid2 1.2.6 内核已从随包运行库中移除，本文涉及 1.2.6 的适配、身份哈希与显存预算仅作历史记录；当前随包版本为 auto / 1.3.9 / 1.3.4，以及 krkrsdl3 内核。
+> **更新（当前实现）**：Kirikiroid2 1.2.6 内核已从随包运行库中移除，本文涉及 1.2.6 的适配、身份哈希与显存预算仅作历史记录；当前随包版本为 auto / 1.3.9 / 1.3.4，以及 krkrwgpu3 内核。
 
 ## 发布说明：画质增强入口与支持范围
 
 - 全局和单游戏的单模式“画面超分”入口由“画质滤镜链”的有序滤镜链替代；原有 Anime4K 配置只读迁移，原偏好不删除。
-- 随包保留 **Kirikiroid2 1.3.4 / 1.3.9**（Kirikiroid2 1.2.6 已移除，详见本文顶部「更新（当前实现）」说明）。krkrsdl3 发布内核只向宿主提供 wgpu/software 渲染入口，当前不提供画质滤镜；已有自定义链和分析器偏好继续保存。不恢复旧屏幕级 Anime4K，不将缩放后的屏幕帧冒充原始输入。实现、二进制身份和验证边界见 [KR 接入报告](krkr-local-raw-filters.md)。
-- 设置页按实际内核及库身份判定能力；krkrsdl3 发布内核（wgpu 与软件渲染）标为不支持滤镜，已有自定义链和分析器偏好继续保存。SDL3 的能力不受 Kirikiroid2 版本选择影响。
+- 随包保留 **Kirikiroid2 1.3.4 / 1.3.9**（Kirikiroid2 1.2.6 已移除，详见本文顶部「更新（当前实现）」说明）。krkrwgpu3 发布内核只向宿主提供 wgpu/software 渲染入口，当前不提供画质滤镜；已有自定义链和分析器偏好继续保存。不恢复旧屏幕级 Anime4K，不将缩放后的屏幕帧冒充原始输入。实现、二进制身份和验证边界见 [KR 接入报告](krkr-local-raw-filters.md)。
+- 设置页按实际内核及库身份判定能力；krkrwgpu3 发布内核（wgpu 与软件渲染）标为不支持滤镜，已有自定义链和分析器偏好继续保存。SDL3 的能力不受 Kirikiroid2 版本选择影响。
 - 自研 Artemis 当前直接渲染到窗口，尚未接入共用画质滤镜链。官方 Artemis 支持范围见下表。
-- `AGENTS.md` 已完整恢复为 PR 基线；输入兼容、无图标入口和弹窗取色仅在实际代码处说明，不修改项目规范。krkrsdl3 滤镜能力收窄（原 OpenGL 接入转为历史记录）与 Kirikiroid2 1.2.6 移除后的清理已按维护约定整理；无图标跳转入口仍待维护者批准，局部注释不等同于规范豁免。
+- `AGENTS.md` 已完整恢复为 PR 基线；输入兼容、无图标入口和弹窗取色仅在实际代码处说明，不修改项目规范。krkrwgpu3 滤镜能力收窄（原 OpenGL 接入转为历史记录）与 Kirikiroid2 1.2.6 移除后的清理已按维护约定整理；无图标跳转入口仍待维护者批准，局部注释不等同于规范豁免。
 
 ## 功能与设置
 
@@ -20,6 +20,16 @@
 
 ## 引擎接入与支持范围
 
+### SoftPAL、Ethornell / BGI 与 FVP
+
+三个独立设置键分别为 `softpal_graphics_v1`、`ethornell_graphics_v1`、`fvp_graphics_v1`。全局默认关闭，支持单游戏覆盖。关闭或无活动节点时不创建代理。
+
+- SoftPAL 按游戏帧代际取 RGBA，使用与 Bitmap 模式一致的居中矩形、整数倍缩放和黑边处理。没有新帧时保持静态画面。持续无法提交新帧则回退原视图。
+- BGI 和 FVP 通过独立 Surface 接收引擎合成帧，可能包含文字和黑边。窗口像素总数超过 1920×1080 且有活动原生 2× 节点时，向引擎请求宽高各除以二并向下取整的缓冲，指针同步换算。其余情况沿用窗口尺寸。这是窗口输出策略，不保证拿到素材的原始分辨率。小字清晰度可能随生产尺寸变化。
+- 三者都使用单独的 TextureView，首张游戏帧更新后揭层。首次呈现等待 30 秒前台有效时间，输出窗口持续断开时会尝试重挂。宿主侧代理故障按会话回退，配置不丢失。临时目标不可用仍按共用管线的旁路规则处理。原生创建、绑定或解绑失败遵循各宿主错误协议，不能保证接管原生故障后继续游戏。
+- [实施计划及设备记录](SoftPAL-BGI-FVP画质滤镜接入计划.md)
+
+
 ### Kirikiroid2
 
 保留项目随附的引擎二进制。宿主根据实际加载符号所在 ELF 的身份核对已知内核，并在合成纹理进入屏幕缩放前通过桥接执行滤镜；输入尺寸取实际纹理，不按屏幕尺寸推算。无法确认入口时保留正常呈现，不将屏幕尺寸伪装成原始输入。不同游戏的舞台尺寸可能是 720p 或 1080p；这些数值不代表单张背景素材尺寸。
@@ -28,9 +38,9 @@
 
 当前随包支持 Kirikiroid2 1.3.4 / 1.3.9（1.2.6 已移除）；自动选择走同样的受支持路径，设置与启动使用同一库名门禁。启动阶段只规范化库路径并核对库名，不重新读取整库计算 SHA-256；GL 上下文建立后由 native 核对已加载映射的 GNU Build ID、符号、虚表及重定位入口。ELF note 仅从可读加载段读取，并检查地址、对齐和长度边界。这是兼容版本识别，不是文件完整性校验；外置插件安装的 ZIP SHA-256 校验保持不变。原生桥（`krkr_raw_frame_bridge.cpp`）持续追踪 `drawBufferUpdated` 并向 Java 侧传入 `frameDirty`（宿主脏帧静态复用）：仅在 clean 帧（`frameDirty=false`）且命中有效输出缓存（输入纹理名、源尺寸、绑定尺寸、裁剪 UV 与物理行序均未变化）时，`GraphicsFilterPipeline.renderCroppedTexture` 跳过 CNN 与重采样绘制直接复用 `lastCachedOutput`（但若性能分析器存在有效 GPU 计时器，仍可调用 `timer.poll(stats)` 查询已有计时样本，不保证零 GL 调用）；缓存未命中时仍须重新执行滤镜——若仅裁剪 UV 改变且源尺寸、绑定尺寸及裁剪缓冲字节数（计划输入）未变，则沿用现有计划；只有计划输入变化等条件时才触发重新规划。
 
-### krkrsdl3（OpenGL，历史/内部实验构建）
+### krkrwgpu3（OpenGL，历史/内部实验构建）
 
-当前发布内核（`native-arm64-fcc72d4-4`，无 SDL3 原生单库）只向宿主提供 wgpu/software 渲染入口且不提供画质滤镜，以下 OpenGL 舞台输出仅适用于历史/内部实验构建；`GraphicsCapabilities.forRuntime` 已将 krkrsdl3 的滤镜能力标记为不支持，`krkrsdl3_graphics.cpp` 已从当前工作树删除。
+当前发布内核（`native-arm64-3dbe709-9`，无 SDL3 原生单库）只向宿主提供 wgpu/software 渲染入口且不提供画质滤镜，以下 OpenGL 舞台输出仅适用于历史/内部实验构建；`GraphicsCapabilities.forRuntime` 已将 krkrwgpu3 的滤镜能力标记为不支持，`krkrwgpu3_graphics.cpp` 已从当前工作树删除。
 
 只支持历史固定 OpenGL 库；软件渲染和未知库身份保留原路径。OpenGL 模式下适配器不替换 Live2D 使用的呈现 Hook，也不读取渲染后端的私有纹理句柄；在完整舞台合成期间，将默认帧缓冲重定向到按游戏逻辑像素尺度建立的画布。
 
@@ -174,7 +184,7 @@ python tools/generate-cas-filters.py --sources build/filter-sources/cas --check
 
 ## 验证边界
 
-既有滤镜设置、官方 Artemis、Kirikiroid2 和 krkrsdl3 OpenGL（历史接入）由提交者运行多个样本验收；
+既有滤镜设置、官方 Artemis、Kirikiroid2 和 krkrwgpu3 OpenGL（历史接入）由提交者运行多个样本验收；
 官方 Artemis 开启画质处理实际游玩两小时未见问题。上述记录属于原候选功能的历史验收。
 Siglus 原库、配置解析和专用 owner 线程路线候选在 2026-10-18 获提交者测试通过；该结论不覆盖后续 TextureView 窗口所有权修复，也不套用旧重编库结果。
 2026-11-18（`Adreno 840`）与 2026-11-21（`Adreno 740`）两次实机样本均采集于 2026-11-22 审查修复之前，仅作历史实机参考（详见 [VN-SR 说明](vnsr-filters.md) 与 [方向接口](graphics-filter-coordinates.md)）。本分支在重整到最新上游 `main` 并收口审查修改后，通过 JVM 专项回归、Debug 应用编译、`buildSrc` 资源回归、`:engine:lintDebug` 与 `:app:lintDebug`（全量 Lint 任务因基线 untouched `org.libsdl.app32` 与本机 `local.properties` 以非零状态退出；按改动文件过滤为 **0 errors**，改动行仅余 5 条已登记的 `ClickableViewAccessibility` 警告与 `EngineStartupOverlay` 原声明行 `ViewConstructor` 警告，不表述为全量 Lint 通过）及离线 Python 脚本校验；`:app:assembleRelease` 未执行（无命令、结果、版本与设备记录），Release 构建未验证；审查修复前曾通过 ADB 在连接设备 `Samsung SM-X710`（Android 15 / API 35、`Qualcomm Adreno (TM) 740`、`OpenGL ES 3.2 V@0676.71`，`com.tyranor.next.test` `1.73`）上完成 AVG32《Kanon》、RealLive《Little Busters! EX》与 ONScripter《美少女万花镜1》三款样本短实机测试（**UK2 暂无样本，未实测**；ONS 看门狗真机回退、ONS `--sharpness` + 滤镜双开冒烟、长时游玩与非 Adreno GPU 未执行，不作未验证兼容声明）。单测口径分三条：**本分支相关套件过滤运行全绿**（`:engine:testDebugUnitTest --tests "com.core.gl.*" --tests "com.core.games.*" --tests "com.core.ons.*" --tests "com.core.siglus.*" --tests "com.core.engine.*"` 49 套件 343 例、0 失败、1 跳过；`:app:testDebugUnitTest --tests "com.tyranor.next.core.settings.Graphics*" --tests "com.tyranor.next.core.settings.EffectiveEngineSettingsTest" --tests "com.tyranor.next.core.game.storage.*" --tests "com.tyranor.next.core.engine.graphics.*" --tests "com.tyranor.next.ui.settings.EngineSettingsKindGraphicsTest"` 11 套件 114 例、0 失败）；**全量未全绿**——2026-11-29 本轮以无 `--tests` 过滤的全量运行实跑：`:engine:testDebugUnitTest` 928 例 / **18 失败** / 5 跳过，`:app:testDebugUnitTest` 2333 例 / **26 失败** / 21 跳过；失败集合全部落在未改动用例——engine 侧 `EthornellDispatchRegistryTest`（7）、`EthornellPathsTest`（3）、`ArtemisVorbisRepairTest`（3）、`Xs4ManualUrlTest`（5），app 侧 `EthornellSaveStoreTest`（14）、`EthornellOperationGateTest`（5）、`EthornellSettingsTest`（2）、`RuffleRuntimeEnvironmentTest`（3）、`RuntimeModuleFileImportTest`（1）、`EasyRpgExternalEngineModuleTest`（1），均因 Windows 宿主环境的符号链接权限（`FileSystemException: 客户端没有所需的特权`）与路径分隔符差异失败，与本分支改动无关；`com.core.{gl,games,ons,siglus,engine}` 与 app 侧滤镜/设置/存储相关套件 0 失败；**不作为达标声明**的是历史计数快照（engine 896 例 / app 2225 例，失败 18 / 25）与审计时点修复前快照（engine 873 / app 2220 例），三者口径不同不可混读。
@@ -185,4 +195,4 @@ Siglus 原库、配置解析和专用 owner 线程路线候选在 2026-10-18 获
 
 纹理方向、KR2宿主识别和每贡献的逻辑坐标约定见[方向接口](graphics-filter-coordinates.md)。
 
-尚未接入的引擎（FVP、Ethornell 等）的接入路线评估（方案 B/C 优先排序、稳定 `.so` 的 hook 备选与实施顺序）见[画质滤镜hook维护与接入评估](画质滤镜hook维护与接入评估.md)；各原生引擎 Hook 维护规范（KR2 / Artemis / krkrsdl3-SW 归档）亦见同文件。
+早期 FVP、Ethornell 等的接入路线评估（方案 B/C 优先排序、稳定 `.so` 的 hook 备选与实施顺序）见[画质滤镜hook维护与接入评估](画质滤镜hook维护与接入评估.md)；各原生引擎 Hook 维护规范（KR2 / Artemis / krkrwgpu3-SW 归档）亦见同文件。

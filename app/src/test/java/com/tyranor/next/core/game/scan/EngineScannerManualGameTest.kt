@@ -52,6 +52,15 @@ class EngineScannerManualGameTest {
     }
 
     @Test
+    fun catSystemRescanDropsLegacyPcExecutableButKeepsCatSystemSelection() {
+        val cs2 = game("content://tree/game", EngineType.CATSYSTEM2)
+        val old = cs2.copy(engine = EngineType.PC, launchFile = "other.exe")
+        val selected = cs2.copy(launchFile = "custom.bin")
+        assertEquals(null, EngineScanner.mergeScannedGame(cs2, old, emptySet(), true).launchFile)
+        assertEquals("custom.bin", EngineScanner.mergeScannedGame(cs2, selected, emptySet(), true).launchFile)
+    }
+
+    @Test
     fun scannedEntryWinsWhenSameUri() {
         val manual = game("content://tree/pc1", EngineType.PC, title = "旧标题")
         val scannedSameUri = game("content://tree/pc1", EngineType.KIRIKIRI, title = "扫描标题")

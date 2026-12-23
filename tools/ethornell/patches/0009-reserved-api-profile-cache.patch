@@ -122,10 +122,10 @@ index 0c4bd98..8bbc0ce 100644
          self.last_report = Some(report.clone());
          report
 diff --git a/crates/ethornell-app/src/script_api_profile.rs b/crates/ethornell-app/src/script_api_profile.rs
-index edbe0e9..db1faf0 100644
+index 0a2d476..26e9acc 100644
 --- a/crates/ethornell-app/src/script_api_profile.rs
 +++ b/crates/ethornell-app/src/script_api_profile.rs
-@@ -103,6 +103,9 @@ impl ProfileCache {
+@@ -115,6 +115,9 @@ impl ProfileCache {
 
      fn read(&self, name: &str) -> Option<NativeAbiProfile> {
          let bytes = match self {
@@ -135,7 +135,7 @@ index edbe0e9..db1faf0 100644
              Self::Hosted(policy) => policy.read_user(name),
              Self::Desktop(root) => std::fs::read(root.join(name)),
          }
-@@ -122,9 +125,9 @@ impl ProfileCache {
+@@ -134,9 +137,9 @@ impl ProfileCache {
          let contents = format!("api-set = \"{api_set}\"\n");
          let root = match self {
              Self::Hosted(policy) => {
@@ -147,7 +147,7 @@ index edbe0e9..db1faf0 100644
                  return policy.atomic_write(name, contents.as_bytes());
              }
              Self::Desktop(root) => root,
-@@ -404,14 +407,22 @@ mod tests {
+@@ -555,14 +558,22 @@ mod tests {
                  runtime.vm.native_abi_profile(),
                  NativeAbiProfile::ModernFused
              );
@@ -167,8 +167,8 @@ index edbe0e9..db1faf0 100644
 +            let cache_leaf = cache_file.file_name().unwrap().to_str().unwrap();
 +            assert!(policy.read_user(cache_leaf).is_err());
 +            assert!(policy.atomic_write(cache_leaf, b"guest override").is_err());
-+            assert_eq!(std::fs::read_dir(&user).unwrap().count(), 1);
++            assert_eq!(std::fs::read_dir(&user).unwrap().count(), 2);
 +
-             let (cached, pending) = detect(&manager, label, &bootstrap).unwrap().unwrap();
-             assert_eq!(cached.abi, NativeAbiProfile::ModernFused);
-             assert!(pending.is_none());
+             let (cached, pending) = detect(&manager, label, &bootstrap, DispatchEvidence::Unknown)
+                 .unwrap()
+                 .unwrap();

@@ -2,6 +2,7 @@ package com.tyranor.next.core.cover
 
 import com.tyranor.next.core.auth.HikarinagiAuthStore
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.game.dossier.GameDossiers
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.net.HttpJsonResult
@@ -41,6 +42,7 @@ class CoverScraperBindAndHikarinagiTest {
     @Before
     fun setUp() {
         val rootDir = tempFolder.newFolder("cover-bind-test")
+        GameDossiers.seedRetainedCoversForTest(emptySet())
         context = InMemoryPreferencesContext(filesDirProvider = { rootDir })
         CoverImageCache.testDownloadResult = { "file:///cached/bound_cover.jpg" }
         // bindCoverCandidate 现经 GameLibraryFacade 单行落库：种子空库（非 null）避免桩 context

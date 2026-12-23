@@ -48,7 +48,7 @@ internal object LaunchFileCandidates {
 
     /**
      * KRKR 当前入口名：手动 → 常见启动档 → launchTarget → 首个非 bg xp3；
-     * 按 [entries] 原始枚举顺序推导，与 `EngineLauncher.pickKrActivateEntry` 保持一致。
+     * 按 [entries] 原始枚举顺序推导，与 `KirikiriAdapter.pickKrActivateEntry` 保持一致。
      * 返回项可能不在展示候选（如 `startup.tjs` / 子目录手动项）内，由弹窗选择是否预选。
      */
     fun krkrCurrentName(entries: List<LaunchFileEntry>, game: ScanGame): String? {
@@ -70,7 +70,7 @@ internal object LaunchFileCandidates {
         }?.name
     }
 
-    /** Windows（PC / CatSystem2）「启动文件」弹窗数据：候选名（排序规则见 [YurisLaunchFiles.candidatesOf]）+ 当前入口名。 */
+    /** CatSystem2 「启动文件」弹窗数据：候选名（排序规则见 [YurisLaunchFiles.candidatesOf]）+ 当前入口名。 */
     fun windowsOptions(
         entries: List<LaunchFileEntry>,
         dirName: String,
@@ -85,7 +85,7 @@ internal object LaunchFileCandidates {
     }
 
     /**
-     * Windows（PC / CatSystem2）当前入口名：手动（可含子目录）优先，其次自动首选项。
+     * CatSystem2 当前入口名：手动（可含子目录）优先，其次自动首选项。
      * 子目录手动项不在根目录候选内，原样返回（弹窗不预选）。
      */
     fun windowsCurrentName(

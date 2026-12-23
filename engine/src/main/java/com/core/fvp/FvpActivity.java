@@ -11,6 +11,10 @@ import android.util.Log;
 import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
+import android.view.Surface;
+import com.core.gl.FilterDisplay;
+import com.core.gl.GraphicsFilterChain;
+import com.core.ons.SurfaceFilterOutput;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -30,17 +34,14 @@ import com.core.engine.EnginePlayerOrientation;
 import com.core.engine.EngineUiText;
 import com.core.engine.EngineStartupOverlay;
 import com.core.engine.EngineSurfaceReadyProbe;
-import com.core.engine.LaunchContract;
 import com.core.engine.R;
-
-import java.io.File;
 
 /**
  * FVPEngine（rfvp）宿主 Activity。
  *
  * <p>宿主模型与上游一致：Java 持有 SurfaceView 生命周期与 Choreographer 主循环，Rust 引擎
  * 经 {@code rfvp_android_*} C ABI 被逐步驱动。差异点：游戏路径/编码/字体设置取自
- * {@link LaunchContract} extras；引擎进程隔离在 {@code :fvp}。
+ * {@link FvpLaunchContract} extras；引擎进程隔离在 {@code :fvp}。
  */
 public final class FvpActivity extends AppCompatActivity implements
         SurfaceHolder.Callback,
@@ -71,6 +72,11 @@ public final class FvpActivity extends AppCompatActivity implements
     private boolean resumed;
     private boolean windowFocused;
     private long surfaceGeneration;
+    private GraphicsFilterChain requestedFilter;
+    private SurfaceFilterOutput pendingFilter, boundFilter;
+    private boolean touching;
+    private float touchX, touchY;
+    private float inputScaleX = 1, inputScaleY = 1;
     private long lastFrameNs = 0L;
 
     private String gameRoot;
@@ -102,19 +108,16 @@ public final class FvpActivity extends AppCompatActivity implements
             }
         });
 
-        gameRoot = firstNonEmpty(
-                getIntent().getStringExtra(LaunchContract.PATH),
-                getIntent().getStringExtra(LaunchContract.GAME_PATH),
-                getIntent().getStringExtra(LaunchContract.PROJECT_ROOT),
-                getIntent().getStringExtra(LaunchContract.GAME_DIR));
-        if (gameRoot == null || gameRoot.trim().isEmpty()) {
+        FvpLaunchContract.Startup startup = FvpLaunchContract.readStartup(getIntent());
+        if (startup == null) {
             EngineHostDiagnostic.ENGINE_GAME_DIRECTORY_INVALID.record(this);
             Toast.makeText(this, uiString(R.string.engine_fvp_missing_game_dir),
                     Toast.LENGTH_LONG).show();
             finish();
             return;
         }
-        nls = getIntent().getStringExtra(LaunchContract.FVP_NLS);
+        gameRoot = startup.getGameRoot();
+        nls = startup.getNls();
 
         // 运行库已由启动编排解压到应用私有目录；缺失说明安装包不完整或解压失败。
         if (!NativeRfvp.prepareEngineLibrary(this)) {
@@ -125,6 +128,7 @@ public final class FvpActivity extends AppCompatActivity implements
             return;
         }
 
+        requestedFilter = FilterDisplay.requested(this);
         surfaceView.getHolder().addCallback(this);
         surfaceView.setOnTouchListener(this);
         surfaceView.setFocusable(true);
@@ -171,6 +175,8 @@ public final class FvpActivity extends AppCompatActivity implements
     @Override
     protected void onPause() {
         resumed = false;
+        cancelTouch();
+        setFilterActive(false);
         if (startupProbe != null) startupProbe.stop();
         stopFrameLoop();
         super.onPause();
@@ -181,7 +187,10 @@ public final class FvpActivity extends AppCompatActivity implements
         if (startupProbe != null) startupProbe.dispose();
         if (loadingOverlay != null) loadingOverlay.dispose();
         stopFrameLoop();
+        surfaceGeneration++;
         destroyEngine();
+        if (pendingFilter != null) pendingFilter.close();
+        if (boundFilter != null) boundFilter.close();
         super.onDestroy();
     }
 
@@ -229,33 +238,98 @@ public final class FvpActivity extends AppCompatActivity implements
 
     @Override
     public void surfaceCreated(@NonNull SurfaceHolder holder) {
-        surfaceGeneration++;
-        if (handle != 0L) {
-            // 后台恢复：Android 换了新的 ANativeWindow；保留运行中的引擎并重挂窗口，避免重启本局。
-            NativeRfvp.setSurface(handle, holder.getSurface(), surfaceWidth(holder), surfaceHeight(holder));
-            surfaceReady = true;
-            Log.i(TAG, "surface rebound after background");
-        } else {
-            ensureEngine(holder);
+        // Filtered sessions wait for the actual dimensions in surfaceChanged.
+        if (requestedFilter == null) {
+            surfaceGeneration++;
+            bindOutput(holder.getSurface(), surfaceWidth(holder), surfaceHeight(holder), null);
         }
+    }
+
+    @Override
+    public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int width, int height) {
+        if (width <= 0 || height <= 0 || isFinishing()) return;
+        if (requestedFilter == null) {
+            if (handle == 0L) bindOutput(holder.getSurface(), width, height, null);
+            else if (surfaceReady) NativeRfvp.resize(handle, width, height);
+            return;
+        }
+        stopFrameLoop();
+        cancelTouch();
+        surfaceReady = false;
+        long generation = ++surfaceGeneration;
+        if (pendingFilter != null) pendingFilter.close();
+        pendingFilter = null;
+        if (boundFilter != null) boundFilter.setActive(false);
+        int divisor = SurfaceFilterOutput.divisor(requestedFilter, width, height);
+        try {
+            pendingFilter = new SurfaceFilterOutput(this, rootLayout, requestedFilter,
+                    () -> {
+                        if (generation == surfaceGeneration && surfaceReady && loadingOverlay.isLoading()) {
+                            loadingOverlay.reveal();
+                        }
+                    }, () -> {
+                        if (generation == surfaceGeneration) restoreDirect(holder, width, height);
+                    });
+            pendingFilter.setActive(resumed && windowFocused);
+            pendingFilter.prepare(width / divisor, height / divisor, producer -> {
+                if (surfaceGeneration != generation || isFinishing() || !holder.getSurface().isValid()) return;
+                inputScaleX = (width / divisor) / (float) width;
+                inputScaleY = (height / divisor) / (float) height;
+                bindOutput(producer, width / divisor, height / divisor, pendingFilter);
+            });
+        } catch (RuntimeException | LinkageError | OutOfMemoryError failure) {
+            FilterDisplay.recordFallback(this, failure);
+            restoreDirect(holder, width, height);
+        }
+    }
+
+    private void restoreDirect(SurfaceHolder holder, int width, int height) {
+        cancelTouch();
+        surfaceReady = false;
+        requestedFilter = null;
+        surfaceGeneration++;
+        stopFrameLoop();
+        if (pendingFilter != null) pendingFilter.close();
+        pendingFilter = null;
+        if (holder.getSurface().isValid()) bindOutput(holder.getSurface(), width, height, null);
+    }
+
+    private void bindOutput(Surface output, int width, int height, SurfaceFilterOutput next) {
+        if (next == null) inputScaleX = inputScaleY = 1;
+        if (handle == 0L) {
+            ensureEngine(output, width, height);
+            if (handle == 0L) return;
+        } else {
+            if (!NativeRfvp.setSurface(handle, output, width, height)) {
+                if (next != null) {
+                    FilterDisplay.recordFallback(this, new IllegalStateException("Producer handoff failed"));
+                    restoreDirect(surfaceView.getHolder(), surfaceView.getWidth(), surfaceView.getHeight());
+                } else {
+                    EngineHostDiagnostic.ENGINE_NATIVE_INITIALIZATION_FAILED.record(this);
+                    Toast.makeText(this, uiString(R.string.engine_fvp_init_failed), Toast.LENGTH_LONG).show();
+                    finish();
+                }
+                return;
+            }
+            surfaceReady = true;
+        }
+        // JNI retains the old ANativeWindow until setSurface or destroy. Keep its queue alive too.
+        if (boundFilter != null) boundFilter.close();
+        boundFilter = next;
+        pendingFilter = null;
         updateStartupProbe();
         maybeStartFrameLoop();
     }
 
     @Override
-    public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int width, int height) {
-        if (handle == 0L) {
-            ensureEngine(holder);
-        } else if (surfaceReady) {
-            NativeRfvp.resize(handle, Math.max(1, width), Math.max(1, height));
-        }
-    }
-
-    @Override
     public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
         // ANativeWindow 即将失效，但引擎必须存活：切后台不重启游戏，onDestroy 才销毁。
+        cancelTouch();
         surfaceReady = false;
         surfaceGeneration++;
+        if (pendingFilter != null) pendingFilter.close();
+        pendingFilter = null;
+        setFilterActive(false);
         if (startupProbe != null) startupProbe.stop();
         stopFrameLoop();
     }
@@ -272,19 +346,17 @@ public final class FvpActivity extends AppCompatActivity implements
         return Math.max(1, height);
     }
 
-    private void ensureEngine(@NonNull SurfaceHolder holder) {
+    private void ensureEngine(Surface output, int width, int height) {
         if (handle != 0L) {
             return;
         }
         // 必须先初始化 ndk-context，音频后端（cpal/AAudio）依赖它。
         NativeRfvp.nativeInitAndroidContext(getApplicationContext());
 
-        int width = surfaceWidth(holder);
-        int height = surfaceHeight(holder);
         DisplayMetrics metrics = getResources().getDisplayMetrics();
         double scale = metrics.density;
 
-        long created = NativeRfvp.create(holder.getSurface(), width, height, scale, gameRoot, nls);
+        long created = NativeRfvp.create(output, width, height, scale, gameRoot, nls);
         if (created == 0L) {
             EngineHostDiagnostic.ENGINE_NATIVE_INITIALIZATION_FAILED.record(this);
             Toast.makeText(this, uiString(R.string.engine_fvp_init_failed),
@@ -294,10 +366,10 @@ public final class FvpActivity extends AppCompatActivity implements
         }
         handle = created;
         surfaceReady = true;
-        updateStartupProbe();
 
-        boolean textHidpi = getIntent().getBooleanExtra(LaunchContract.FVP_TEXT_HIDPI, true);
-        boolean systemFont = getIntent().getBooleanExtra(LaunchContract.FVP_SYSTEM_FONT, true);
+        FvpLaunchContract.TextOptions text = FvpLaunchContract.readTextOptions(getIntent());
+        boolean textHidpi = text.getTextHidpi();
+        boolean systemFont = text.getSystemFont();
         NativeRfvp.setTextHidpi(handle, textHidpi);
         NativeRfvp.setSystemFont(handle, systemFont);
         applyCustomFont();
@@ -310,16 +382,16 @@ public final class FvpActivity extends AppCompatActivity implements
         if (handle == 0L) {
             return;
         }
-        String fontPath = getIntent().getStringExtra(LaunchContract.FVP_FONT_PATH);
-        if (fontPath == null || fontPath.trim().isEmpty()) {
+        String fontPath = FvpLaunchContract.readFontPath(getIntent());
+        if (fontPath == null) {
             return;
         }
-        int fontId = NativeRfvp.addFont(handle, fontPath.trim());
+        int fontId = NativeRfvp.addFont(handle, fontPath);
         if (fontId >= 0) {
             NativeRfvp.setForcedFont(handle, fontId);
-            Log.i(TAG, "forced font enabled: id=" + fontId + " path=" + fontPath);
+            Log.i(TAG, "forced font enabled: id=" + fontId);
         } else {
-            Log.w(TAG, "custom font load failed, fall back to game default: " + fontPath);
+            Log.w(TAG, "custom font load failed, fall back to game default");
         }
     }
 
@@ -333,16 +405,22 @@ public final class FvpActivity extends AppCompatActivity implements
     // ---------- 帧循环 ----------
 
     private void maybeStartFrameLoop() {
-        if (!running && handle != 0L && surfaceReady) {
+        if (resumed && !running && handle != 0L && surfaceReady) {
             running = true;
             lastFrameNs = 0L;
             Choreographer.getInstance().postFrameCallback(this);
         }
     }
 
+    private void setFilterActive(boolean active) {
+        if (pendingFilter != null) pendingFilter.setActive(active);
+        if (boundFilter != null) boundFilter.setActive(active && surfaceReady);
+    }
+
     private void updateStartupProbe() {
+        setFilterActive(resumed && windowFocused);
         if (startupProbe == null) return;
-        if (resumed && windowFocused && surfaceReady) startupProbe.start();
+        if (boundFilter == null && resumed && windowFocused && surfaceReady) startupProbe.start();
         else startupProbe.stop();
     }
 
@@ -383,9 +461,14 @@ public final class FvpActivity extends AppCompatActivity implements
 
     // ---------- 输入 ----------
 
+    private void cancelTouch() {
+        if (touching && handle != 0L) NativeRfvp.touch(handle, 3, touchX, touchY);
+        touching = false;
+    }
+
     @Override
     public boolean onTouch(View view, MotionEvent event) {
-        if (handle == 0L || event == null) {
+        if (handle == 0L || !surfaceReady || event == null) {
             return false;
         }
         int phase;
@@ -405,7 +488,11 @@ public final class FvpActivity extends AppCompatActivity implements
             default:
                 return false;
         }
-        NativeRfvp.touch(handle, phase, event.getX(), event.getY());
+        if (phase != 0 && !touching) return false;
+        touching = phase == 0 || phase == 1;
+        touchX = event.getX() * inputScaleX;
+        touchY = event.getY() * inputScaleY;
+        NativeRfvp.touch(handle, phase, touchX, touchY);
         return true;
     }
 
@@ -420,14 +507,5 @@ public final class FvpActivity extends AppCompatActivity implements
 
     private String uiString(int resourceId) {
         return EngineUiText.get(this, resourceId);
-    }
-
-    private static String firstNonEmpty(String... values) {
-        for (String value : values) {
-            if (value != null && !value.trim().isEmpty()) {
-                return value;
-            }
-        }
-        return null;
     }
 }

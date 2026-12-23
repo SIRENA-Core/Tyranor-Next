@@ -18,17 +18,19 @@ App save operations migrate legacy data without replacing existing target files;
 removing a library entry retains game-local saves.
 
 Upstream runtime implements hosted virtual roots and user-data read aliases, including
-Sys81 generic Header loading. Local patches 0001–0003 and 0006–0012 retain the
-game-local save policy, shared-storage writer lock, integer graph-text arguments,
-numeric host failure diagnostics, draw-time font-id fallback, cached
-descriptor-scoped directory lookups, BCS label/extension parsing, UTF-8 translated
-BCS string pools and frame-memory preservation, plus differing-extent transition
-compatibility, and store BP API profile caches as reserved metadata. The upstream
-Graph91:00 implementation sets the forced presentation flag for the Amachoco ABI.
+Sys81 generic Header loading, BP frame-memory preservation across growth, and the
+modern Graph90:58 mismatched-bitmap transition handling. Local patches 0001–0003 and
+0006–0012 retain the game-local save policy, shared-storage writer lock, integer
+graph-text arguments, numeric host failure diagnostics, draw-time font-id fallback,
+cached descriptor-scoped directory lookups, BCS label/extension parsing, UTF-8
+translated BCS string pools (kept through the legacy Sys81:21 conversion), and
+differing-extent mode-1 sprite transitions, and store BP API profile caches as
+reserved metadata. The upstream Graph91:00
+implementation sets the forced presentation flag for the Amachoco ABI.
 Commercial-game slot save/readback and format compatibility require separate
 acceptance.
 
-The current bundled arm64-v8a runtime uses source revision `3ec7ebc`.
+The current bundled arm64-v8a runtime uses source revision `28c5294`.
 The provenance manifest records the exact library bytes and the applied patch chain.
 The Android C ABI remains v1 with 15 exports. The JNI bridge reuses the same
 Application global reference and checks its identity on subsequent creates.

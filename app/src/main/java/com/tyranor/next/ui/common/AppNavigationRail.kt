@@ -132,6 +132,14 @@ private fun CollapsibleNavigationRail(
     Surface(
         modifier = modifier
             .fillMaxHeight()
+            // 游戏画框的状态栏图标为浅色（顶部深蓝灰画框带），侧栏面板让出状态栏高度，避免浅色图标落在纸白面板上。
+            .then(
+                if (AppThemeColors.isGameFrame) {
+                    Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                } else {
+                    Modifier
+                },
+            )
             .width(animatedWidth),
         shape = RectangleShape,
         // 面板材质跟随外观主题：复古玻璃用深色玻璃面，流光玻璃用 13% 白色薄膜，其余用卡片色。

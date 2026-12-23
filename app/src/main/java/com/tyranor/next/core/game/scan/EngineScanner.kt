@@ -292,7 +292,8 @@ object EngineScanner {
             } else {
                 fallbackPackage
             },
-            launchFile = previous.launchFile,
+            // 旧 PC 条目的手选程序不属于扫描识别出的引擎。
+            launchFile = if (previous.engine == EngineType.PC) current.launchFile else previous.launchFile,
             openTime = previous.openTime,
         )
     }

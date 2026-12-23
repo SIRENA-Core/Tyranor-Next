@@ -23,6 +23,9 @@ import android.view.Choreographer;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
+import com.core.gl.FilterDisplay;
+import com.core.gl.GraphicsFilterChain;
+import com.core.ons.SurfaceFilterOutput;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -75,6 +78,8 @@ public final class EthornellActivity extends AppCompatActivity implements Surfac
     private Payload payload;
     private long generation, attachedGeneration;
     private int surfaceWidth, surfaceHeight;
+    private SurfaceFilterOutput filter;
+    private GraphicsFilterChain requestedFilter;
     private boolean resumed, destroyed, frameScheduled, processVerified;
     private final Set<Integer> mouseButtons = new HashSet<>();
     private AudioManager audio;
@@ -177,6 +182,7 @@ public final class EthornellActivity extends AppCompatActivity implements Surfac
         }
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         root = new FrameLayout(this); root.setBackgroundColor(Color.BLACK);
+        requestedFilter = FilterDisplay.requested(this);
         surface = new SurfaceView(this); surface.setKeepScreenOn(true);
         surface.setFocusableInTouchMode(true);
         root.addView(surface, new FrameLayout.LayoutParams(-1, -1));
@@ -361,6 +367,7 @@ public final class EthornellActivity extends AppCompatActivity implements Surfac
     }
     @Override protected void onPause() {
         resumed = false; stopFrames();
+        if (filter != null) filter.setActive(false);
         if (startupProbe != null) startupProbe.stop();
         if (remap != null) remap.onPause();
         if (virtualMouse != null) virtualMouse.reset();
@@ -397,6 +404,7 @@ public final class EthornellActivity extends AppCompatActivity implements Surfac
         if (noisyRegistered) { unregisterReceiver(noisyReceiver); noisyRegistered = false; }
         if (remap != null) remap.onDestroy();
         releaseInput();
+        if (filter != null) disconnectOutput();
         if (startupProbe != null) startupProbe.dispose();
         if (loading != null) loading.dispose();
         if (session != null) session.close();
@@ -406,33 +414,73 @@ public final class EthornellActivity extends AppCompatActivity implements Surfac
     @Override public void surfaceCreated(@NonNull SurfaceHolder holder) { /* actual physical dimensions arrive in changed */ }
     @Override public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int width, int height) {
         if (session == null || destroyed) return;
-        if (attachedGeneration != 0) session.detachAndWait(attachedGeneration);
-        attachedGeneration = 0;
-        surfaceWidth = 0; surfaceHeight = 0;
-        if (width > 0 && height > 0) {
-            attachedGeneration = ++generation;
-            surfaceWidth = width; surfaceHeight = height;
-            session.attach(holder.getSurface(), width, height, attachedGeneration);
-            // Touch-free right-click/backlog controls must also work before the first pointer event.
-            input.position(width / 2f, height / 2f);
-            // surface 重建会把原生光标移到中心；虚拟光标仍保留原位置，重新同步一次。
-            if (virtualMouse != null) virtualMouse.syncCursor();
-            scheduleFrame();
-            updateStartupProbe();
+        stopFrames();
+        releaseInput();
+        disconnectOutput();
+        if (width <= 0 || height <= 0) return;
+        long next = ++generation;
+        surfaceWidth = width;
+        surfaceHeight = height;
+        if (requestedFilter != null) {
+            try {
+                filter = new SurfaceFilterOutput(this, root, requestedFilter,
+                        () -> {
+                            if (!destroyed && attachedGeneration == next && loading.isLoading()) loading.reveal();
+                        }, () -> {
+                            if (generation != next || destroyed) return;
+                            requestedFilter = null;
+                            surfaceChanged(holder, format, width, height);
+                        });
+                filter.setActive(resumed && hasWindowFocus());
+                int divisor = SurfaceFilterOutput.divisor(requestedFilter, width, height);
+                filter.prepare(width / divisor, height / divisor, producer -> {
+                    if (generation == next && !destroyed && holder.getSurface().isValid()) {
+                        attachOutput(producer, next, width / divisor, height / divisor);
+                    }
+                });
+                return;
+            } catch (RuntimeException | LinkageError | OutOfMemoryError failure) {
+                FilterDisplay.recordFallback(this, failure);
+                requestedFilter = null;
+                closeFilter();
+            }
         }
+        attachOutput(holder.getSurface(), next, width, height);
+    }
+
+    private void attachOutput(android.view.Surface output, long next, int width, int height) {
+        attachedGeneration = next;
+        input.setOutputSize(surfaceWidth, surfaceHeight, width, height);
+        session.attach(output, width, height, next);
+        // Touch-free right-click/backlog controls must also work before the first pointer event.
+        input.position(surfaceWidth / 2f, surfaceHeight / 2f);
+        // surface 重建会把原生光标移到中心；虚拟光标仍保留原位置，重新同步一次。
+        if (virtualMouse != null) virtualMouse.syncCursor();
+        scheduleFrame();
+        updateStartupProbe();
         // A menu action may have been requested while this Surface was detached or invalid.
         menuAction.onSurfaceChanged(menuSurfaceReady(), resumed && !destroyed, hasWindowFocus());
     }
     @Override public void surfaceDestroyed(@NonNull SurfaceHolder holder) {
         stopFrames(); releaseInput();
+        disconnectOutput();
+    }
+    private void closeFilter() {
+        if (filter != null) filter.close();
+        filter = null;
+    }
+    private void disconnectOutput() {
+        generation++;
         if (startupProbe != null) startupProbe.stop();
         if (session != null && attachedGeneration != 0) session.detachAndWait(attachedGeneration);
+        closeFilter();
         attachedGeneration = 0;
         surfaceWidth = 0; surfaceHeight = 0;
     }
     private void updateStartupProbe() {
         if (startupProbe == null) return;
-        if (resumed && hasWindowFocus() && attachedGeneration != 0) startupProbe.start();
+        if (filter != null) filter.setActive(resumed && hasWindowFocus());
+        if (filter == null && resumed && hasWindowFocus() && attachedGeneration != 0) startupProbe.start();
         else startupProbe.stop();
     }
     @Override public void doFrame(long timeNs) {

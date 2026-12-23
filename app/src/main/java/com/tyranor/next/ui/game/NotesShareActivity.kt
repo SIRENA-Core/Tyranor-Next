@@ -144,6 +144,7 @@ import com.tyranor.next.theme.CoverBadgeBackground
 import com.tyranor.next.theme.CoverBadgeText
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.SecondaryTextColor
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
@@ -158,6 +159,8 @@ import com.tyranor.next.ui.common.OverlayDropdownPreference
 import com.tyranor.next.ui.common.SwitchPreference
 import com.tyranor.next.ui.common.TopBarIcon
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.ui.common.motion.SlideSwap
 import com.tyranor.next.ui.common.motion.BlurVisibility
 import com.tyranor.next.ui.common.motion.CollapsingHeaderState
@@ -288,7 +291,7 @@ private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) 
     val scope = rememberCoroutineScope()
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val notes by remember(game.uri) { GameNotesStore.observe(app, game.uri) }.collectAsStateWithLifecycle(initialValue = null)
-    val notesFailure by remember(game.uri) { GameNotesStore.observeFailure(game.uri) }.collectAsStateWithLifecycle()
+    val notesFailure by remember(game.uri) { GameNotesStore.observeFailure(app, game.uri) }.collectAsStateWithLifecycle(initialValue = null)
     val stats by remember(game.uri) { GamePlaytimeRepository.observe(app, game.uri) }.collectAsStateWithLifecycle(initialValue = null)
     var options by remember { mutableStateOf(initialNotesShareOptions(NotesCardPrefs.load(app))) }
     var play by remember { mutableStateOf(initialPlayShareOptions(PlayCardPrefs.load(app))) }
@@ -592,7 +595,7 @@ private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) 
                     AppSecondaryTopBar(
                         title = stringResource(R.string.game_book_share_title),
                         background = Color.Transparent,
-                        contentColor = PageTextColor,
+                        contentColor = TopBarContentColor,
                         trailing = {
                             TopBarIcon(
                                 painter = painterResource(R.drawable.ic_graphics_parameters),
@@ -600,7 +603,7 @@ private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) 
                                 stateDescription = stringResource(
                                     if (showAdvanced) R.string.game_book_share_advanced_collapse else R.string.game_book_share_advanced_expand,
                                 ),
-                                tint = if (showAdvanced) MiuixTheme.colorScheme.primary else PageTextColor.copy(alpha = 0.72f),
+                                tint = if (showAdvanced) MiuixTheme.colorScheme.primary else TopBarContentColor.copy(alpha = 0.72f),
                                 onClick = { showAdvanced = !showAdvanced },
                             )
                         },
@@ -1410,8 +1413,8 @@ private fun AdvancedEntryCard(
     onToggle: () -> Unit,
 ) {
     MiuixCard(
-        modifier = Modifier.fillMaxWidth().glassBorder().pressSquishGroup().staggeredEntrance(2),
-        cornerRadius = AppComponentCornerRadius,
+        modifier = Modifier.fillMaxWidth().glassBorder(AppItemShape).pressSquishGroup().staggeredEntrance(2),
+        cornerRadius = AppItemCornerRadius,
     ) {
         Column(Modifier.padding(vertical = 4.dp)) {
             ExpandVisibility(visible = showMonthPicker, label = "SharePrimaryMonth") {
@@ -1446,10 +1449,10 @@ private fun OptionCards(
     onEditText: (ShareTextField) -> Unit,
     update: (NotesCardOptions) -> Unit,
 ) {
-    val cardModifier = Modifier.fillMaxWidth().glassBorder()
+    val cardModifier = Modifier.fillMaxWidth().glassBorder(AppItemShape)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle(stringResource(R.string.game_book_notes_section_style))
-        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppComponentCornerRadius) {
+        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppItemCornerRadius) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 val style = options.style
                 if (style != null) {
@@ -1494,7 +1497,7 @@ private fun OptionCards(
             }
         }
         SectionTitle(stringResource(R.string.game_book_notes_section_content))
-        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppComponentCornerRadius) {
+        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppItemCornerRadius) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 Toggle(R.string.game_book_notes_show_cover, options.cover) { update(options.copy(cover = it)) }
                 val vertical = options.template == NotesCardTemplate.Vertical
@@ -1524,11 +1527,11 @@ private fun SignCard(
     onEditText: (ShareTextField) -> Unit,
     update: (NotesCardOptions) -> Unit,
 ) {
-    val cardModifier = Modifier.fillMaxWidth().glassBorder()
+    val cardModifier = Modifier.fillMaxWidth().glassBorder(AppItemShape)
     val hasName = options.signatureText.isNotEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle(stringResource(R.string.game_book_notes_section_sign))
-        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppComponentCornerRadius) {
+        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppItemCornerRadius) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 ArrowPreference(
                     title = stringResource(R.string.game_book_notes_signature),
@@ -1621,10 +1624,10 @@ private fun PlayOptionCards(
     play: PlayCardOptions,
     update: (PlayCardOptions) -> Unit,
 ) {
-    val cardModifier = Modifier.fillMaxWidth().glassBorder()
+    val cardModifier = Modifier.fillMaxWidth().glassBorder(AppItemShape)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle(stringResource(R.string.game_book_notes_section_style))
-        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppComponentCornerRadius) {
+        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppItemCornerRadius) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 val accents = listOf<NotesCardAccent?>(null) + NotesCardAccent.entries
                 Dropdown(
@@ -1634,7 +1637,7 @@ private fun PlayOptionCards(
             }
         }
         SectionTitle(stringResource(R.string.game_book_notes_section_content))
-        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppComponentCornerRadius) {
+        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppItemCornerRadius) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 Toggle(R.string.game_book_notes_show_cover, play.cover) { update(play.copy(cover = it)) }
                 Toggle(R.string.game_book_notes_show_original, play.original) { update(play.copy(original = it)) }

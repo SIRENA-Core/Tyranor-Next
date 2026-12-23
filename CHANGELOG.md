@@ -2,9 +2,39 @@
 
 ## 未发布
 
+- 新增 N2System 外置引擎：按宿主 `tyn/profiles.json` 的 `detect` 规则（宿主未安装时用内置表，当前只有 `ch-noah`）扫描识别，引擎页展示安装状态；新增全局与单游戏设置，可调画面拉伸、帧率上限、交换手柄确认 / 取消键与渲染后端偏好，随启动以 `SETTINGS_JSON` 下发；存档与兼容性由宿主决定，主 App 不提供文件存档管理。对应宿主尚未发布。
+
+- FVP 接入画质滤镜链，可分别配置全局设置和单游戏覆盖，默认关闭。大于 1920×1080 像素总量时，原生 2× 滤镜使用半宽半高的引擎输出，触摸按缓冲尺寸映射，窗口重建保留游戏实例。
+
+- BGI 接入画质滤镜链，可分别配置全局设置和单游戏覆盖，默认关闭。窗口超过 1920×1080 的像素总量且启用原生 2× 节点时，向引擎请求半宽半高的输出，指针按相同比例映射。
+
+- SoftPAL 接入画质滤镜链，可分别配置全局设置和单游戏覆盖，默认关闭。按游戏原始帧处理，保留整数倍缩放及黑边触摸规则。
+
+- 新增圣诞活动总开关，默认开启，统一控制桌面名称、默认图标和启动主题。活动开启时，全新安装默认使用「游戏画框」外观、「经典 MD」导航与 `#B38327` 主题色调（仍可在设置中自行切换）；存量用户升级后首次启动在不改动原配置的前提下临时切换到该组合与色调，用户主动切换对应设置项或调色即保存并解除覆盖，下次启动自动恢复原配置。
+
+- 圣诞期间，桌面名称暂改为 Tyranor Xmas，默认使用圣诞图标。已开启「经典应用图标」的用户继续使用经典图标。
+
+- 新增「游戏画框」外观主题：以白雾化淡灰场景底图 `drawable-nodpi/bg_game_frame.jpg` 为背景，叠加顶部深蓝灰画框带、左上深蓝灰楔形、全屏细颗粒与轻暗角；页面条目为近白纸面 + 深蓝灰油墨，`glassBorder` 改为相框描边（纸白外框 + 内细缝 + 四角深蓝灰切角缺口，小尺寸组件按短边比例收缩），页面内条目/卡片改为直角（`AppItemShape` / `AppItemCornerRadius`），弹窗、抽屉、按钮、导航、标签栏等其它组件仍跟随应用圆角；页面顶栏在画框带上取近白，内容区页面级文字取深蓝灰；弹窗 / 抽屉 / 侧栏面板用与页面同源的淡灰场景底图（12% 白纱 + 细颗粒，不画顶部画框带），弹窗面板四周不加相框描边，面板内条目为纸白纸面；页面背景的场景底图与自定义背景图带轻微缓慢晃动（约 30fps 仅更新绘制图层，系统关闭动画时静止；画框带、颗粒与弹窗/抽屉面板保持静止）；底部默认导航栏为纸白栏 + 冷灰细描边、阴影减弱；固定浅色内容，外观模式在该主题下禁用，圆角仍取统一应用圆角设置。
+
+- 新增游戏档案（#296）。每款游戏有一个与路径和文件夹名无关的永久档案 ID，移出游戏库或路径失效后，时长、单游戏设置、启动文件、封面、条目绑定、书笺、攻略和应用保管的独立存档继续保留。「工具 → 游戏档案」可以查看、导出、关联、解除关联和删除档案。游戏的长按弹窗与书内「管理」栏新增「关联档案」：游戏移动或改名后，手动选择原档案即可恢复数据，时长合并且不重复累计，两边都有的内容逐项选择，未选用的一份留在「游戏档案」中。升级时自动为现有游戏建档，并找回早前移除的游戏留下的时长与设置。
+
+- CMVS 默认使用已随应用分发的 DroidSansFallback.ttf，无需先导入字体。单游戏字体文件丢失时先尝试全局字体，再回退到内置字体。
+
+- 更新 CMVS 运行库至 cmvs-rs `7887d98`。新增《みはる》2006 年单行版，保留《みはる》和《あると》的あるみ箱版设置。修复 CVNS 对话框结果在帧回调中丢失及《クナド国記》带旋转的镜头移动问题。
+
+- 移除手动指定 EXE 添加电脑游戏的入口和引擎页的 PC 卡片。Winlator 仅用于扫描入库的 CatSystem2 游戏。旧 PC 记录保留，请通过「添加文件夹」重新扫描。
+
+- KRKR 默认使用 krkrwgpu3，已有自动设置也优先使用该内核。API 28 及以下继续使用 Kirikiroid2。两种内核共用按游戏区分的独立存档，首次访问时复制旧存档并保留原件。krkrwgpu3 接入 SD 卡 SAF 镜像，沿用原有镜像存档。
+
+- 内置 SystemNNN（Emberfall）运行库改为按固定版本从 [SIRENA-Core/SystemNNN-Emberfall](https://github.com/SIRENA-Core/SystemNNN-Emberfall) Release 拉取并校验，升级运行库至 0.9.1 单库（`native-arm64-810a494-3`）：`gradle/systemnnn.properties` 锁定 Release 标签与 `libsystemnnn.so` 的 SHA-256，根任务 `fetchSystemNnnRuntime` 下载并校验到 `build/systemnnn-runtime/arm64-v8a/`，旧 `jniLibs` 副本不再参与打包；`tools/check-systemnnn-runtime.py` 复核锁、来源记录与 JNI 导出，Android CI 与 Beta 发版对每个 APK 检查运行库分包。运行时准备阶段按该摘要校验解压缓存，stamp 含摘要，升级或缓存损坏时自动从 APK 重解压；整包升级或回退需同步切换锁文件、来源记录与运行库。
+
+- 内置 RPG Maker 切换宿主时延后旧会话回收，避免因启动准备失败而提前退出游戏。ONS 复用同一次启动的存档目录。构建校验补查共享宿主标签缺失与错配。
+
+- 完成内置宿主接入工程化：19 类内置引擎的常规游戏分发统一使用 `BuiltinEngineRegistry` / `BuiltinEngineAdapter` 声明目标、版本变体、运行库依赖与准备/分发钩子，并由 `BuiltinLaunchCoordinator.kt` 的 `dispatchBuiltinLaunch` / `runBuiltinLaunchAttempt` 统一取消检查、运行库准备、共享 extras、令牌/计时/诊断与分发后回查；旧内置 `when` 路由与临时集合已移除，外置模块、模拟器和第三方运行时链路保持不变。新增[内置引擎宿主接入指南](docs/内置引擎宿主接入指南.md)与测试专用虚拟宿主演练，P4 设备合同测试及部分真实样本（Siglus 启动路径、Kirikiri krkrwgpu3 路径）已验收，CMVS 字体缺失按类型化失败记录；SAF 镜像回落与 Kirikiroid134/139 真机样本未覆盖。
+- 新增内置宿主集成一致性构建校验：`gradle/engine-integration.json` 统一声明内置宿主组件/进程/辅助角色与运行库包库名，`verifyEngineIntegration` 核对 Debug/Release 合并清单、Gradle 运行库映射与 `NativeRuntimePack` 声明；buildSrc 回归覆盖 45 个正反例并接入 CI。
+- 内置 FVP 与 SoftPAL 试点使用独立启动适配器与双向参数契约，新增宿主路由、运行库及会话准入回归。已在 Android 16 arm64 平板完成两类宿主的真实样本设备验收：FVP（冷/热启动、揭层、存档写入与退出）与 SoftPAL（冷/热启动、存读档、失败退出与生命周期）。
 - 新增 Majiro 外置引擎，支持扫描、安装与更新检查、启动和全局或单游戏的语言、音量设置。游戏目录中的 `savedata/` 支持导入、导出、删除、版本管理和 WebDAV 同步。
-- 新增 N2System 外置引擎：按宿主 `tyn/profiles.json` 的 `detect` 规则（宿主未安装时用内置表，当前只有 `ch-noah`）扫描识别，引擎页展示安装状态与下载入口，按协议版本 1 显式启动宿主；新增全局与单游戏设置，可调画面拉伸、帧率上限、交换手柄确认 / 取消键与渲染后端偏好，随启动以 `SETTINGS_JSON` 下发；存档与兼容性由宿主决定，主 App 不提供文件存档管理。
-- krkrsdl3 升级到 `native-arm64-fcc72d4-4`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-c297e76-3` 补齐 kirikiroid2-web 的 lzfs/psd/psbfile/motionplayer（Emote 全量替换）、DrawDeviceD3D/D3DEmote、TextRender/AlphaMovie 等插件能力，并修复 wgpu 着色器校验、错误上报与目标上传方向（修复横线伪影）；继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。
+- krkrwgpu3 正式更名与发布 `native-arm64-3dbe709-9`：项目/仓库/运行库由 `krsdl3-android` / `krkrsdl3` / `libkrkrsdl3.so` 统一重命名为 `krkrwgpu3-android` / `krkrwgpu3` / `libkrkrwgpu3.so`（GitHub 旧仓库链接重定向），CMake 目标与 `-DCMAKE_PROJECT_krkrwgpu3_INCLUDE`、Java 包 `org.tvp.krkrwgpu3` / `com.core.krkrwgpu3`、宿主 Activity `KrkrWgpu3Activity`、JNI 符号、日志标记、`System.loadLibrary("krkrwgpu3")`、运行库包 `krkrwgpu3` 与 `gradle/krkrwgpu3.properties` / `fetchKrkrWgpu3Runtime` 同步切换，并兼容旧持久化内核取值；功能上在 `native-arm64-647ac98-8` 基础上包含旧版 `msdfrender.dll` 兼容层（按原 DLL 定点公式解码 SDF/MSDF 图集字形，修复《天使的骚乱》功能界面/读档界面等文字块状重影与变形）与 `layerExAlpha.dll` 兼容层（实现 `MaskRect` 置换/加算/减算/乘算及裁剪、`turnAlpha*`、`turnOutline`、`AlphaColorRect`、`AlphaAdd*`、`ColorAlphaAdd`，修复《小粥姐妹的黏膜游戏》KAGEX 效果 `Member "MaskRect" does not exist`）；保留 PackinOne v1（`TJS/4s0`）跨块 LZ4 回溯引用边界修复（《天使的骚乱》立绘解析）、普通 Layer canvas 路径批量渲染快路径（荣耀 MAA-AN10 真机标题动画约 60fps）、存档缩略图原生编码及前置图片与数据包读写兼容、`SetSystemConfigDefaults` 与 `layerStwCopy`/`stitchWrappedCopy` 兼容及 AutoPath 嵌套归档回退边界修复；延续 kirikiroid2-web 的 lzfs/psd/psbfile/motionplayer（Emote 全量替换）、DrawDeviceD3D/D3DEmote、TextRender/AlphaMovie 等插件能力与 wgpu 着色器校验、错误上报及目标上传方向修复；继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrwgpu3 的 GLES 画质滤镜暂不适用（保留已保存链）。
 - 新增[过时 API 与旧写法审计](docs/过时API与旧写法审计.md)，列出引擎 Java 弃用警告、App 与 Web 脚本的兼容分支及迁移建议。
 
 - 默认主题粒子新增「随风飘雪」样式：所有粒子均为六臂雪花，沿固定斜向轨迹飘落并带轻微左右摆动；浅色模式使用较深的冰蓝雪色（浅冰蓝 / 冰蓝 / 深冰蓝）与加深的冷灰蓝衬底，深色模式保持白、冷白与淡冰蓝雪色，均不随主题色换色；约 30fps，遵循「默认主题粒子」开关与系统关闭动画设置，样式选择重启后保留。
@@ -12,19 +42,21 @@
 - 新增「流光玻璃」外观主题：以 `drawable-nodpi/bg_flow_glass.jpg` 为重度模糊底图（运行期 64dp 高斯模糊 + 72% 深暖压暗膜 + 轻暗角），页面条目为约 13% 白色薄膜、仅上下缘 0.5dp 白色发丝高光、无投影，条目正文与页面顶栏均为近白；页面背景叠加 3 团缓慢漂移与明暗起伏的柔和光晕（主题色 / 暖红 / 冷白，约 30fps，系统关闭动画时静止；弹窗与抽屉面板保持静态）；弹窗 / 抽屉面板用同一张底图 + 40dp 模糊 + 77% 压暗膜；底部默认导航栏与平板侧栏同步使用白色薄膜 + 上下缘发丝高光材质；外观模式在该主题下禁用，圆角仍取统一应用圆角设置。
 
 - Ethornell / BGI 新增本地补丁 0010：为 Android 共享存储上的大小写不敏感路径解析缓存目录项（2 秒 TTL，写入/删除/改名后失效），修复《巧克甜恋3》启动时反复枚举存档目录导致 `step` 超过 15 秒看门狗预算而退出的问题。
-- Ethornell / BGI 新增本地补丁 0011–0012：修复《巧克甜恋3》从标题选择路线进入剧本时的问题，包括 BCS F7 标签与 1.678 扩展指令解析、UTF-8 汉化剧本解码、BP 帧复用保留路线名以及 Graph90:58/过渡位图尺寸兼容。
+- Ethornell / BGI 新增本地补丁 0011–0012：修复《巧克甜恋3》从标题选择路线进入剧本时的问题，包括 BCS F7 标签与 1.678 扩展指令解析、UTF-8 汉化剧本解码以及 mode-1 过渡位图尺寸兼容；BP 帧复用保留与 Graph90:58 现代不等尺寸忽略已由上游 `1cb8996` 提供。
+- Ethornell / BGI 更新至 `28c5294`：上游改进本地化启动，按发行版语言选择标注归档并暴露本地化归档名，为图文字与默认 BCS 编码引入发行版码页（CP936 / CP950，`nls` 新增 `big5`）；10 份本地补丁按序重放无需修改，随包库与 provenance 成套重建。
+- Ethornell / BGI 更新至 `957c0ee`：上游新增 Platinum Wind 与 WaveMaster 运行时支持，改进 BP API 配置解析、本地化 BP 图像过期长度、窗口消息与标题图层恢复、Sys81:39 状态与 Graph92:94 现代配置，并修复《巧克甜恋2/3》语言切换与章节启动等问题；本地补丁数量保持 10 份，0011/0012 中被上游等价吸收的分段已收敛。0011 另补齐 `Sys81:21` 对 UTF-8 guest 字符串的兼容，修复《巧克甜恋3》中文剧本乱码与缺字形失败，已在联想 TB375FC 真机验收标题→路线→剧情中文显示。
 
-- krkrsdl3 升级到 `tyn-arm64-d81a2b9-5`：宿主渲染入口收窄为 wgpu（默认）与软件渲染，移除 OpenGL/Vulkan 实验选项，并通过 `EngineOutput` 独立输出图层适配 wgpu（Android 10 及以上，失败或未绑定时回退软件渲染）；内核修复读档黑屏并加入 GPU 网格/遮罩/目标渲染。krkrsdl3 的画质滤镜暂不适用于该发布内核（保留已保存链）。Android 17 起请求系统优先使用 ANGLE。
+- krkrwgpu3 升级到 `tyn-arm64-d81a2b9-5`：宿主渲染入口收窄为 wgpu（默认）与软件渲染，移除 OpenGL/Vulkan 实验选项，并通过 `EngineOutput` 独立输出图层适配 wgpu（Android 10 及以上，失败或未绑定时回退软件渲染）；内核修复读档黑屏并加入 GPU 网格/遮罩/目标渲染。krkrwgpu3 的画质滤镜暂不适用于该发布内核（保留已保存链）。Android 17 起请求系统优先使用 ANGLE。
 
 - 应用设置新增「侧边栏样式」：可选「收缩栏」（默认，贴边全高、可折叠）与「固定栏」（旧版悬浮卡片侧栏，图标与文字垂直居中）；切换即时生效并持久化，二级页正文留白固定 100dp 不随样式变化。
 
 - 平板侧栏新增折叠按钮：点击收起为 72dp 仅图标（选中仍为中性圆角填充，文字与行尾计数隐藏、图标保留无障碍名称），再点展开恢复 200dp，展开 / 收起带宽度过渡动画（图标位移与标签淡出联动）；折叠状态持久化；二级页正文留白固定 100dp，不随折叠变化；选中图标跟随主题色。
 
-- krkrsdl3 和 SDL3 升级到 `tyn-arm64-aa0db6b-1`，改用 GLES 舞台接口 V1 处理滤镜，增强后台恢复、呈现失败重试和初始化回退。
+- krkrwgpu3 和 SDL3 升级到 `tyn-arm64-aa0db6b-1`，改用 GLES 舞台接口 V1 处理滤镜，增强后台恢复、呈现失败重试和初始化回退。
 
 - 项目许可证由 GPL-2.0-only 升级为 GPL-3.0-or-later；各随包引擎运行库与第三方组件仍按各自许可证分发。
 
-- 构建时从 krsdl3-android 的固定 GitHub Release 下载 krkrsdl3 和 SDL3，校验两份库的 SHA-256。APK 内的分发路径保持不变。
+- 构建时从 krkrwgpu3-android 的固定 GitHub Release 下载 krkrwgpu3 和 SDL3，校验两份库的 SHA-256。APK 内的分发路径保持不变。
 
 - 恢复提供「悬浮按钮」导航样式：应用设置可选择，展开后长按主按钮可拖动并记住位置，设置页提供「重置悬浮按钮位置」；之前保存的悬浮按钮样式与位置继续生效。Android 12 以下以实底显示。
 
@@ -614,7 +646,7 @@
 - 同步引擎设置与单游戏设置中的画质处理卡片标题（三语言 `graphics_settings_title`）为领域标准术语「画质滤镜链 / Graphics filter chain / 画質フィルターチェーン」。
 - 新增 Bilinear / Bicubic 缩放处理滤镜（独立菜单项，按性能开销排序于 Lanczos 之前）：Bicubic 支持 B/C 独立参数双滑块调节（缺省 Mitchell 基准 B=0.33, C=0.33），Lanczos 提供独立抗振铃强度滑块（缺省 0.50，可抑制文字/边缘振铃，设为 0 时关闭）；二者与 Lanczos 同为纯重采样节点，可作 CNN 滤镜在性能预算不足时的轻量放大替代。滤镜链操作栏将缩放设定与参数设定拆分为独立弹窗，按钮采用圆角线框与短竖线分割布局。自动 Resize 行为不变。
 - 缩小安装包体积：引擎原生插件改为「未压缩 zip 容器 + LZMA2（`.zip.xz`）」随包，同一引擎家族的多个近重复 `.so`（Kirikiroid2 1.3.9/1.3.4 两个内核、Artemis V1/V2/V6 与 clean 四个 revision）共享同一份字典，首次启动由 `EnginePluginBootstrap` 流式解压安装；Runtime 侧新增 `org.tukaani:xz` 依赖，构建期新增 `CompressXzArchive` 任务（隔离 worker 进程压缩）。字体仍按上游要求保持不压缩。
-- `libsiglus.so`、`librfvp.so`、`libethornell.so`、`libkrkrsdl3.so`、IJK 三件套与 System35/4（含 `libSDL2x.so`）移出 APK 的 `lib/`：构建期打成 `assets/engine-runtime/{siglus,fvp,ethornell,krkrsdl3,ijk,xsystem}.zip.xz`，`EngineLauncher` 在拉起对应引擎前由 `NativeRuntimePack` 解压到 `files/engine_runtime/<pack>/`（按 APK `lastUpdateTime:versionName` 失效），宿主与 JNI 桥改为按绝对路径加载（IJK 经 `IjkRuntime` 的 `IjkLibLoader`，krkrsdl3 覆写 SDL 的 `loadLibraries`/`getMainSharedObject`）；除 IJK 解压失败只记日志继续启动外，其余分片失败返回新的类型化 `LaunchResult.Failure.EngineLibraryPackFailed`。首启对应引擎需额外解压一次。
+- `libsiglus.so`、`librfvp.so`、`libethornell.so`、`libkrkrwgpu3.so`、IJK 三件套与 System35/4（含 `libSDL2x.so`）移出 APK 的 `lib/`：构建期打成 `assets/engine-runtime/{siglus,fvp,ethornell,krkrwgpu3,ijk,xsystem}.zip.xz`，`EngineLauncher` 在拉起对应引擎前由 `NativeRuntimePack` 解压到 `files/engine_runtime/<pack>/`（按 APK `lastUpdateTime:versionName` 失效），宿主与 JNI 桥改为按绝对路径加载（IJK 经 `IjkRuntime` 的 `IjkLibLoader`，krkrwgpu3 覆写 SDL 的 `loadLibraries`/`getMainSharedObject`）；除 IJK 解压失败只记日志继续启动外，其余分片失败返回新的类型化 `LaunchResult.Failure.EngineLibraryPackFailed`。首启对应引擎需额外解压一次。
 
 ### 变更
 
@@ -656,7 +688,7 @@
 - 移除应用设置「色调切换」与「默认主题渐变」：默认外观恢复为纯色页面背景，组件色只随外观模式取档；历史键 `tone_switch` / `default_theme_gradient` 不再读取。
 - 移除「首页样式」中的「分类仓库」：首页只保留默认与网页两种形态；历史值 `category` 归一回默认。
 - 移除「外观风格」中的「高级玻璃」（后续版本另新增白雾玻璃，外观保留默认 / 复古玻璃 / 白雾玻璃）：删除 `AdvancedGlassStyle`、`AmbientBackdrop` 与 `glassShadow()`，历史值 `glass_advanced` 归一回默认。
-- 移除已停用的 Kirikiroid2 1.2.6 画质滤镜链（原始帧滤镜桥接）支持与死代码（`KirikiroidRawFrameBridge` 中的 `carrierBytes126` / `process126` / native carrier 接口及 `nativeResetContext` 冗余布尔参数、`krkr_bridge.cpp` 中 `supportedGameLibrary` 的 `libgame126.so` 白名单项、`krkr_raw_frame_bridge.cpp` 中的 `bitmap126` carrier/leased sprite 挂钩机制与残留 `updateWindow` / `TrackedSprite::window`、`Anime4kPostProcessor.presentTexture` 与 `KirikiroidCarrierBudgetTest`），KRKR 画质滤镜仅保留 1.3.9 / 1.3.4 与 krkrsdl3。
+- 移除已停用的 Kirikiroid2 1.2.6 画质滤镜链（原始帧滤镜桥接）支持与死代码（`KirikiroidRawFrameBridge` 中的 `carrierBytes126` / `process126` / native carrier 接口及 `nativeResetContext` 冗余布尔参数、`krkr_bridge.cpp` 中 `supportedGameLibrary` 的 `libgame126.so` 白名单项、`krkr_raw_frame_bridge.cpp` 中的 `bitmap126` carrier/leased sprite 挂钩机制与残留 `updateWindow` / `TrackedSprite::window`、`Anime4kPostProcessor.presentTexture` 与 `KirikiroidCarrierBudgetTest`），KRKR 画质滤镜仅保留 1.3.9 / 1.3.4 与 krkrwgpu3。
 
 ### 修复（续）
 
@@ -686,7 +718,7 @@
 - 修复 KR（Kirikiroid2）引擎的渲染/内存 8 项设置被内核静默忽略的问题（issue #109）：写入引擎 XML（GlobalPreference.xml/Kirikiroid2Preference.xml）的 Item 键此前误用了 App 侧 prefs 键（kr_renderer 等），而内核只按 Kirikiroid2 源码 PreferenceConfig.h 中各 tTVPPreferenceInfo* 构造参数第二项的存储键读取（renderer/memusage/fps_limit 等；preference_* 仅为界面文案 id），导致渲染器、软件绘制线程数、软件/OpenGL 压缩纹理、内存占用、最大纹理尺寸、OpenGL 精确渲染与 FPS 限制 8 项设置在引擎内不生效。现改用内核真名（新增 `EngineSettingsStore.ENGINE_*` 常量并由 `KrRenderPrefs` 统一映射），App 侧 kr_* 存储键与单游戏覆盖字段不变，已保存设置升级后无需迁移直接生效。新增 `KrRenderEngineKeyTest` 锚定键名映射防回退（新增用例通过；全量回归保持 Windows 既有基线的 43 条失败不变，无新增失败）。键名改用真名后，引擎侧对游戏目录 XML 的陈旧项清理同步改为所有权跟踪：仅移除带 `_rinne_injected_*` 标记且当前值仍等于宿主注入值的项；内核设置界面写入的无标记项不会被清除，用户改写过（与注入值不同）的项保留并去标记——若用户在内核界面把值改回恰好与注入值相同，回收该注入属所有权机制已知边界；偏好文件不存在（首次启动、新游戏目录或 `pm clear` 后）时按空配置创建写入，引擎偏好 XML 解析失败（截断/损坏）时跳过写回，避免以部分解析结果覆盖而丢失损坏点之后的配置条目。升级边界：旧版本写入的无标记单游戏 `force_default_font` 项无法与内核写入项区分，清理后会保留，处理方式待与维护者确认（见 PR 讨论）。旧版应用侧选择的 `default_font`（值位于应用私有字体目录）会按迁移逻辑清除，内核设置界面选择的字体不受影响。真机（PDVM00 / Android 11 / 内核 libgame.so 1.3.9）验证：全局切换渲染器后引擎 XML 写入 `renderer` 键，FPS 限制=30 时游戏按 30fps 渲染、清空后恢复 60fps；单游戏覆盖渲染器=OpenGL 落盘游戏目录 Kirikiroid2Preference.xml 并生效，清空覆盖后该键被正确清除。旧版本残留在引擎 XML 中的 kr_* Item 内核按未知键忽略、无读取冲突，本版不清理。
 - 修复单游戏设置页「OpenGL 精确渲染」在覆盖为跟随全局时显示成「关」的问题：该行把三态覆盖值（空串=跟随全局、"0"/"1"=显式值）直接以 `== "1"` 坍缩成布尔传给三态开关，空串与「关」无法区分，全局开着也显示为关，误导用户在单游戏页手动重开（issue #109 的反馈入口之一）；现按三态传递，跟随全局正确显示「跟随全局（开/关）」，且改存 null（不下发游戏级覆盖）而非空串，与同页下拉行的存储语义一致。同页覆盖下拉的「跟随全局 · X」首项标签同步修正为始终显示真实全局值：此前覆盖非空时首项显示的是覆盖值而非回落目标（悬空引用分支已在第八轮复审取全局值，普通覆盖分支遗漏）。真机复验跟随全局行标签；覆盖非空的下拉首项未真机复验（代码语义明确）。
 - 游戏库标题变化时立即废弃旧搜索命中，内存与 Room 使用相同的标题匹配规则。落库失败后刷新已保存的游戏库，清除较早的打开记录时保留后续启动。切换筛选条件时让网格与封面流从首项显示，短窗中可滚动到抽屉的重置按钮。
-- 修复单游戏字体覆盖（默认字体/强制默认字体）泄漏为全局生效的问题：App 侧启动链路只向引擎宿主下发字体值（`DEFAULT_FONT`/`FORCE_DEFAULT_FONT` extra）不携带作用域，引擎侧 `fontTarget` 收不到 scope 一律写全局 `GlobalPreference.xml`——单游戏覆盖被泄漏为全局生效（其他所有 KRKR 游戏的字体被同时改写或被强制内置字体），游戏目录 XML 从未收到覆盖，单游戏「内置字体」语义也以清空全局字体实现。现新增 `LaunchContract.FONT_SCOPE_DEFAULT/FONT_SCOPE_FORCE/SCOPE_GAME/SCOPE_GLOBAL` 常量；字体作用域由 `EngineSettingsResolver` 统一解析（`ResolvedEngineSettings` 新增 `krDefaultFontGameScope`/`krForceFontGameScope`，启动链只消费结果、不再直读 Store）：null=跟随全局→写全局（不带 scope extra，仅跟随全局路径兼容旧版 App；scope 语义依赖引擎与 App 一同更新）；""=内置字体→空 Item 写游戏目录（内核 `tTVPPreferenceInfoSelectFile` 对 default_font 的缺省即空串，仅该游戏回落内置）；显式路径→写游戏目录；单游戏字体弹窗补「内置字体」第三项（与 FVP/CMVS 覆盖字体三态一致），空串语义此前只能由旧版遗留数据触发，现可由 UI 直接产生。extras 装配抽为纯函数 `krFontLaunchExtras` 并以 JVM 回归 `EngineLauncherFontScopeTest` 锚定组合与 Boolean 类型；引擎侧 `applyFontPreferences` 仅在游戏作用域对空串改写空 Item（全局作用域保留 issue #74 的所有权清理语义），作用域所需偏好文件不可用时跳过写入并告警、互不阻断（game 作用域只需游戏目录 XML、global 作用域只需全局 XML，全局文件不可用不再阻断 game 作用域写入），偏好 XML 损坏/非普通文件导致的跳过写回在日志以 skipped 标注、与 unchanged 区分，scope 判定常量单源（字体与引擎偏好 JSON 共用 `SCOPE_GAME`/`SCOPE_GLOBAL`）。引擎偏好 JSON 通道同步改为逐键判定（全局偏好文件不可用时仅跳过相应键并告警，不再放弃整个 JSON）；单游戏覆盖 JSON 的 null 键与缺键同义（resolver 与 PerGameSettingsStore 读取共用同一守卫，对全部覆盖键生效的防御性收口，存量写入方不产出 null）。krkrsdl3 内核的字体下发链路本就不存在（单游戏字体区对其隐藏），为既有边界不在本修复范围。真机隔离测试包（V2338A/Android 16 与 PDVM00/Android 11）：修复前「强制默认字体=开」落盘全局 XML 并使其他游戏被强制内置字体（3/3 复现，logcat 与 XML 证据归档）；修复后行为级验证——真实字体经应用导入流程（FontImport/SAF）设置全局与单游戏覆盖后，显式覆盖与空串（内置字体）落盘游戏目录 Kirikiroid2Preference.xml、跟随全局游戏写全局 XML 且其他游戏目录不受影响、force 开关正确经 Boolean extra 生效（初版曾误将 force 值字符串化，被真机 Bundle 类型告警暴露并已修正）、覆盖清除后游戏目录注入项按所有权回收；渲染层已完成三配置对照（同一对白场景：黑体/仿宋/内置三种字体渲染，截图与同句同位置像素对照证实，空 Item 与显式路径文本区 mean abs diff 41.98；V2338A 隔离包）。升级自愈：旧版本泄漏进全局 XML 的单游戏字体注入项由本版按参照收敛——App 恒下发当前全局字体/强制值作为参照（`FONT_GLOBAL_DEFAULT`/`FONT_GLOBAL_FORCE`），单游戏作用域写入后引擎对「带 `_rinne_injected_*` 标记且值与参照不一致」的全局同键项改写为参照值（参照为空串则移除），其他游戏即时跟随 App 全局设置而非等待下一次「跟随全局」启动；值与参照一致=用户全局设置即该值（含恰好与单游戏覆盖同值的合法配置），保留；无标记的更早版本旧项无法与用户主动设置的全局字体区分，不做自动回收，需在引擎设置界面重设全局字体或手动清理；参照缺失（旧版宿主）时跳过收敛，「跟随全局」路径行为不变。
+- 修复单游戏字体覆盖（默认字体/强制默认字体）泄漏为全局生效的问题：App 侧启动链路只向引擎宿主下发字体值（`DEFAULT_FONT`/`FORCE_DEFAULT_FONT` extra）不携带作用域，引擎侧 `fontTarget` 收不到 scope 一律写全局 `GlobalPreference.xml`——单游戏覆盖被泄漏为全局生效（其他所有 KRKR 游戏的字体被同时改写或被强制内置字体），游戏目录 XML 从未收到覆盖，单游戏「内置字体」语义也以清空全局字体实现。现新增 `LaunchContract.FONT_SCOPE_DEFAULT/FONT_SCOPE_FORCE/SCOPE_GAME/SCOPE_GLOBAL` 常量；字体作用域由 `EngineSettingsResolver` 统一解析（`ResolvedEngineSettings` 新增 `krDefaultFontGameScope`/`krForceFontGameScope`，启动链只消费结果、不再直读 Store）：null=跟随全局→写全局（不带 scope extra，仅跟随全局路径兼容旧版 App；scope 语义依赖引擎与 App 一同更新）；""=内置字体→空 Item 写游戏目录（内核 `tTVPPreferenceInfoSelectFile` 对 default_font 的缺省即空串，仅该游戏回落内置）；显式路径→写游戏目录；单游戏字体弹窗补「内置字体」第三项（与 FVP/CMVS 覆盖字体三态一致），空串语义此前只能由旧版遗留数据触发，现可由 UI 直接产生。extras 装配抽为纯函数 `krFontLaunchExtras` 并以 JVM 回归 `EngineLauncherFontScopeTest` 锚定组合与 Boolean 类型；引擎侧 `applyFontPreferences` 仅在游戏作用域对空串改写空 Item（全局作用域保留 issue #74 的所有权清理语义），作用域所需偏好文件不可用时跳过写入并告警、互不阻断（game 作用域只需游戏目录 XML、global 作用域只需全局 XML，全局文件不可用不再阻断 game 作用域写入），偏好 XML 损坏/非普通文件导致的跳过写回在日志以 skipped 标注、与 unchanged 区分，scope 判定常量单源（字体与引擎偏好 JSON 共用 `SCOPE_GAME`/`SCOPE_GLOBAL`）。引擎偏好 JSON 通道同步改为逐键判定（全局偏好文件不可用时仅跳过相应键并告警，不再放弃整个 JSON）；单游戏覆盖 JSON 的 null 键与缺键同义（resolver 与 PerGameSettingsStore 读取共用同一守卫，对全部覆盖键生效的防御性收口，存量写入方不产出 null）。krkrwgpu3 内核的字体下发链路本就不存在（单游戏字体区对其隐藏），为既有边界不在本修复范围。真机隔离测试包（V2338A/Android 16 与 PDVM00/Android 11）：修复前「强制默认字体=开」落盘全局 XML 并使其他游戏被强制内置字体（3/3 复现，logcat 与 XML 证据归档）；修复后行为级验证——真实字体经应用导入流程（FontImport/SAF）设置全局与单游戏覆盖后，显式覆盖与空串（内置字体）落盘游戏目录 Kirikiroid2Preference.xml、跟随全局游戏写全局 XML 且其他游戏目录不受影响、force 开关正确经 Boolean extra 生效（初版曾误将 force 值字符串化，被真机 Bundle 类型告警暴露并已修正）、覆盖清除后游戏目录注入项按所有权回收；渲染层已完成三配置对照（同一对白场景：黑体/仿宋/内置三种字体渲染，截图与同句同位置像素对照证实，空 Item 与显式路径文本区 mean abs diff 41.98；V2338A 隔离包）。升级自愈：旧版本泄漏进全局 XML 的单游戏字体注入项由本版按参照收敛——App 恒下发当前全局字体/强制值作为参照（`FONT_GLOBAL_DEFAULT`/`FONT_GLOBAL_FORCE`），单游戏作用域写入后引擎对「带 `_rinne_injected_*` 标记且值与参照不一致」的全局同键项改写为参照值（参照为空串则移除），其他游戏即时跟随 App 全局设置而非等待下一次「跟随全局」启动；值与参照一致=用户全局设置即该值（含恰好与单游戏覆盖同值的合法配置），保留；无标记的更早版本旧项无法与用户主动设置的全局字体区分，不做自动回收，需在引擎设置界面重设全局字体或手动清理；参照缺失（旧版宿主）时跳过收敛，「跟随全局」路径行为不变。
 - 修复 Tyrano 桌面导出游戏在宽屏手机上画面左对齐、右侧留大片黑边的问题：部分游戏在 `Config.tjs` 中把 `ScreenCentering` 设为 `false`，引擎布局因此只缩放、不写居中偏移（4.x 为 `left/top`，5.x 为 `margin-left/top`）；宿主现在包裹 4.x `fitBaseSize` / 5.x `_fitBaseSize` 并把该开关收敛为 true，复用引擎自带的居中与 resize 处理，同时保留 `vchat` / `useCamera` 的引擎决定。真机 1280×720 游戏在 2700×1224 横屏下恢复左右对称黑边（各约 262 物理 px）。
 - 修复妙妙工具侧边栏在横屏/小高度窗口下条目被截断且无法滑动的问题：面板不再强制满高，改为随内容自适应高度并水平/垂直居中；标题固定，条目区在剩余高度内滚动。
 - 修复设置页卡片内的 `AppNavItem` 在玻璃系外观下重复绘制条目表面（卡片套卡片）的问题：「添加滤镜」与单游戏设置「查看/修改 Winlator 全局设置」改传 `drawSurface = false`，只保留所在 `MiuixCard` 的单层材质；默认主题因卡片与条目同为不透明 `NavWhite` 而不易察觉。

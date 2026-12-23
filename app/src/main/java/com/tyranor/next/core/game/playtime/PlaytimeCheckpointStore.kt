@@ -46,7 +46,10 @@ internal class PlaytimeCheckpointStore(directory: File) {
     }
 
     /** Only closed snapshots are removed, and only after their DB transaction has committed. */
-    fun deleteClosed(recordId: String) = withJournalLock {
+    fun deleteClosed(recordId: String) = delete(recordId)
+
+    /** 用户永久删除记录时使用；调用方保证对应的游戏没有在运行。 */
+    fun delete(recordId: String) = withJournalLock {
         if (recordId.matches(RECORD_ID_PATTERN)) {
             AtomicFile(File(root, "$recordId$FILE_SUFFIX")).delete()
         }

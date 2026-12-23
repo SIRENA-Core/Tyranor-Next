@@ -26,12 +26,10 @@ class EngineSettingsKindGraphicsTest {
     }
 
     @Test
-    fun softpalHasASettingsEntryButNoFilterFamily() {
-        // SoftPAL 需要全局/单游戏设置入口，但目前没有接入滤镜链：两侧都必须是 null，
-        // 不能给全局页凭空多出滤镜卡片。
+    fun softpalHasIndependentFilterSettings() {
         assertEquals(EngineSettingsKind.SOFTPAL, engineSettingsKindOf(EngineType.SOFTPAL))
-        assertNull(EngineSettingsKind.SOFTPAL.graphicsFamily())
-        assertNull(EngineType.SOFTPAL.graphicsFamily())
+        assertEquals(GraphicsFamily.SOFTPAL, EngineSettingsKind.SOFTPAL.graphicsFamily())
+        assertEquals(GraphicsFamily.SOFTPAL, EngineType.SOFTPAL.graphicsFamily())
     }
 
     @Test
@@ -73,14 +71,13 @@ class EngineSettingsKindGraphicsTest {
             }
         }
         // 至少确认那几个已知无设置入口的引擎确实落在这个分支里，防止判据被改成恒真。
-        // （`PC` 有设置入口 —— WINLATOR —— 只是没有滤镜族，不在此列。）
-        for (engine in listOf(EngineType.UNKNOWN, EngineType.ANDROID_APP,
+        for (engine in listOf(EngineType.UNKNOWN, EngineType.ANDROID_APP, EngineType.PC,
                 EngineType.NINTENDO_SWITCH, EngineType.RUNTIME_MODULE)) {
             assertNull("$engine must remain familyless", engineSettingsKindOf(engine))
             assertNull("$engine must remain familyless", engine.graphicsFamily())
         }
         // 有设置入口但确实没有滤镜族的引擎：它们不进 familyless 计数，但族必须为空。
-        for (engine in listOf(EngineType.PC, EngineType.TYRANO, EngineType.RENPY)) {
+        for (engine in listOf(EngineType.CATSYSTEM2, EngineType.TYRANO, EngineType.RENPY)) {
             assertNotNull("$engine keeps a settings entry", engineSettingsKindOf(engine))
             assertNull("$engine has no graphics family", engine.graphicsFamily())
         }
@@ -98,13 +95,15 @@ class EngineSettingsKindGraphicsTest {
             EngineSettingsKind.ARTEMIS to GraphicsFamily.ARTEMIS,
             EngineSettingsKind.SIGLUS to GraphicsFamily.SIGLUS,
             EngineSettingsKind.FRAMEBUFFER to GraphicsFamily.SIGLUS,
+            EngineSettingsKind.SOFTPAL to GraphicsFamily.SOFTPAL,
+            EngineSettingsKind.ETHORNELL to GraphicsFamily.ETHORNELL,
+            EngineSettingsKind.FVP to GraphicsFamily.FVP,
             EngineSettingsKind.ONS to GraphicsFamily.ONS,
         )
         val noFamily = setOf(
             EngineSettingsKind.RPG_MAKER, EngineSettingsKind.TYRANO, EngineSettingsKind.RENPY,
-            EngineSettingsKind.RUFFLE, EngineSettingsKind.IMPACTO, EngineSettingsKind.EASYRPG, EngineSettingsKind.SHIINARIO, EngineSettingsKind.AGE, EngineSettingsKind.MINORI, EngineSettingsKind.MAJIRO, EngineSettingsKind.N2SYSTEM, EngineSettingsKind.FVP,
-            EngineSettingsKind.ETHORNELL, EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN,
-            EngineSettingsKind.SOFTPAL,
+            EngineSettingsKind.RUFFLE, EngineSettingsKind.IMPACTO, EngineSettingsKind.EASYRPG, EngineSettingsKind.SHIINARIO, EngineSettingsKind.AGE, EngineSettingsKind.MINORI, EngineSettingsKind.MAJIRO, EngineSettingsKind.N2SYSTEM,
+            EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN,
             EngineSettingsKind.XSYS35, EngineSettingsKind.XSYS4, EngineSettingsKind.PPSSPP,
             EngineSettingsKind.YURIS, EngineSettingsKind.WINLATOR,
             EngineSettingsKind.GODOT3, EngineSettingsKind.GODOT4,

@@ -19,7 +19,7 @@ import com.core.gl.CnnPipeline;
 import com.core.gl.EglTeardown;
 import com.core.gl.GlErrors;
 import com.core.gl.ArtemisGraphicsStats;
-import com.core.gl.ArtemisPerformanceOverlay;
+import com.core.gl.FilterDisplay;
 import com.core.gl.GraphicsFilterChain;
 import com.core.gl.GraphicsFilterPipeline;
 import com.core.gl.GraphicsProxyResourceSlots;
@@ -37,7 +37,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * Consumes logical-resolution ONScripter producer frames via vendored SDL2 glue
  * on a dedicated GLES thread and presents the shared filter chain output on a TextureView window.
  */
-public final class OnsGraphicsProxy implements ArtemisPerformanceOverlay.Source {
+public final class OnsGraphicsProxy implements FilterDisplay.Output {
     public interface Listener {
         void onOutputReady(OnsGraphicsProxy proxy);
         /** First successful presentation of a filtered frame: the only readiness signal the
@@ -194,6 +194,28 @@ public final class OnsGraphicsProxy implements ArtemisPerformanceOverlay.Source 
             }
         });
         return null;
+    }
+
+    private volatile boolean standaloneProducer;
+
+    /** Non-SDL hosts must not block the main thread waiting for EGL initialization. */
+    public void prepareProducer(int width, int height, java.util.function.Consumer<Surface> ready) {
+        if (closed || terminalFailure) return;
+        if (standaloneProducer) throw new IllegalStateException("Producer already requested");
+        standaloneProducer = true;
+        worker.post(() -> {
+            try {
+                configureStageInternal(width, height);
+                ProducerStage stage = producerStage;
+                main.post(() -> {
+                    if (!closed && !terminalFailure && stage != null && stage == producerStage) {
+                        ready.accept(stage.surface);
+                    }
+                });
+            } catch (Throwable failure) {
+                fail(asFailure(failure));
+            }
+        });
     }
 
     public Surface getProducerSurface(int width, int height) {
@@ -628,6 +650,11 @@ public final class OnsGraphicsProxy implements ArtemisPerformanceOverlay.Source 
         producerStage = null;
         if (closed || !failureReported.compareAndSet(false, true)) return;
         terminalFailure = true;
+        // Unblock a native producer waiting for a free buffer before UI-thread recovery.
+        if (standaloneProducer && texture != null) {
+            texture.release();
+            texture = null;
+        }
         if (status != GraphicsStatus.FILTER_FAILED) {
             status = GraphicsStatus.NATIVE_FAILED;
         }

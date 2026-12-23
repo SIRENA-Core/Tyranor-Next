@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.annotation.VisibleForTesting
 import com.tyranor.next.BuildConfig
+import com.tyranor.next.core.game.dossier.GameDossiers
 import com.tyranor.next.core.net.optNonBlankString
 import com.tyranor.next.core.settings.AppSettingsStore
 import kotlinx.coroutines.CancellationException
@@ -247,7 +248,7 @@ internal object CoverImageCache {
     private fun File.isUsableCover(): Boolean = isFile && length() > 0L
 
     fun deleteCachedCover(context: Context, coverUri: String?, exceptUri: String? = null) {
-        if (coverUri.isNullOrBlank() || coverUri == exceptUri) return
+        if (coverUri.isNullOrBlank() || coverUri == exceptUri || GameDossiers.retainsCover(coverUri)) return
         val dir = coverCacheDir(context)
         val file = uriPath(coverUri)?.let(::File) ?: return
         val cachePath = runCatching { dir.canonicalPath }.getOrNull() ?: return

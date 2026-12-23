@@ -22,7 +22,7 @@ public final class EngineOrientationDeviceTest {
     private static final String[] HOSTS = {
             "com.akira.tyranoemu.remote.Kirikiroid134",
             "com.akira.tyranoemu.remote.Kirikiroid139",
-            "com.core.krkrsdl3.Krkrsdl3Activity",
+            "com.core.krkrwgpu3.KrkrWgpu3Activity",
             "com.core.tyrano.TyranoActivity",
             "com.core.rpgmaker.RpgMakerActivity",
             "com.akira.tyranoemu.remote.ArtemisActivityV1",

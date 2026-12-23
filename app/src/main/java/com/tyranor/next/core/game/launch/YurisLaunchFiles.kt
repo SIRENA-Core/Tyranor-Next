@@ -6,17 +6,17 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Windows 游戏主程序（.exe）解析（CatSystem2 与手动添加的 PC 游戏共用）。
+ * Windows 游戏主程序（.exe）解析（Winlator 入口仅用于 CatSystem2）。
  *
  * 目录根下通常只有主程序与 `settings.exe` 等少量可执行文件，主程序体积明显更大但没有固定命名。
  * 解析顺序：
  * 1. 单游戏「启动文件」手动指定（[ScanGame.launchFile]，支持子目录相对路径）；
  * 2. 根目录 `.exe` 中排除 settings/unins/setup/install/update/patch/crack/keygen 等干扰项后，
  *    优先「文件名与目录名匹配」，其次「体积最大」，最后按名称排序；
- *    手动添加的 PC 游戏把 [PC_INSTALLER_STEM_RE] 命中的排到最后，仍可手动选择；
+ *    旧 PC 类型仅保留候选排序规则，不提供启动入口；
  * 3. 若排除后为空，退回未过滤集合（仍按目录名匹配 → 体积最大排序）。
  *
- * [candidatesOf] 供 PC 游戏添加（`PcGames`）与「启动文件」弹窗使用：只需要「名称 + 体积」（[LaunchFileEntry]）。
+ * [candidatesOf] 供「启动文件」弹窗使用：只需要「名称 + 体积」（[LaunchFileEntry]）。
  */
 object YurisLaunchFiles {
 
@@ -26,7 +26,7 @@ object YurisLaunchFiles {
     )
 
     /**
-     * 手动添加的 PC 游戏里排到最后的安装程序和崩溃处理程序：可能比主程序大。
+     * 旧版 PC 条目里排到最后的安装程序和崩溃处理程序：可能比主程序大。
      * 只按整个文件名匹配，`instinct` 之类的主程序不受影响；SoftDenchi 的 sdrt 只覆盖见过的 `_x64`/`_win32` 后缀。
      */
     private val PC_INSTALLER_STEM_RE = """inst|sdrt[0-9]{4}(?:_x64|_win32)?|unitycrashhandler(?:32|64)""".toRegex()
@@ -43,7 +43,7 @@ object YurisLaunchFiles {
     /**
      * 候选（文件名 + 体积）：过滤干扰项后按「目录名匹配 → 体积降序 → 名称」排序。按 [engine] 另有：
      * - CatSystem2：额外接受 `.bin`（Runtime 可能改名/改扩展名），`cs2` 排到最前；
-     * - 手动添加的 PC 游戏：安装程序和崩溃处理程序（[PC_INSTALLER_STEM_RE]）排到最后，不论目录名和体积。
+     * - 旧版 PC 条目：安装程序和崩溃处理程序（[PC_INSTALLER_STEM_RE]）排到最后，不论目录名和体积。
      */
     fun candidatesOf(
         entries: List<LaunchFileEntry>,

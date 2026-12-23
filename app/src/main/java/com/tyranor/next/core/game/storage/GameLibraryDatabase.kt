@@ -7,6 +7,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.tyranor.next.core.game.dossier.DossierV7Row
+import com.tyranor.next.core.game.dossier.upgradeV7Dossiers
 import com.tyranor.next.core.settings.AppStorageNames
 
 /**
@@ -16,6 +18,8 @@ import com.tyranor.next.core.settings.AppStorageNames
  * - v4 新增 `games.bangumi_id`（Bangumi 条目绑定）。
  * - v5 新增 `games.hikarinagi_id`（Hikarinagi 条目绑定）。
  * - v6 新增 `games.nextmoe_id`（未萌 NextMoe 条目绑定）。
+ * - v7 新增 `game_dossiers`（与路径无关的游戏档案；现有游戏的档案由启动流程补建）。只随测试包发布过。
+ * - v8 `game_dossiers` 的单一数据键拆成时长、设置、书笺、攻略四个键，并单独记录可自动接回的原路径。
  * 降级（用户回滚旧版本后再次升级）无迁移路径可走时破坏性重建是安全的：games/scan_roots/
  * quick_launch 由 prefs 镜像 + 启动修复导入恢复，game_overrides 由 syncFromPrefs 恢复；
  * engine_detection_cache 为可重建缓存，Artemis 记忆丢失后经一次特征识别 + 一次成功启动
@@ -23,7 +27,7 @@ import com.tyranor.next.core.settings.AppStorageNames
  *
  * 升级路径（m7）：已启用 exportSchema 并导出到 `app/schemas`。破坏性升级**仅对从 v1 起的旧安装
  * 历史过渡开放**（`.fallbackToDestructiveMigrationFrom(1)`，老安装可重建后直升当前版本）；
- * v2→v3、v3→v4、v4→v5、v5→v6 均有显式 Migration；未来任何 version+n 变更必须注册显式
+ * v2→v3、v3→v4、v4→v5、v5→v6、v6→v7、v7→v8 均有显式 Migration；未来任何 version+n 变更必须注册显式
  * Migration，缺失时启动即抛异常（在开发/CI 阶段暴露），不再静默清空整库。
  */
 @Database(
@@ -33,13 +37,16 @@ import com.tyranor.next.core.settings.AppStorageNames
         QuickLaunchEntity::class,
         GameOverrideEntity::class,
         EngineDetectionEntity::class,
+        GameDossierEntity::class,
     ],
-    version = 6,
+    version = 8,
     exportSchema = true,
 )
 internal abstract class GameLibraryDatabase : RoomDatabase() {
 
     abstract fun gameLibraryDao(): GameLibraryDao
+
+    abstract fun gameDossierDao(): GameDossierDao
 
     companion object {
         private const val DB_NAME = AppStorageNames.GAME_LIBRARY_DATABASE
@@ -76,6 +83,82 @@ internal abstract class GameLibraryDatabase : RoomDatabase() {
             }
         }
 
+        /** v6→v7：新增游戏档案表。这里只建表，补建统一走 GameLibraryRepository，回滚和恢复备份后也用同一入口。 */
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `game_dossiers` (`dossier_id` TEXT NOT NULL, `bound_uri` TEXT, " +
+                        "`data_key` TEXT NOT NULL, `last_uri` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                        "`engine` TEXT NOT NULL, `launch_target` TEXT NOT NULL, `launch_file` TEXT, " +
+                        "`cover_uri` TEXT, `cover_source` TEXT, `vndb_id` TEXT, `bangumi_id` TEXT, " +
+                        "`hikarinagi_id` TEXT, `nextmoe_id` TEXT, `metadata_title` TEXT, " +
+                        "`external_module_alias` TEXT, `detected_renpy_version` TEXT, " +
+                        "`runtime_module_package` TEXT, `last_opened_at` INTEGER NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL, `detached_at` INTEGER, `replaced_by` TEXT, " +
+                        "`pending_moves` TEXT, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`dossier_id`))",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_game_dossiers_bound_uri` ON `game_dossiers` (`bound_uri`)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_game_dossiers_data_key` ON `game_dossiers` (`data_key`)",
+                )
+            }
+        }
+
+        /**
+         * v7→v8：四项数据各有各的键，原来的键全部沿用，只改档案表，不碰任何数据文件。
+         * SQLite 旧版本不支持删列，因此重建整张表。
+         */
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val shared = "`last_uri`, `title`, `engine`, `launch_target`, `launch_file`, `cover_uri`, " +
+                    "`cover_source`, `vndb_id`, `bangumi_id`, `hikarinagi_id`, `nextmoe_id`, `metadata_title`, " +
+                    "`external_module_alias`, `detected_renpy_version`, `runtime_module_package`, " +
+                    "`last_opened_at`, `created_at`, `detached_at`, `replaced_by`, `pending_moves`, `updated_at`"
+                db.execSQL(
+                    "CREATE TABLE `game_dossiers_v8` (`dossier_id` TEXT NOT NULL, `bound_uri` TEXT, " +
+                        "`reattach_uri` TEXT, `playtime_key` TEXT NOT NULL, `settings_key` TEXT NOT NULL, " +
+                        "`notes_key` TEXT NOT NULL, `guide_key` TEXT NOT NULL, `last_uri` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, `engine` TEXT NOT NULL, `launch_target` TEXT NOT NULL, " +
+                        "`launch_file` TEXT, `cover_uri` TEXT, `cover_source` TEXT, `vndb_id` TEXT, " +
+                        "`bangumi_id` TEXT, `hikarinagi_id` TEXT, `nextmoe_id` TEXT, `metadata_title` TEXT, " +
+                        "`external_module_alias` TEXT, `detected_renpy_version` TEXT, " +
+                        "`runtime_module_package` TEXT, `last_opened_at` INTEGER NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL, `detached_at` INTEGER, `replaced_by` TEXT, " +
+                        "`pending_moves` TEXT, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`dossier_id`))",
+                )
+                db.execSQL(
+                    "INSERT INTO `game_dossiers_v8` (`dossier_id`, `bound_uri`, `reattach_uri`, `playtime_key`, " +
+                        "`settings_key`, `notes_key`, `guide_key`, $shared) SELECT `dossier_id`, `bound_uri`, " +
+                        "CASE WHEN `bound_uri` IS NULL AND `data_key` NOT LIKE 'dossier:%' THEN `data_key` END, " +
+                        "`data_key`, `data_key`, `data_key`, `data_key`, $shared FROM `game_dossiers`",
+                )
+                val rows = ArrayList<DossierV7Row>()
+                db.query("SELECT `dossier_id`, `data_key`, `pending_moves` FROM `game_dossiers`").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        rows += DossierV7Row(
+                            cursor.getString(0), cursor.getString(1), if (cursor.isNull(2)) null else cursor.getString(2),
+                        )
+                    }
+                }
+                if (rows.any { it.pendingMoves != null }) {
+                    for ((id, row) in upgradeV7Dossiers(rows)) {
+                        db.execSQL(
+                            "UPDATE `game_dossiers_v8` SET `settings_key` = ?, `notes_key` = ?, `guide_key` = ?, " +
+                                "`pending_moves` = ? WHERE `dossier_id` = ?",
+                            arrayOf(row.keys.settings, row.keys.notes, row.keys.guide, row.pendingMoves, id),
+                        )
+                    }
+                }
+                db.execSQL("DROP TABLE `game_dossiers`")
+                db.execSQL("ALTER TABLE `game_dossiers_v8` RENAME TO `game_dossiers`")
+                for (column in listOf("bound_uri", "reattach_uri", "playtime_key")) {
+                    db.execSQL("CREATE UNIQUE INDEX `index_game_dossiers_$column` ON `game_dossiers` (`$column`)")
+                }
+            }
+        }
+
         @Volatile
         private var instance: GameLibraryDatabase? = null
 
@@ -93,7 +176,7 @@ internal abstract class GameLibraryDatabase : RoomDatabase() {
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 // 仅 v1→v2 历史过渡允许破坏性重建；未来版本缺 Migration 必须显式暴露（m7）。
                 .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1)
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
 
         @VisibleForTesting

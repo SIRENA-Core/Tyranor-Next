@@ -8,6 +8,9 @@ import com.tyranor.next.theme.DangerFill
 import com.tyranor.next.theme.FlowCapsuleSurface
 import com.tyranor.next.theme.FlowRim
 import com.tyranor.next.theme.FlowText
+import com.tyranor.next.theme.FrameBorderGrey
+import com.tyranor.next.theme.FrameCapsuleSurface
+import com.tyranor.next.theme.FrameText
 import com.tyranor.next.theme.GlassBorder
 import com.tyranor.next.theme.GlassEdgeStrokeAlpha
 import com.tyranor.next.theme.GlassOpticalBlack
@@ -19,6 +22,7 @@ import com.tyranor.next.theme.MilkText
 import com.tyranor.next.theme.NoticeDarkCapsuleFailure
 import com.tyranor.next.theme.NoticeDarkCapsuleGlow
 import com.tyranor.next.theme.NoticeFlowCapsuleGlow
+import com.tyranor.next.theme.NoticeFrameCapsuleGlow
 import com.tyranor.next.theme.NoticeGlassCapsuleGlow
 import com.tyranor.next.theme.NoticeLightCapsuleFailure
 import com.tyranor.next.theme.NoticeLightCapsuleGlow
@@ -124,6 +128,27 @@ class NoticeCapsuleStyleTest {
             assertEquals(NoticeFlowCapsuleGlow, withoutShadow.glow)
             assertNull(withoutShadow.shadow)
             assertEquals(FlowRim, withoutShadow.border)
+        }
+    }
+
+    @Test
+    fun gameFrameUsesPaperCapsuleWithDarkInkAndGreyBorderRegardlessOfIsDark() {
+        for (isDark in listOf(false, true)) {
+            val withShadow = noticeCapsuleStyle(AppearanceStyle.GAME_FRAME, isDark = isDark, supportsBlurShadow = true)
+            assertEquals(FrameCapsuleSurface, withShadow.container)
+            assertEquals(FrameText, withShadow.content)
+            assertEquals(DangerFill, withShadow.failure)
+            assertEquals(NoticeFrameCapsuleGlow, withShadow.glow)
+            assertEquals(GlassOpticalBlack, withShadow.shadow)
+            assertEquals(FrameBorderGrey, withShadow.border)
+
+            val withoutShadow = noticeCapsuleStyle(AppearanceStyle.GAME_FRAME, isDark = isDark, supportsBlurShadow = false)
+            assertEquals(FrameCapsuleSurface, withoutShadow.container)
+            assertEquals(FrameText, withoutShadow.content)
+            assertEquals(DangerFill, withoutShadow.failure)
+            assertEquals(NoticeFrameCapsuleGlow, withoutShadow.glow)
+            assertNull(withoutShadow.shadow)
+            assertEquals(FrameBorderGrey, withoutShadow.border)
         }
     }
 

@@ -41,7 +41,7 @@ import com.tyranor.next.core.engine.external.ExternalEngineLauncher
 import com.tyranor.next.core.engine.external.YurisExternalEngineModule
 import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.theme.MiuixSettingsTheme
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.NoRippleTextButton
 import com.tyranor.next.ui.common.Slider
@@ -113,7 +113,7 @@ internal fun YurisSettingsScreen() {
                 AppSecondaryTopBar(
                     title = stringResource(R.string.engine_settings_yuris_title),
                     background = Color.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                     trailing = {
                         TopBarIcon(
                             painterResource(R.drawable.ic_save),

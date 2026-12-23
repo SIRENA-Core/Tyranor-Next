@@ -1,6 +1,6 @@
 # VN-SR 滤镜集
 
-> **更新（当前实现）**：Kirikiroid2 1.2.6 内核及其画质滤镜链（原始帧滤镜桥接）支持已彻底移除；当前随包与画质滤镜支持版本为 auto / 1.3.9 / 1.3.4，以及 krkrsdl3 内核。
+> **更新（当前实现）**：Kirikiroid2 1.2.6 内核及其画质滤镜链（原始帧滤镜桥接）支持已彻底移除；当前随包与画质滤镜支持版本为 auto / 1.3.9 / 1.3.4，以及 krkrwgpu3 内核。
 
 VN-SR 分类提供 C08 / C12 / C16 三种通道规模，均为原生 **2X**。
 预设名称、分类、固定紫色色条和执行约束来自独立 `engine/src/main/graphicsfilters/vnsr.json`；
@@ -138,4 +138,4 @@ CI与PR中的验证命令及链接单独记录；没有新增或更换任何原�
 - **Kirikiroid2 1.3.9（`libgame.so`，`9-nine-九次九日九重色`，`1280×720 → VNC16 (2X) → 2560×1440`）**：`CnnPipeline` 构建 7 pass（`texture bytes 66355200`），WARNING 静帧 `60 FPS / GPU 12.9 ms`、主界面飘花 `59–60 FPS / GPU 8.3 ms`、新游戏弹窗 `61 FPS / GPU 6.4 ms`、对话场景 `59–62 FPS / GPU 6.8–11.0 ms`，渲染正常且零 GL/JNI 错误。
 - **Kirikiroid2 1.3.4（`libgame134.so`，`9-nine-九次九日九重色`，`1280×720 → VNC16 (2X) → 2560×1440`）**：补齐 `1.3.4` 实机样本，`CnnPipeline` 构建 7 pass（`texture bytes 66355200`），WARNING 页 `60 FPS / GPU 11.4 ms`、主界面 `59 FPS / GPU 7.5 ms`、Config 页面 `62 FPS / GPU 7.4 ms`，渲染正常且零错误。
 - **Artemis 官方单上下文 GLES3（`ArtemisActivityV1`，`HENPRI`，`1600×900 → 2560×1440`）**：日志实证 `Official stage hooks registered`、`Upgraded Artemis EGLContext to GLES3`、`Single-context GLES3 window created: screen=2560x1600 stage=1600x900`；其中 **`VNC16 (2X) + Resize (0.8X)`** 构建 7 pass（`texture bytes 103680000`）运行于 `62 FPS / GPU 12.7–13.1 ms`，**`Anime4K_Restore_CNN_L + Resize (1.6X)`** 运行期 MRT 融合成功降为 5 pass（`texture bytes 51840000`）且无回退或 GL 错误，实测 `60–61 FPS / GPU 10.7–12.1 ms`。
-- **仍未覆盖范围（待实机补测）**：当前 HEAD 修订重跑、Kirikiroid2 1.3.4/1.3.9 视频/开场动画静态复用专项（含 `frameDirty` 序列记录）、非 Adreno GPU（Mali 等）、Siglus / krkrsdl3 实机重跑、不支持 `GL_RGBA16F` 与 GLES 3.0/3.1 `GL_EXT_draw_buffers_indexed` 旧驱动分支。
+- **仍未覆盖范围（待实机补测）**：当前 HEAD 修订重跑、Kirikiroid2 1.3.4/1.3.9 视频/开场动画静态复用专项（含 `frameDirty` 序列记录）、非 Adreno GPU（Mali 等）、Siglus / krkrwgpu3 实机重跑、不支持 `GL_RGBA16F` 与 GLES 3.0/3.1 `GL_EXT_draw_buffers_indexed` 旧驱动分支。

@@ -57,7 +57,6 @@ import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
 import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
 import com.tyranor.next.core.engine.external.RpgMakerRuntimeEnvironment
 import com.tyranor.next.core.game.launch.EngineLauncher
-import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.save.GameSaveManager
 import com.tyranor.next.core.game.scan.ImpactoGameCatalog
@@ -74,6 +73,7 @@ import com.tyranor.next.core.settings.ImpactoOverride
 import com.tyranor.next.core.settings.MajiroSettings
 import com.tyranor.next.core.settings.N2SystemSettings
 import com.tyranor.next.core.settings.MinoriSettings
+import com.tyranor.next.core.settings.CmvsProfileIds
 import com.tyranor.next.core.settings.PerGameSettingsStore
 import com.tyranor.next.core.settings.RenPy86Override
 import com.tyranor.next.core.settings.RenPyOverride
@@ -89,7 +89,7 @@ import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.LocalAppDialogContent
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.NavWhite
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.glassBorder
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
@@ -266,7 +266,12 @@ private fun PerGameSettingsView(
 
     // 覆盖值（null=跟随全局）
     var krVersion by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_ENGINE_VERSION)) }
-    var krKernel by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_ENGINE_KERNEL)) }
+    var krKernel by remember(gid) {
+        mutableStateOf(
+            PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_ENGINE_KERNEL)
+                ?.let { EngineSettingsStore.normalizeKrKernel(it) },
+        )
+    }
     var krScoped by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_SCOPED_SAVE_DIR)) }
     var krSkipStartupDialogs by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_SKIP_STARTUP_DIALOGS)) }
     var krPatchOverlayMode by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_PATCH_OVERLAY_MODE)) }
@@ -299,7 +304,8 @@ private fun PerGameSettingsView(
     var ethornellFont by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_ETHORNELL_FONT)) }
     var cmvsFont by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_CMVS_FONT)) }
     var cmvsProfile by remember(gid) {
-        mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_CMVS_PROFILE))
+        val stored = PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_CMVS_PROFILE)
+        mutableStateOf(CmvsProfileIds.fromStored(stored))
     }
     var fvpSystemFont by remember { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_FVP_SYSTEM_FONT)) }
     var fvpTextHidpi by remember { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_FVP_TEXT_HIDPI)) }
@@ -830,16 +836,14 @@ private fun PerGameSettingsView(
     val auto = stringResource(R.string.common_auto)
     val perGameSettingsSavedMessage = stringResource(R.string.engine_settings_per_game_saved)
 
-    val krRemovableStorage =
-        GamePathUtils.safUriToPath(game.uri)?.let(GamePathUtils::isRemovableStoragePath) == true
     val effectiveKrKernel = EffectiveEngineSettings.resolveKrKernel(
-        krKernel, globalKrKernel, krRemovableStorage,
+        krKernel, globalKrKernel,
         sdkInt = android.os.Build.VERSION.SDK_INT,
     )
-    val isSdl3 = effectiveKrKernel == EngineSettingsStore.KERNEL_KRKRSDL3
-    val krRendererMap = if (isSdl3) krSdl3RendererOptions().toMap() else krRendererOptionsMap()
+    val isWgpu3 = effectiveKrKernel == EngineSettingsStore.KERNEL_KRKRWGPU3
+    val krRendererMap = if (isWgpu3) krWgpu3RendererOptions().toMap() else krRendererOptionsMap()
     val globalRenderer = configuredGlobalRenderer.takeIf { it in krRendererMap }.orEmpty().ifEmpty {
-        if (isSdl3) EngineSettingsStore.RENDERER_WGPU else ""
+        if (isWgpu3) EngineSettingsStore.RENDERER_WGPU else ""
     }
     val effVersion = EffectiveEngineSettings.resolveKrVersion(krVersion, globalKrVersion)
     val krIs134 = effVersion == EngineSettingsStore.KR_134
@@ -931,7 +935,7 @@ private fun PerGameSettingsView(
         PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_ETHORNELL_FONT, ethornellFont)
         PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_CMVS_FONT, cmvsFont)
         if (game.engine == EngineType.CMVS) {
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_CMVS_PROFILE, cmvsProfile)
+            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_CMVS_PROFILE, CmvsProfileIds.toStored(cmvsProfile))
         }
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_FVP_SYSTEM_FONT, fvpSystemFont)
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_FVP_TEXT_HIDPI, fvpTextHidpi)
@@ -1271,8 +1275,7 @@ private fun PerGameSettingsView(
                                     globalKrScoped,
                                     krScoped,
                                     // 存档位置解析失败不得禁用本开关：改回 <游戏根>/savedata
-                                    // 正是解除失败状态的手段，禁用会形成自锁（审查第十轮 #6；
-                                    // 运行期仍会回退 filesDir/save，开关并非不可用）
+                                    // 可以解除独立目录不可用的状态。
                                     enabled = saveLocationReady && !krMirrorForced,
                                 ) { krScoped = it }
                                 // 两种提示之间互换时模糊替换；收起过程中保留最后一条文案，不先跳成另一条
@@ -1299,26 +1302,21 @@ private fun PerGameSettingsView(
                                     krSkipStartupDialogs,
                                 ) { krSkipStartupDialogs = it }
                                 OverrideChoice(stringResource(R.string.engine_settings_engine_version), krVersionMap, globalKrVersion, krVersion) { krVersion = it }
-                                // SD 卡镜像在运行时强制 KR2 内核（EffectiveEngineSettings.resolveKrKernel），
-                                // 下拉保留存储值展示但置灰，避免用户选择实际不生效的 krkrsdl3；
-                                // 存档位置解析失败不得禁用内核行：改回 KR2 正是解除失败的
-                                // 手段，禁用会形成 krkrsdl3 自锁（审查第九轮 #10）
                                 OverrideChoice(
                                     stringResource(R.string.engine_settings_engine_kernel),
                                     krKernelMap,
-                                    deviceKrKernel(globalKrKernel, krRemovableStorage),
+                                    krKernelSelection(globalKrKernel),
                                     krKernel?.trim()?.takeIf { it in EngineSettingsStore.KR_KERNELS }
-                                        ?.let { deviceKrKernel(it, krRemovableStorage) },
-                                    enabled = saveLocationReady && !krMirrorForced,
+                                        ?.let { krKernelSelection(it) },
                                 ) { krKernel = it }
-                                ExpandVisibility(!isSdl3) {
+                                ExpandVisibility(!isWgpu3) {
                                     OverrideChoice(stringResource(R.string.engine_settings_krkr_patch_overlay), krPatchOverlayMap, globalKrPatchOverlayMode, krPatchOverlayMode) { krPatchOverlayMode = it }
                                 }
                             }
                         }
                         item(key = if (motionEnhanced) "krRender" else null) {
                             SectionCard(stringResource(R.string.engine_settings_render), modifier = listItemMotion(enabled = motionEnhanced)) {
-                                ExpandVisibility(!isSdl3) {
+                                ExpandVisibility(!isWgpu3) {
                                     Column {
                                         // 覆盖存储为三态：null=跟随全局（不下发游戏级覆盖，内核按全局回落）、
                                         // "1"/"0"=显式值；直接 `== "1"` 会把跟随全局坍缩显示成「关」（issue #109 反馈入口）
@@ -1337,7 +1335,7 @@ private fun PerGameSettingsView(
                                 OverrideChoice(stringResource(R.string.engine_settings_renderer), krRendererMap, globalRenderer, rendererOverride, emptyLabel = engineDefault) {
                                     krRender[PerGameSettingsStore.F_RENDERER]!!.value = it
                                 }
-                                ExpandVisibility(!isSdl3) {
+                                ExpandVisibility(!isWgpu3) {
                                     Column {
                                         ExpandVisibility(effRenderer == "" || effRenderer == EngineSettingsStore.RENDERER_SOFTWARE) {
                                             Column {
@@ -1368,7 +1366,7 @@ private fun PerGameSettingsView(
                                 }
                             }
                         }
-                        if (!isSdl3) {
+                        if (!isWgpu3) {
                             item(key = if (motionEnhanced) "krOperation" else null) {
                                 SectionCard(stringResource(R.string.engine_settings_operation), modifier = listItemMotion(enabled = motionEnhanced)) {
                                     // 仅 kirikiri2 内核生效（0.01..1.50，两位小数，0.50 即 Ty 0.5）
@@ -1395,7 +1393,7 @@ private fun PerGameSettingsView(
                                 }
                             }
                         }
-                        if (!isSdl3) {
+                        if (!isWgpu3) {
                             item(key = if (motionEnhanced) "krFont" else null) {
                                 SectionCard(stringResource(R.string.engine_settings_font), modifier = listItemMotion(enabled = motionEnhanced)) {
                                     // 三态语义：「跟随全局」必须删除覆盖键（null）；「内置字体」
@@ -2448,7 +2446,8 @@ private fun PerGameSettingsView(
                             ) { yurisOverride = yuris.copy(debugLog = it) }
                         }
                     }
-                    EngineType.PC, EngineType.CATSYSTEM2 -> item {
+                    EngineType.PC -> Unit // 旧版手动添加记录没有可用的外置启动设置。
+                    EngineType.CATSYSTEM2 -> item {
                         SectionCard(game.engine.displayName) {
                             Text(
                                 stringResource(R.string.engine_settings_pc_hint),
@@ -2477,7 +2476,7 @@ private fun PerGameSettingsView(
                 }
 
                 if (graphicsFamily != null && globalGraphics != null &&
-                    !(graphicsFamily == GraphicsFamily.KR && isSdl3)
+                    !(graphicsFamily == GraphicsFamily.KR && isWgpu3)
                 ) item(key = if (motionEnhanced) "graphics" else null) {
                     // 上方条件卡片出现 / 消失、分组展开收起时，本卡片弹簧让位而不是跳位
                     // （外包 Box 只承载列表项动画，尺寸贴合内容）
@@ -2657,7 +2656,7 @@ private fun PerGameSettingsView(
                     AppSecondaryTopBar(
                         title = game.title,
                         background = ComposeColor.Transparent,
-                        contentColor = PageTextColor,
+                        contentColor = TopBarContentColor,
                         trailing = {
                             // 外包一层只为挂「弹一下」：Box 贴合图标尺寸，排版与原样一致
                             Box(Modifier.bounceOnChange(saveTick, depth = 0.1f)) {
@@ -3012,7 +3011,7 @@ private fun OverrideFontPreference(
     }
 }
 
-/** 经外置 Winlator 启动的引擎（CatSystem2 / 手动添加的 PC）：展示 Winlator 覆盖卡片。 */
+/** 经外置 Winlator 启动的引擎（CatSystem2）：展示 Winlator 覆盖卡片。 */
 private val WINLATOR_LAUNCH_ENGINES: Set<EngineType> = EngineType.entries
     .filter {
         ExternalEmulatorRegistry.forEngine(it)?.launchStyle == EmulatorLaunchStyle.WINLATOR_EXTERNAL &&

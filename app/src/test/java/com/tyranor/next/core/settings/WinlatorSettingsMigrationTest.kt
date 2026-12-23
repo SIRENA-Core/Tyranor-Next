@@ -115,7 +115,9 @@ class WinlatorSettingsMigrationTest {
 
         // Winlator 目标读到同一份值；读取路径已不写盘（旧键随首次保存清理）
         val pc = psp.copy(title = "PC game", engine = EngineType.PC)
-        assertEquals(Winlator(containerId = 3), EngineSettingsResolver.resolve(prefs.context, pc, gameDir = null).winlator)
+        assertEquals(Winlator(), EngineSettingsResolver.resolve(prefs.context, pc, gameDir = null).winlator)
+        val cs2 = psp.copy(engine = EngineType.CATSYSTEM2)
+        assertEquals(Winlator(containerId = 3), EngineSettingsResolver.resolve(prefs.context, cs2, gameDir = null).winlator)
         assertEquals(before, prefs.values)
         assertEquals(0, prefs.appliedEdits)
     }

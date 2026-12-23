@@ -16,6 +16,7 @@ class BackupRulesTest {
             assertTrue(eligible(section, "sharedpref", "game_scanner.xml"))
             assertTrue(eligible(section, "sharedpref", "tyranor_game_overrides.xml"))
             assertTrue(eligible(section, "file", "krkr_mirror/game/savedata/slot.ksd"))
+            assertTrue(eligible(section, "file", "krkr_saves/game/savedata/slot.ksd"))
             assertTrue(eligible(section, "external", "save/tyrano/game/slot.sav"))
             assertTrue(eligible(section, "database", "other.db"))
         }

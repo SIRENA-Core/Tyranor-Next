@@ -21,18 +21,23 @@ internal fun krSelectOptions(): List<Pair<String, String>> = listOf(
 )
 
 // Display the actual fallback without rewriting a restored preference on save.
-internal fun deviceKrKernel(value: String, removableStorage: Boolean = false): String =
+internal fun deviceKrKernel(value: String): String =
     EffectiveEngineSettings.resolveKrKernel(
-        null, value, removableStorage = removableStorage,
+        null, value,
         sdkInt = android.os.Build.VERSION.SDK_INT,
     )
+
+internal fun krKernelSelection(value: String): String {
+    val effective = deviceKrKernel(value)
+    return if (value == EngineSettingsStore.KR_AUTO && effective == EngineSettingsStore.KERNEL_KRKRWGPU3) value else effective
+}
 
 @Composable
 internal fun krKernelOptions(): List<Pair<String, String>> = listOf(
     EngineSettingsStore.KR_AUTO to stringResource(R.string.common_auto),
     EngineSettingsStore.KERNEL_KIRIKIRI2 to stringResource(R.string.engine_option_kirikiri2),
-    EngineSettingsStore.KERNEL_KRKRSDL3 to "krkrsdl3",
-).filter { (kernel, _) -> deviceKrKernel(kernel) == kernel }
+    EngineSettingsStore.KERNEL_KRKRWGPU3 to "krkrwgpu3",
+).filter { (kernel, _) -> krKernelSelection(kernel) == kernel }
 
 @Composable
 internal fun krPatchOverlayOptions(): List<Pair<String, String>> = listOf(
@@ -49,7 +54,7 @@ internal fun krRendererOptions(): List<Pair<String, String>> = listOf(
 )
 
 @Composable
-internal fun krSdl3RendererOptions(): List<Pair<String, String>> = listOf(
+internal fun krWgpu3RendererOptions(): List<Pair<String, String>> = listOf(
     EngineSettingsStore.RENDERER_WGPU to stringResource(R.string.engine_option_wgpu_default),
     EngineSettingsStore.RENDERER_SOFTWARE to stringResource(R.string.engine_option_software_renderer),
 )

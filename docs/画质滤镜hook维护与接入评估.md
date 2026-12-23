@@ -1,41 +1,41 @@
 # 画质滤镜 Hook 维护指南与引擎接入评估
 
-> **迁移状态（2026-12-19）**：TYN 已切换到无 SDL3 的原生单库 `native-arm64-fcc72d4-4`，删除 `krkrsdl3_graphics.cpp` 与随之使用的 GLES 舞台桥；本文的 krkrsdl3 软件渲染/Stage V1 hook 章节仅为历史实验记录，不再代表当前发布路径。当前 krkrsdl3 只提供 wgpu/software 输出，滤镜能力恒为不支持并保留已保存链。
+> **迁移状态（2026-12-21）**：TYN 已切换到无 SDL3 的原生单库 `native-arm64-3dbe709-9`，删除 `krkrwgpu3_graphics.cpp` 与随之使用的 GLES 舞台桥；本文的 krkrwgpu3 软件渲染/Stage V1 hook 章节仅为历史实验记录，不再代表当前发布路径。当前 krkrwgpu3 只提供 wgpu/software 输出，滤镜能力恒为不支持并保留已保存链。
 
 
 本文面向维护者，整合共用画质滤镜链在各引擎宿主下的接入与维护技术资料，分为两大主体部分：
 - **第一部分：未接入引擎路线评估**（方案 B/C 优先原则、第一梯队详析、第二梯队 Hook 备选与实施顺序）。
-- **第二部分：已接入原生引擎 Hook 维护指南**（Kirikiroid2、官方 Artemis 的锁定面清单、重钉核验流程、常量速查与非回退安全断裂防范；krkrsdl3 软件渲染 hook 已归档）。
+- **第二部分：已接入原生引擎 Hook 维护指南**（Kirikiroid2、官方 Artemis 的锁定面清单、重钉核验流程、常量速查与非回退安全断裂防范；krkrwgpu3 软件渲染 hook 已归档）。
 
 ---
 
 ## 第一部分：画质滤镜链未接入引擎接入评估（方案 B/C 优先）
 
-评估基线：分支 `exp/fbgames-graphics-filter`（含 RealLive / AVG32 / UK2 的 CPU 帧缓冲模式、ONScripter 宿主与多轮审计修复；System35 滤镜接入已摘除）；上游源码快照 `reference/krkrsdl3-upstream/src`（@ `e5cabc20`，即打包库对应版本）。
+评估基线：分支 `exp/fbgames-graphics-filter`（含 RealLive / AVG32 / UK2 的 CPU 帧缓冲模式、ONScripter 宿主与多轮审计修复；System35 滤镜接入已摘除）；上游源码快照 `reference/krkrwgpu3-upstream/src`（@ `e5cabc20`，即打包库对应版本）。
 
 ### 1. 口径与硬约束
 
 接入手段沿用三类模板：
 
-- **A 纹理借用/hook**：对预编译 `.so` 做 PLT/vtable 级 hook（KR2 / krkrsdl3-GL / 官方 Artemis 先例），需 GNU Build ID 锁版，上游更新需重新核对。
+- **A 纹理借用/hook**：对预编译 `.so` 做 PLT/vtable 级 hook（KR2 / krkrwgpu3-GL / 官方 Artemis 先例），需 GNU Build ID 锁版，上游更新需重新核对。
 - **B 代理 Surface（producer-consumer）**：把 App 提供的 ANativeWindow（SurfaceTexture 背书）交给引擎渲染，App 侧 OES 消费 → 共用滤镜链 → `TextureView` 呈现（Siglus / 官方 Artemis 先例）。不动任何 `.so`。
 - **C CPU 帧上传**：引擎输出本就是 CPU RGBA 帧（Framebuffer 宿主先例：`game_fb_*` 帧直传 GLES）。
 
 硬约束：**不重编任何引擎运行库**（`libonsyuri.so`、`librfvp.so`、`libxsystem35.so`、`libxsystem4.so`、`libsiglus.so`、`libgame*.so`、`libSDL2x.so`、`libSDL3.so` 均维持现有打包文件与校验清单）。用户优先级：**先做 B/C 直接可行的引擎；次选 `.so` 不常更新（上游或本项目）从而 hook 锁版维护成本低（A 类）的引擎**。
 
-既有结论不变的部分：Kirikiroid2 / krkrsdl3-OpenGL / Siglus / 官方 Artemis 已接入；RealLive / AVG32 / UK2（CPU 帧缓冲模式）已在实验分支落地；Web 系、外置模块、Winlator 与外置模拟器维持原判（见 §5）。
+既有结论不变的部分：Kirikiroid2 / krkrwgpu3-OpenGL / Siglus / 官方 Artemis 已接入；RealLive / AVG32 / UK2（CPU 帧缓冲模式）已在实验分支落地；Web 系、外置模块、Winlator 与外置模拟器维持原判（见 §5）。
 
 ### 2. 结论摘要
 
 | 引擎 | 梯队 | 方案 | 难度 | 一句话依据 |
 | --- | --- | --- | --- | --- |
-| krkrsdl3 软件渲染 | — | **放弃维护**（A 实测不可行已剥离；B 待重新评估） | — | 上游活跃迭代 + hook 不可靠；B 代理路径待后续按需评估 |
+| krkrwgpu3 软件渲染 | — | **放弃维护**（A 实测不可行已剥离；B 待重新评估） | — | 上游活跃迭代 + hook 不可靠；B 代理路径待后续按需评估 |
 | FVP（rfvp） | 一 | **B** 直接 | ★★★ | Surface 交接单点在 Activity 手里（`FvpActivity:229`/`:281`） |
 | ONScripter | 一 | **B** 经 vendored SDL2 胶水 | ★★★ | `org.libsdl/app` 唯一收口点 `getNativeSurface()`（`SDLActivity.java:322`，return 在 `:327`） |
 | System35 | 一 | **B** 经 `app32` 胶水 | ★★☆ | 与 ONS 同构单点（`org.libsdl/app32/SDLSurface.java:79`）；另有项目自有 fork 的源码级备选 |
 | System4 | 一 | **B** 经 `app32` 胶水 | ★★☆ | 同上；引擎自有 GLES 管线对代理窗口同样适用 |
 | Ethornell/BGI | 一 | **B** 直接 | ★★★ | `session.attach(holder.getSurface(),…)`（`EthornellActivity:340`）；受引擎实验期约束 |
-| ONScripter（B 失败备选） | 二 | A：hook libonsyuri 的 `SDL_RenderPresent` 等 SDL 导入 | ★★★☆ | krkrsdl3-SW 的 hook 设计同款；插件 zip 每次发版重钉，A 需随钉重核 |
+| ONScripter（B 失败备选） | 二 | A：hook libonsyuri 的 `SDL_RenderPresent` 等 SDL 导入 | ★★★☆ | krkrwgpu3-SW 的 hook 设计同款；插件 zip 每次发版重钉，A 需随钉重核 |
 | System4（B 失败备选） | 二 | A：hook libxsystem4 的 EGL 导入 | ★★★☆ | 项目自有 fork 几乎不更新，锁版成本最低 |
 | Web（Tyrano/RPGM MV·MZ/VN/WebOther） | 维持原判 | 页内 JS 后端（另起炉灶） | 很高 | WebView 无纹理控制点，共用 GLES 链够不着 |
 | Ren'Py / RPGM RGSS / Ruffle | 维持原判 | — | 超出本仓库 | 第三方 APK，主 App 只有 intent 协议 |
@@ -45,9 +45,9 @@
 
 ### 3. 第一梯队详析
 
-#### 3.1 krkrsdl3 软件渲染
+#### 3.1 krkrwgpu3 软件渲染
 
-上游事实（`environ/sdl3/sdl3_app.cpp:177-189` 注释"SDL模拟软渲染器，虽然可能选择GPU"）：SW 模式 = `SWRenderBackend` 纯 CPU 合成（`std::vector<uint8_t>`）+ `SDL_CreateRenderer(window, NULL)` 自动选驱动上屏——Android 上实际为 GLES 后端。每帧流程（`core/render/TVPCompositor.cpp:127-156`）：`UpdateWindowTexture`（`SDL_UpdateTexture`，ABGR8888 自顶向下）→ 主帧/overlay 逐一 letterbox `SDL_RenderTexture` → `EndFrame` → `SDL_RenderPresent`。全部符号是 libkrkrsdl3 对 libSDL3 的跨库导入，可 PLT hook。
+上游事实（`environ/sdl3/sdl3_app.cpp:177-189` 注释"SDL模拟软渲染器，虽然可能选择GPU"）：SW 模式 = `SWRenderBackend` 纯 CPU 合成（`std::vector<uint8_t>`）+ `SDL_CreateRenderer(window, NULL)` 自动选驱动上屏——Android 上实际为 GLES 后端。每帧流程（`core/render/TVPCompositor.cpp:127-156`）：`UpdateWindowTexture`（`SDL_UpdateTexture`，ABGR8888 自顶向下）→ 主帧/overlay 逐一 letterbox `SDL_RenderTexture` → `EndFrame` → `SDL_RenderPresent`。全部符号是 libkrkrwgpu3 对 libSDL3 的跨库导入，可 PLT hook。
 
 **方案落地状态与上游候选判定**（2026-11-02 更新：方案 A 经实机验证不可行，实现已完整剥离，B 为唯一路线）：
 
@@ -80,10 +80,10 @@
 
 | 目标 | hook 面 | 锁版成本 | 备注 |
 | --- | --- | --- | --- |
-| ONS libonsyuri | `SDL_RenderPresent`/`SDL_UpdateTexture` 等 SDL 导入（krkrsdl3-SW 方案 A 同款） | 中：插件 zip 每次发版重钉，需随钉重核符号 | 收益同 3.3 |
-| System4 libxsystem4 | 自有 GLES 管线的 `eglSwapBuffers/eglMakeCurrent` 导入 | 低：项目自有 fork，几乎不更新 | krkrsdl3-GL 的 EGL 代际管理可复用 |
+| ONS libonsyuri | `SDL_RenderPresent`/`SDL_UpdateTexture` 等 SDL 导入（krkrwgpu3-SW 方案 A 同款） | 中：插件 zip 每次发版重钉，需随钉重核符号 | 收益同 3.3 |
+| System4 libxsystem4 | 自有 GLES 管线的 `eglSwapBuffers/eglMakeCurrent` 导入 | 低：项目自有 fork，几乎不更新 | krkrwgpu3-GL 的 EGL 代际管理可复用 |
 | System35 libxsystem35 | 原评估：`SDL_UpdateWindowSurface`（software 驱动时） | 低：同上 | 本期不接入；如需重做，被动观察 hook 形态已在本分支历史中验证过可行性 |
-| krkrsdl3-SW libkrkrsdl3 | §3.1 方案 A（见第二部分 §3） | 低：双库 Build ID 已锁 | B 成立时不需要 |
+| krkrwgpu3-SW libkrkrwgpu3 | §3.1 方案 A（见第二部分 §3） | 低：双库 Build ID 已锁 | B 成立时不需要 |
 
 `.so` 更新频率盘点：libonsyuri（上游 OnscripterYuri 定期更新，App 每次重钉）→ hook 维护成本中等；libxsystem35/libxsystem4/libsys4（项目自有 fork，几乎不动）→ hook 成本最低；libsiglus（固定 TYN 提交）、libSDL2x/libSDL3（vendored 稳定）；librfvp/libethornell（xmoezzz 上游 + 实验期，B 已覆盖）。
 
@@ -100,19 +100,19 @@
 | 序 | 引擎 | 实现选型 | A/B 等效性 |
 | --- | --- | --- | --- |
 | 1 | ONScripter | **B**（vendored SDL2 胶水代理，**已落地**） | 等效：800×600 量级下 pass/延迟差异毫秒级不可感知；B 零身份门禁、零 hook 维护 |
-| ~~2~~ | krkrsdl3-SW | **放弃维护**——A 实测不可行已剥离（SDL 命令队列化 + GLES2 窗口标志重写双重对抗）；B 待后续按需评估 | — |
+| ~~2~~ | krkrwgpu3-SW | **放弃维护**——A 实测不可行已剥离（SDL 命令队列化 + GLES2 窗口标志重写双重对抗）；B 待后续按需评估 | — |
 | 2 | System35 | 本期不接入（实现已摘除，见 §3.4） | — |
 | 3 | System4 | **B**（`app32` 胶水代理） | 等效：差异 ≈ 1 次 blit |
 | 4 | FVP | B（唯一现实路径） | **不等效**：A 需强制 GLES 后端放弃 Vulkan，引擎级损失大于滤镜侧节省 → 排后 |
 | 5 | Ethornell | B | 同上，且受引擎实验期约束 → 排后 |
 
-选型理由：ONS/System4/krkrsdl3-SW 取 B——胶水层单点收口无身份门禁与 hook 维护，且 SDL 系引擎共享同一套代理/租约设施，边际成本递减。krkrsdl3-SW 的 A（hook SDL 导入 + ES3 属性提升）经实验证明不可行：SDL3 渲染命令队列化导致 hook 内立即执行的绘制被后续冲刷的 Clear 抹掉，且 GLES2 renderer 的窗口标志重写机制使得 ES3 属性注入无法可靠生效。FVP/Ethornell 的 A 需强制 wgpu 走 GLES 后端（放弃 Vulkan 渲染），引擎级性能代价明确，不满足等效准则，维持纯 B 并排在后。
+选型理由：ONS/System4/krkrwgpu3-SW 取 B——胶水层单点收口无身份门禁与 hook 维护，且 SDL 系引擎共享同一套代理/租约设施，边际成本递减。krkrwgpu3-SW 的 A（hook SDL 导入 + ES3 属性提升）经实验证明不可行：SDL3 渲染命令队列化导致 hook 内立即执行的绘制被后续冲刷的 Clear 抹掉，且 GLES2 renderer 的窗口标志重写机制使得 ES3 属性注入无法可靠生效。FVP/Ethornell 的 A 需强制 wgpu 走 GLES 后端（放弃 Vulkan 渲染），引擎级性能代价明确，不满足等效准则，维持纯 B 并排在后。
 
 每个引擎按既有流程走：另开分支 → 实现 → 五类独立审核 → 实机验收（含渲染驱动核验、帧尺寸语义、surface 重建周期、触点映射一致性）。
 
 ### 7. 验证边界
 
-本文为接入路线评估，基于仓库代码与上游源码（krkrsdl3 @ e5cabc20 快照）静态分析，**不含任何实现与验收**；难度与收益预期不构成性能承诺。方案 B 的共同前提——引擎把输出完整画进代理窗口、SDL/wgpu 对 ST 背书窗口的驱动兼容性、surface 重建周期的代理生命周期管理——均需在各自实现分支中按上述验证点实机确认。`.so` 更新频率依据仓库当前校验清单与 fork 归属（README 许可证节）判断，上游政策变化不影响已接入引擎，但会改变第二梯队的锁版成本。
+本文为接入路线评估，基于仓库代码与上游源码（krkrwgpu3 @ e5cabc20 快照）静态分析，**不含任何实现与验收**；难度与收益预期不构成性能承诺。方案 B 的共同前提——引擎把输出完整画进代理窗口、SDL/wgpu 对 ST 背书窗口的驱动兼容性、surface 重建周期的代理生命周期管理——均需在各自实现分支中按上述验证点实机确认。`.so` 更新频率依据仓库当前校验清单与 fork 归属（README 许可证节）判断，上游政策变化不影响已接入引擎，但会改变第二梯队的锁版成本。
 
 
 ---
@@ -224,8 +224,8 @@ llvm-readelf.exe --dyn-syms --demangle libgame134.so > libgame134.syms.txt
 #### 6. 长期架构演进与 Hook 技术退场策略
 
 1. **历史定位与维护边界**：Kirikiroid2 闭源运行库（当前保留 1.3.4 / 1.3.9；1.2.6 已移除）属于冻结期遗留方案，上游已无活跃开发。当前采用 Build ID 严苛锁定与 PLT/vtable hook 是为了在不动预编译库的前提下提供共用画质滤镜能力。维护策略为**只修不扩**，不为第三方魔改版新增符号探测或虚表偏移推导。
-2. **开源替代终局**：基于现代化 SDL3 + GLES3 栈的开源 krkrsdl3 正在积极演进（OpenGL 舞台重定向已接入共用滤镜链）。随着 krkrsdl3 的脚本与插件兼容性达到生产标准，项目将逐步把默认吉里吉里启动流导向 krkrsdl3。
-3. **退场判据**：当 krkrsdl3 能够无缝兼容既有 Kirikiroid2 游戏库且通过全量实机验证后，旧版闭源 `libgame.so` 的 Hook 适配层将转入非活动归档状态，最终解除对内部虚表与私有偏移的维护依赖。
+2. **开源替代终局**：基于现代化 SDL3 + GLES3 栈的开源 krkrwgpu3 正在积极演进（OpenGL 舞台重定向已接入共用滤镜链）。随着 krkrwgpu3 的脚本与插件兼容性达到生产标准，项目将逐步把默认吉里吉里启动流导向 krkrwgpu3。
+3. **退场判据**：当 krkrwgpu3 能够无缝兼容既有 Kirikiroid2 游戏库且通过全量实机验证后，旧版闭源 `libgame.so` 的 Hook 适配层将转入非活动归档状态，最终解除对内部虚表与私有偏移的维护依赖。
 
 
 ---
@@ -317,9 +317,9 @@ certutil -hashfile libartemis-<ver>.so SHA256     # 若命中 Vorbis 修复范�
 
 #### 5. 与其它宿主指南的差异
 
-- Artemis 的强制 PLT hook 面（49 项：12 项 EGL/输入/`CStage` + 37 项强制 GL）比 krkrsdl3-SW（已归档 8 个 SDL 导入）覆盖更广，其中 EGL/输入 API 属平台稳定 ABI，**断裂主因是 `CStage` 布局、Build ID 与 117 项单上下文 GL 导入 deny 集**（任一强制导入缺失会整体回退直出，命中 deny 集才回退 producer 路径）。
-- Artemis 有版本回退链与逐候选滤镜门禁（`updateGraphicsRequest`），断链后果是"落回不支持版本"（安全）；krkrsdl3 无回退链。
-- 官方 Artemis 支持单上下文 GLES3 与完整代理（OES → 归一 → 滤镜 → letterbox 上屏）双路线，与 krkrsdl3-SW 的"命令队列注入"不同——无 SDL 命令队列化风险。
+- Artemis 的强制 PLT hook 面（49 项：12 项 EGL/输入/`CStage` + 37 项强制 GL）比 krkrwgpu3-SW（已归档 8 个 SDL 导入）覆盖更广，其中 EGL/输入 API 属平台稳定 ABI，**断裂主因是 `CStage` 布局、Build ID 与 117 项单上下文 GL 导入 deny 集**（任一强制导入缺失会整体回退直出，命中 deny 集才回退 producer 路径）。
+- Artemis 有版本回退链与逐候选滤镜门禁（`updateGraphicsRequest`），断链后果是"落回不支持版本"（安全）；krkrwgpu3 无回退链。
+- 官方 Artemis 支持单上下文 GLES3 与完整代理（OES → 归一 → 滤镜 → letterbox 上屏）双路线，与 krkrwgpu3-SW 的"命令队列注入"不同——无 SDL 命令队列化风险。
 
 #### 6. 长期架构演进与 Hook 技术退场策略
 
@@ -330,19 +330,19 @@ certutil -hashfile libartemis-<ver>.so SHA256     # 若命中 Vorbis 修复范�
 
 ---
 
-### 3. krkrsdl3 软件渲染滤镜 Hook 维护指南（方案 A，**已归档**）
+### 3. krkrwgpu3 软件渲染滤镜 Hook 维护指南（方案 A，**已归档**）
 
 > **状态：已归档。** 方案 A（hook）经实机验证不可行，实现已完整剥离（见本文件第一部分 §3.1）。以下内容仅作为历史参考与 git 考古索引保留；若未来重新评估 hook 路线，可参照本节的锁定面清单与核验流程。
 
-本文面向维护者：当 `libkrkrsdl3.so` / `libSDL3.so` 更新后，如何判定 SW 滤镜 hook（`krkrsdl3_graphics.cpp` software 分支，实验分支 `exp/fbgames-graphics-filter`）是否仍然成立、如何重新核验与改钉。实现原理与边界见 [接入与审查报告](krkr-local-raw-filters.md) 的 krkrsdl3 软件渲染小节；B 路线（无锁版）的取舍见本文件第一部分 §3.1。
+本文面向维护者：当 `libkrkrwgpu3.so` / `libSDL3.so` 更新后，如何判定 SW 滤镜 hook（`krkrwgpu3_graphics.cpp` software 分支，实验分支 `exp/fbgames-graphics-filter`）是否仍然成立、如何重新核验与改钉。实现原理与边界见 [接入与审查报告](krkr-local-raw-filters.md) 的 krkrwgpu3 软件渲染小节；B 路线（无锁版）的取舍见本文件第一部分 §3.1。
 
 #### 1. hook 依赖的锁定面（更新库 = 检查清单）
 
-适配器对打包库的依赖分五层，**任一层变化都可能使 hook 失效或行为错误**。安装期会逐项核验并在失败时安全回退引擎直出（`status = MISSING_ABI / SIZE_UNAVAILABLE / NATIVE_FAILED`，日志 tag `Krkrsdl3Graphics`），所以断裂的表现是"滤镜静默失效、游戏正常直出"，不会崩溃。
+适配器对打包库的依赖分五层，**任一层变化都可能使 hook 失效或行为错误**。安装期会逐项核验并在失败时安全回退引擎直出（`status = MISSING_ABI / SIZE_UNAVAILABLE / NATIVE_FAILED`，日志 tag `KrkrWgpu3Graphics`），所以断裂的表现是"滤镜静默失效、游戏正常直出"，不会崩溃。
 
 | # | 依赖 | 核验位置 | 断裂后果 |
 | --- | --- | --- | --- |
-| 1 | 双库 GNU Build ID（`e088c456…` / `c6ae4383…`） | `krkrsdl3_graphics.cpp` `identify()`，常量在 `nativeInstall` | install 失败 → 引擎直出 |
+| 1 | 双库 GNU Build ID（`e088c456…` / `c6ae4383…`） | `krkrwgpu3_graphics.cpp` `identify()`，常量在 `nativeInstall` | install 失败 → 引擎直出 |
 | 2 | 8 个 SDL3 导入各恰一条 `R_AARCH64_JUMP_SLOT` | `collectPltSoftware`（counts==1 强制） | collect 失败 → install 失败 → 直出 |
 | 3 | 15 个 SDL 函数（8 个被 hook 的原函数 + 7 个 Properties/Blend/GLAttr 辅助函数）经 `dlsym` 可解析且落在 libSDL3 代码段 | `nativeInstall` 的 `sdlFunction` lambda | install 失败 → 直出 |
 | 4 | **调用顺序契约**：每帧 = 主纹理 `SDL_UpdateTexture` → 首个 `SDL_RenderTexture` 画主纹理 → overlay 画纹理 → `SDL_RenderPresent` | 无运行时核验，靠 Build ID 锁版 + 源码对照 | **顺序变化 = 错误画面而非回退**（见 §4） |
@@ -354,20 +354,20 @@ certutil -hashfile libartemis-<ver>.so SHA256     # 若命中 Vorbis 修复范�
 
 ```sh
 # 使用 %ANDROID_NDK_HOME% 或本地 NDK toolchains 目录下的 llvm-readelf：
-llvm-readelf.exe -n libkrkrsdl3.so     # 取 NT_GNU_BUILD_ID
+llvm-readelf.exe -n libkrkrwgpu3.so     # 取 NT_GNU_BUILD_ID
 llvm-readelf.exe -n libSDL3.so
 ```
 
-把输出值替换 `krkrsdl3_graphics.cpp` `nativeInstall` 内的两处字面量。**只改 Build ID 不够**——继续 §2.2。
+把输出值替换 `krkrwgpu3_graphics.cpp` `nativeInstall` 内的两处字面量。**只改 Build ID 不够**——继续 §2.2。
 
 ##### 2.2 导入符号与重定位核验
 
 ```sh
-llvm-nm.exe -D --undefined-only libkrkrsdl3.so
+llvm-nm.exe -D --undefined-only libkrkrwgpu3.so
 # 确认以下 8 个符号仍在（SDL_UpdateTexture / SDL_RenderTexture / SDL_RenderPresent /
 #   SDL_CreateTexture / SDL_DestroyTexture / SDL_CreateRenderer / SDL_DestroyRenderer / SDL_CreateWindowWithProperties）
 
-llvm-readelf.exe -r libkrkrsdl3.so
+llvm-readelf.exe -r libkrkrwgpu3.so
 # 确认上述 8 个符号各恰一条 R_AARCH64_JUMP_SLOT（计数 != 1 → collectPltSoftware 直接失败）
 ```
 
@@ -375,7 +375,7 @@ llvm-readelf.exe -r libkrkrsdl3.so
 
 ##### 2.3 上游源码对照（有源码时）
 
-对照本地外部参考路径 `../reference/krkrsdl3-upstream/src`（位于工作区外层参考目录，未入库）与新版本源码 diff，逐项确认：
+对照本地外部参考路径 `../reference/krkrwgpu3-upstream/src`（位于工作区外层参考目录，未入库）与新版本源码 diff，逐项确认：
 
 1. **`core/render/TVPCompositor.cpp` `TVPRenderOnce`**：仍是 BeginFrame → 主纹理 `DrawWindowTexture` → overlay 循环 → EndFrame 的固定顺序，且主纹理仍是第一个绘制（帧内首绘制识别主纹理的唯一依据；首帧学习主纹理期间放行原图直出，次帧起正常捕获与滤镜处理）。
 2. **`core/render/backend/SWRenderBackend.cpp`**：`UpdateWindowTexture` 仍整帧更新（无部分矩形）、`EndFrame` 仍直通 `TVPRenderPresentBackend`。
@@ -385,9 +385,9 @@ llvm-readelf.exe -r libkrkrsdl3.so
 
 ##### 2.4 无源码时的反编译核验（Ghidra/IDA 要点）
 
-对新的 `libkrkrsdl3.so`（arm64），按以下顺序在反编译器中确认（函数名经 dynsym 可直接定位；未导出的 `TVPRenderPresentBackend` 等通过 `SWRenderBackend::EndFrame` 的调用图找到）：
+对新的 `libkrkrwgpu3.so`（arm64），按以下顺序在反编译器中确认（函数名经 dynsym 可直接定位；未导出的 `TVPRenderPresentBackend` 等通过 `SWRenderBackend::EndFrame` 的调用图找到）：
 
-1. **`TVPRenderOnce`（`_ZN8krkrsdl313TVPRenderOnceEii`）**：确认控制流仍是「GetRenderBackend → BeginFrame → Get_Current_Sprite → DrawWindowTexture(主) → overlay 循环 → EndFrame」线性结构；主纹理 draw 是第一个 `DrawWindowTextureEx` 调用。
+1. **`TVPRenderOnce`（`_ZN8krkrwgpu313TVPRenderOnceEii`）**：确认控制流仍是「GetRenderBackend → BeginFrame → Get_Current_Sprite → DrawWindowTexture(主) → overlay 循环 → EndFrame」线性结构；主纹理 draw 是第一个 `DrawWindowTextureEx` 调用。
 2. **`SWRenderBackend::UpdateWindowTexture`**：确认只转发一次 `SDL_UpdateTexture` 且 rect 参数为 0。
 3. **`sdl3_app.cpp` 窗口创建**：找 `SDL_CreateWindowWithProperties` 调用点，确认 flags 不含 `0x2`（SDL_WINDOW_OPENGL）——若已含，保留 hook（属性注入仍必要）；若不含，hook 的 flag 注入生效。
 4. **`SDL_GL_SetAttribute` 交叉引用**：确认引擎自身是否在任何 `SDL_CreateRenderer` 之前预设了 GL 属性（若预设了 ES3，注入为幂等冗余，无害）。
@@ -395,20 +395,20 @@ llvm-readelf.exe -r libkrkrsdl3.so
 
 ##### 2.5 设备冒烟
 
-重新钉版后必须实机跑一次 krkrsdl3 软件渲染样本：滤镜生效、overlay 帧不丢层、退出无崩溃。日志确认 install 成功（无 `Krkrsdl3Graphics` ERROR 行）。
+重新钉版后必须实机跑一次 krkrwgpu3 软件渲染样本：滤镜生效、overlay 帧不丢层、退出无崩溃。日志确认 install 成功（无 `KrkrWgpu3Graphics` ERROR 行）。
 
 #### 3. 当前钉版常量速查（2026-11-01 核验）
 
 | 项 | 值 | 定义处 |
 | --- | --- | --- |
-| libkrkrsdl3.so Build ID | `e088c4563fdbc75118564e68acf6e3e70ec83a91` | `krkrsdl3_graphics.cpp` nativeInstall |
+| libkrkrwgpu3.so Build ID | `e088c4563fdbc75118564e68acf6e3e70ec83a91` | `krkrwgpu3_graphics.cpp` nativeInstall |
 | libSDL3.so Build ID | `c6ae4383b991cdf2c14bc5555f7273923e47581a` | 同上 |
-| 上游版本锚 | `e5cabc20a0ebcc4bc024fa245fc661036bc1790a` | krkrsdl3/krkrsdl3 |
+| 上游版本锚 | `e5cabc20a0ebcc4bc024fa245fc661036bc1790a` | krkrwgpu3/krkrwgpu3 |
 | hook 符号（8） | SDL_UpdateTexture / SDL_RenderTexture / SDL_RenderPresent / SDL_CreateTexture / SDL_DestroyTexture / SDL_CreateRenderer / SDL_DestroyRenderer / SDL_CreateWindowWithProperties | `collectPltSoftware` |
 | SDL_GLAttr | MAJOR=17, MINOR=18, PROFILE_MASK=20 | SW section 常量 |
 | SDL_GL_PROFILE_ES | 0x0004 | 同上 |
 | SDL_WINDOW_OPENGL | 0x0000000000000002 | 同上（`kWindowOpenGl`） |
-| 引擎 GLES 锚符号 | `_ZN8krkrsdl322TVPOpenGLRenderBackend10BeginFrameEii`（`kBegin`，identify anchor） | `nativeInstall` |
+| 引擎 GLES 锚符号 | `_ZN8krkrwgpu322TVPOpenGLRenderBackend10BeginFrameEii`（`kBegin`，identify anchor） | `nativeInstall` |
 | GL 模式 vtable | `TVPOpenGLRenderBackend` 304 字节（GL 模式专用，SW 不依赖） | `collectVtable` |
 
 #### 4. 已知的非回退安全断裂（重点盯防）
@@ -429,6 +429,6 @@ llvm-readelf.exe -r libkrkrsdl3.so
 - 一次上游更新同时破坏 ≥2 层锁定面（如 Build ID + 调用顺序）。
 - 反编译确认 `TVPRenderOnce` 结构性重写（不再可按首绘制识别主纹理）。
 - 需要为 overlay/Live2D 提供滤镜（A 的逐帧契约无法覆盖多后端混合）。
-- krkrsdl3 上游进入活跃迭代期（月更级），锁版维护成本超过 B 的一次性 Java 胶水改造。
+- krkrwgpu3 上游进入活跃迭代期（月更级），锁版维护成本超过 B 的一次性 Java 胶水改造。
 
 > System35 滤镜接入已摘除（视图尺寸观察 hook 与宿主代理一并回退），本节维护指南随之移除；System35 引擎本身仍按上游原样启动，无滤镜入口。

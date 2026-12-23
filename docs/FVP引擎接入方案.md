@@ -138,7 +138,7 @@ App（游戏库卡片点击）
 
 ### 3.3 关键决策
 
-1. **jniLibs 直打包**：`engine/src/main/jniLibs/arm64-v8a/librfvp.so`，随 APK 分发，CI 不需要 Rust 工具链（与 `libkrkrsdl3.so` / `libsiglus.so` 同模式）。
+1. **jniLibs 直打包**：`engine/src/main/jniLibs/arm64-v8a/librfvp.so`，随 APK 分发，CI 不需要 Rust 工具链（与 `libkrkrwgpu3.so` / `libsiglus.so` 同模式）。
 2. **桥接自研**：不复制上游 `rfvp_jni.cpp`（MPL），在 `engine/src/main/cpp/rfvp_bridge.cpp` 自研 dlopen shim（仅依赖系统库），与 `siglus_bridge.cpp` 同模板。
 3. **宿主模型复用上游 host-driven 语义**：Java `SurfaceView` + `Choreographer` + `rfvp_android_*`，不启用 winit/`android-activity` 路径。
 4. **返回键一期只映射 Escape**：对齐上游 iOS 宿主；全量键盘映射列为二期。

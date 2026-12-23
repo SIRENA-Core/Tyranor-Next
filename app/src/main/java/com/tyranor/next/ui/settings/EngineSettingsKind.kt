@@ -69,7 +69,8 @@ internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = whe
     EngineType.XSYS4 -> EngineSettingsKind.XSYS4
     EngineType.PSP -> EngineSettingsKind.PPSSPP
     EngineType.YURIS -> EngineSettingsKind.YURIS
-    EngineType.CATSYSTEM2, EngineType.PC -> EngineSettingsKind.WINLATOR
+    EngineType.CATSYSTEM2 -> EngineSettingsKind.WINLATOR
+    EngineType.PC,
     EngineType.NINTENDO_SWITCH,
     EngineType.RUNTIME_MODULE,
     EngineType.ANDROID_APP,
@@ -95,6 +96,9 @@ internal fun EngineSettingsKind.graphicsFamily(): GraphicsFamily? = when (this) 
     // RealLive / AVG32 / UK2 与 Siglus 共用 libsiglus.so 运行库，滤镜设置共用。
     EngineSettingsKind.SIGLUS, EngineSettingsKind.FRAMEBUFFER -> GraphicsFamily.SIGLUS
     EngineSettingsKind.ONS -> GraphicsFamily.ONS
+    EngineSettingsKind.FVP -> GraphicsFamily.FVP
+    EngineSettingsKind.ETHORNELL -> GraphicsFamily.ETHORNELL
+    EngineSettingsKind.SOFTPAL -> GraphicsFamily.SOFTPAL
     // 不写 `else -> null`：新增枚举值必须在此显式表态，否则编译失败（R18-3）。
     EngineSettingsKind.RPG_MAKER,
     EngineSettingsKind.TYRANO,
@@ -109,10 +113,7 @@ internal fun EngineSettingsKind.graphicsFamily(): GraphicsFamily? = when (this) 
     EngineSettingsKind.MINORI,
     EngineSettingsKind.MAJIRO,
     EngineSettingsKind.N2SYSTEM,
-    EngineSettingsKind.FVP,
-    EngineSettingsKind.ETHORNELL,
     EngineSettingsKind.CMVS,
-    EngineSettingsKind.SOFTPAL,
     EngineSettingsKind.SYSTEMNNN,
     EngineSettingsKind.XSYS35,
     EngineSettingsKind.XSYS4,

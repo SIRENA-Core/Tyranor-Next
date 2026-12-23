@@ -331,14 +331,8 @@ object InputRemapRepository {
     }
 
     /** 清空所有把 [id] 作为方案选择的单游戏覆盖。 */
-    private fun clearProfileReferences(context: Context, id: String) {
-        val gameIds = PerGameSettingsStore.overrideGameIds(context)
-        gameIds.forEach { gameId ->
-            if (gameProfileIdOverride(context, gameId) == id) {
-                setGameProfileIdOverride(context, gameId, null)
-            }
-        }
-    }
+    private fun clearProfileReferences(context: Context, id: String) =
+        PerGameSettingsStore.removeStringReferences(context, PerGameSettingsStore.F_INPUT_PROFILE_ID, id)
 
     // ---------- 键位目录（UI 键位选择器用；engine 侧类型不向 ui 泄漏） ----------
 

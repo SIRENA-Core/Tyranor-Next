@@ -18,10 +18,16 @@ sourceSets {
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
     }
+    engineIntegrationRegression {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
 }
 configurations {
     graphicsRegressionImplementation.extendsFrom implementation
     graphicsRegressionRuntimeOnly.extendsFrom runtimeOnly
+    engineIntegrationRegressionImplementation.extendsFrom implementation
+    engineIntegrationRegressionRuntimeOnly.extendsFrom runtimeOnly
 }
 
 tasks.register('graphicsResourcesRegression', JavaExec) {
@@ -30,4 +36,12 @@ tasks.register('graphicsResourcesRegression', JavaExec) {
     dependsOn tasks.named('graphicsRegressionClasses')
     classpath = sourceSets.graphicsRegression.runtimeClasspath
     mainClass = 'VerifyGraphicsResourcesRegression'
+}
+
+tasks.register('engineIntegrationRegression', JavaExec) {
+    group = 'verification'
+    description = 'Checks built-in engine host, process, role and runtime pack declarations with isolated fixtures.'
+    dependsOn tasks.named('engineIntegrationRegressionClasses')
+    classpath = sourceSets.engineIntegrationRegression.runtimeClasspath
+    mainClass = 'VerifyEngineIntegrationRegression'
 }

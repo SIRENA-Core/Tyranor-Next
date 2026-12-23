@@ -74,8 +74,8 @@
     <string name="engine_xsys4_manual_title">游戏手册</string>
     <string name="engine_xsys4_manual_back">返回游戏</string>
     <string name="engine_fb_missing_game_dir">启动失败：缺少游戏目录</string>
-    <string name="engine_krkrsdl3_init_failed">krkrsdl3 引擎初始化失败</string>
-    <string name="engine_krkrsdl3_runtime_pack_missing">krkrsdl3 引擎运行库未就绪，请重启应用或重新安装</string>
+    <string name="engine_krkrwgpu3_init_failed">krkrwgpu3 引擎初始化失败</string>
+    <string name="engine_krkrwgpu3_runtime_pack_missing">krkrwgpu3 引擎运行库未就绪，请重启应用或重新安装</string>
     <string name="engine_fb_init_failed">引擎初始化失败</string>
     <string name="engine_fb_back_again_to_exit">再按一次返回键退出游戏</string>
     <string name="engine_fb_ime_show">输入法</string>

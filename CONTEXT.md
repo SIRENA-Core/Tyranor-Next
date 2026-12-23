@@ -15,11 +15,15 @@ _Avoid_: 在线时长、进程存活时间、存档时长
 _Avoid_: 游戏类型、格式
 
 **内置引擎**:
-随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrsdl3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、Tyrano 网页壳）。RPG Maker MV/MZ 由内置 Web 运行环境承载。
+随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrwgpu3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、Tyrano 网页壳）。RPG Maker MV/MZ 由内置 Web 运行环境承载。
 _Avoid_: 预制引擎、捆绑引擎
 
+**内置宿主适配器（Builtin Engine Adapter）**:
+`core/engine/builtin` 中描述单个内置引擎启动目标、版本变体、运行库依赖与准备/Intent 构造的注册项，由 `BuiltinEngineRegistry` 登记、`BuiltinLaunchCoordinator.kt` 的 `dispatchBuiltinLaunch` 统一分发；仅覆盖常规内置游戏启动，不涉及专用原生界面/审计入口、外置模块、模拟器或第三方运行时模块。
+_Avoid_: 外置引擎适配器、宿主插件
+
 **引擎运行库包（Runtime Pack）**:
-`NativeRuntimePack` 按引擎家族把大体积预编译库（`libsiglus` / `librfvp` / `libethornell` / `libkrkrsdl3` / IJK 三件套 / System35/4 / `libcmvs_android` / `libsystemnnn` / `libsena`）打成 `assets/engine-runtime/<pack>.zip.xz`，首次启动对应引擎时解压到 `files/engine_runtime/<pack>/` 供宿主按绝对路径 dlopen 的分发单位；`libSDL2_mixer_xs35.so` 不属于运行库包，仍随 APK `lib/`；krkrsdl3 为无 SDL 的单库。
+`NativeRuntimePack` 按引擎家族把大体积预编译库（`libsiglus` / `librfvp` / `libethornell` / `libkrkrwgpu3` / IJK 三件套 / System35/4 / `libcmvs_android` / `libsystemnnn` / `libsena`）打成 `assets/engine-runtime/<pack>.zip.xz`，首次启动对应引擎时解压到 `files/engine_runtime/<pack>/` 供宿主按绝对路径 dlopen 的分发单位；`libSDL2_mixer_xs35.so` 不属于运行库包，仍随 APK `lib/`；krkrwgpu3 为无 SDL 的单库。
 _Avoid_: 运行时模块、内置引擎、原生插件
 
 **Ethornell / BGI（ETHORNELL）**:
@@ -111,8 +115,8 @@ _Avoid_: 全局存档目录、存档重定向
 **模块游玩时长文件（Runtime Module Playtime File）**:
 第三方 APK 运行时模块在游戏根目录发布的 `<模块包名>.tynplaytime` 文件，记录活跃片段、所属会话与按日明细。主 App 按当前运行时模块绑定导入现有游玩时长历史。
 
-**PC 游戏（手动添加）**:
-用户手动加入游戏库、经外置 Winlator 运行的 Windows 程序，不限定为已识别的视觉小说引擎家族。其运行参数属于 Winlator 设置域。
+**PC 游戏（旧版手动添加记录）**:
+旧版本中用户手动指定 Windows 程序加入游戏库的记录。现有记录保留，Winlator 仅用于扫描入库的 CatSystem2 游戏。
 _Avoid_: 未知引擎、Winlator 游戏
 
 **安卓游戏（手动添加）**:
@@ -136,7 +140,7 @@ TynMV-0.2 / TynMZ-0.2 会话的可选开关（默认关闭），在游戏脚本�
 _Avoid_: Steam 破解、正版绕过、greenworks 插件
 
 **引擎内核（Kernel）**:
-同一引擎家族下的可替换底层运行时（KiriKiri 家族：Kirikiroid2 与 krkrsdl3），可在引擎设置中选择。
+同一引擎家族下的可替换底层运行时（KiriKiri 家族：Kirikiroid2 与 krkrwgpu3），可在引擎设置中选择。
 _Avoid_: 渲染器、后端
 
 **SDL2 共享运行库（libSDL2x / app32）**:
@@ -160,7 +164,7 @@ _Avoid_: 自动改名、元数据抓取
 _Avoid_: Anime4K 模式（指整条链时）、固定超分预设
 
 **滤镜族（GraphicsFamily）**:
-共用同一套画质滤镜链全局设置与单游戏覆盖配置的引擎归组（Siglus 与 RealLive / AVG32 / UK2 同属 SIGLUS 族，ONScripter 自成 ONS 族）。
+共用同一套画质滤镜链全局设置与单游戏覆盖配置的引擎归组（Siglus 与 RealLive / AVG32 / UK2 同属 SIGLUS 族，ONScripter、SoftPAL、Ethornell / BGI 与 FVP 各自独立成族）。
 _Avoid_: 滤镜设置域、滤镜家族、引擎家族（指滤镜归组时）
 
 **宿主脏帧静态复用（Host Dirty-Frame Static Reuse）**:
@@ -240,6 +244,14 @@ _Avoid_: 本地攻略文件、外部攻略
 玩家在翻开的书里为某个游戏写的本机心得与攻略「已达成」标记。删除游戏时保留书笺。
 _Avoid_: 手记、笔记、备注
 
+**游戏档案（Game Dossier）**:
+以永久 ID 标识一款游戏的应用内记录，汇集时长、设置、封面、条目绑定、书笺、攻略与独立存档。可以关联一个游戏库条目，也可以离线存在；与游戏本体、路径和文件夹名无关。
+_Avoid_: 存档、档案卡、游戏记录、Archive
+
+**离线档案**:
+当前没有关联游戏库条目的游戏档案，来自已移除或路径失效的游戏，以及关联时未选用的数据。
+_Avoid_: 已删除的游戏、孤儿数据
+
 **书笺图片**:
 按模板排出的书笺分享图。长书笺可以分成多张，玩家可修改显示的资料与封面取景。
 _Avoid_: 分享卡片、截图
@@ -262,7 +274,7 @@ _Avoid_: 导入、索引
 _Avoid_: 游戏条目、GameItem
 
 **启动目标（launchTarget）**:
-按引擎语义解释的启动载荷：自动探测的文件路径 / ROM 文件名 / 外置模块入口文件名（如 SWF）/ 手动添加 PC 的目录哨兵 / 手动添加安卓游戏的包名；适用时可由单游戏设置的「启动文件」（launchFile）覆盖。
+按引擎语义解释的启动载荷：自动探测的文件路径 / ROM 文件名 / 外置模块入口文件名（如 SWF）/ 旧版 PC 记录的目录哨兵 / 手动添加安卓游戏的包名；适用时可由单游戏设置的「启动文件」（launchFile）覆盖。
 _Avoid_: 入口文件（与 launchFile 混淆时）
 
 **外置模块别名（externalModuleAlias）**:
@@ -338,11 +350,11 @@ _Avoid_: 引擎设置 Tab
 _Avoid_: 全局/容器/自定义三档（易与外观档位混淆）、跟随容器配置（参数级文案）
 
 **导航样式（Nav Style）**:
-底部导航栏可选四档：「经典 MD」（原「默认」，Material3 导航栏；复古玻璃下为悬浮圆角玻璃条）、「液态玻璃 · 经典」（磨砂玻璃栏，四个外观主题的默认样式；无选中胶囊，图标下方显示文字，选中图标沿用经典 MD 的自下而上填充变色；栏宽与透镜档一致，圆角跟随应用圆角设置）、「液态玻璃 · 透镜」（折射透镜，需显式选择）、「悬浮按钮」（可拖动的圆形液态玻璃按钮沿圆弧展开导航项）；未手动选择时，默认、复古玻璃、白雾玻璃与流光玻璃统一使用液态玻璃 · 经典。手动选择优先于外观风格，切换外观不覆盖选择；平板/大窗口的侧边形态见「平板侧栏」。
+底部导航栏可选四档：「经典 MD」（原「默认」，Material3 导航栏；复古玻璃下为悬浮圆角玻璃条）、「液态玻璃 · 经典」（磨砂玻璃栏，五个外观主题的默认样式；无选中胶囊，图标下方显示文字，选中图标沿用经典 MD 的自下而上填充变色；栏宽与透镜档一致，圆角跟随应用圆角设置）、「液态玻璃 · 透镜」（折射透镜，需显式选择）、「悬浮按钮」（可拖动的圆形液态玻璃按钮沿圆弧展开导航项）；未手动选择时，默认、复古玻璃、白雾玻璃、流光玻璃与游戏画框统一使用液态玻璃 · 经典。手动选择优先于外观风格，切换外观不覆盖选择；平板/大窗口的侧边形态见「平板侧栏」。
 _Avoid_: 底部栏外观、主题、默认导航（已更名为「经典 MD」）
 
 **外观风格（Appearance Style）**:
-应用设置页显示为「外观主题」；视觉风格选择：「默认」、「复古玻璃」（原「玻璃」）、「白雾玻璃」、「流光玻璃」四档；复古玻璃使用深色背景、半透明毛玻璃容器与 0.5dp 描边；白雾玻璃使用模糊图片底图、70% 白纱亮面条目与深色正文；流光玻璃使用重度模糊图片底图、深色压暗膜、约 13% 白色薄膜条目、上下缘发丝高光与白色文字；三档玻璃风格都禁用外观模式（色调轮盘可用），以 `AppThemeColors.appearanceStyle` / `isGlass` / `isMilkGlass` / `isFlowGlass` 为唯一事实源。
+应用设置页显示为「外观主题」；视觉风格选择：「默认」、「复古玻璃」（原「玻璃」）、「白雾玻璃」、「流光玻璃」、「游戏画框」五档；复古玻璃使用深色背景、半透明毛玻璃容器与 0.5dp 描边；白雾玻璃使用模糊图片底图、70% 白纱亮面条目与深色正文；流光玻璃使用重度模糊图片底图、深色压暗膜、约 13% 白色薄膜条目、上下缘发丝高光与白色文字；游戏画框使用白雾化淡灰场景底图、顶部深蓝灰画框带与纸白相框条目、深蓝灰油墨；四档固定配色外观（复古玻璃 / 白雾玻璃 / 流光玻璃 / 游戏画框）都禁用外观模式（色调轮盘可用），以 `AppThemeColors.appearanceStyle` / `isGlass` / `isMilkGlass` / `isFlowGlass` / `isGameFrame` 为唯一事实源。圣诞活动开启时，全新安装默认外观为游戏画框、默认导航为经典 MD、默认主题色调为 #B38327，用户可自行切换并保存；存量用户升级后首次启动仅在进程内临时展示游戏画框 + 经典 MD + 主题色调 #B38327（不覆盖磁盘原配置，下次启动或用户主动切换/调色后按原配置/新选择生效）。
 _Avoid_: 玻璃主题、Theme（与导航样式/外观模式混用）
 
 **复古玻璃（Retro Glass）**:
@@ -357,6 +369,10 @@ _Avoid_: 乳白玻璃（旧显示名）、Milk glass（旧英文名）
 外观风格第四档（持久化值 `flow_glass`）：以 `drawable-nodpi/bg_flow_glass.jpg` 为底图，运行期 64dp 高斯模糊 + 72% 深暖压暗膜 + 轻暗角；页面背景叠加缓慢漂移、明暗起伏的 3 团柔和光晕（主题色/暖红/冷白，约 30fps，仅页面背景，弹窗/抽屉面板保持静态）；页面条目为约 13% 白色薄膜（`FlowSurface`，透出底图色彩），条目正文近白（`FlowText`），页面顶栏/空态同样近白；`glassBorder` 只在上、下缘画 0.5dp 白色发丝高光（左右几乎隐去），无投影；弹窗/抽屉面板用同一张底图 + 40dp 模糊 + 77% 压暗膜（`FlowGlassPanelBackground`）；不使用深浅色切换、固定深色内容，圆角仍取统一应用圆角。
 _Avoid_: 流光、玻光（单独出现时指本档）
 
+**游戏画框（Game Frame）**:
+外观风格第五档（持久化值 `game_frame`）：以 `drawable-nodpi/bg_game_frame.jpg` 为白雾化淡灰场景底图，叠加顶部深蓝灰画框带、左上深蓝灰楔形、全屏细颗粒与轻暗角（`GameFramePageBackgroundLayer`，静态无动画）；页面条目为近白纸面（`FrameSurface`，约 95%）+ 深蓝灰油墨（`FrameText`），`glassBorder` 为相框描边（纸白外框 + 内细缝 + 四角深蓝灰切角缺口）；顶栏前景色用 `TopBarContentColor`（画框带上的近白），内容区页面级文字用 `PageTextColor`（深蓝灰）；弹窗/抽屉/侧栏面板用与页面同源的场景底图作样式背景（`GameFramePanelBackground`，12% 白纱 + 细颗粒，不画顶部画框带），弹窗面板四周不加相框描边（`dialogPanelBorder()` 原样返回），面板内条目用 `DialogItemSurface`（`FrameSurface` 纸白相框卡）；页面内条目/卡片（含二级页的 `AppSectionCard` 分组卡）改为直角（`AppItemShape` / `AppItemCornerRadius`），弹窗、抽屉、按钮、导航、标签栏等其它组件仍取统一应用圆角；页面背景（场景底图与自定义背景图）带轻微缓慢晃动（`GameFrameSwayLayer`，约 30fps 绘制阶段更新图层变换，系统关闭动画时静止；画框叠层与弹窗/抽屉面板静止）；固定浅色内容、禁用深浅色切换。
+_Avoid_: 画框主题、游戏边框（单独出现时指本档）
+
 **工具页（Tools Page）**:
 主导航中的一级页面，集中提供 Kirikiroid2 原生界面、解包/封包、WebDAV 存档同步、输入与手柄、模块管理（引擎模块管理横幅，显示发现模块数量）、隐私管理设置及日志诊断工具入口。
 _Avoid_: 妙妙工具侧边栏、工具抽屉
@@ -366,11 +382,11 @@ _Avoid_: 妙妙工具侧边栏、工具抽屉
 _Avoid_: 导航抽屉（NavigationDrawer）、侧边栏（与抽屉混淆时）
 
 **外观模式（Appearance）**:
-明/暗/跟随系统的主题选择（应用设置中显示为「深浅色切换」）；实际生效值以 `AppSettingsStore.isDarkEffective()` 为唯一事实源。复古玻璃与流光玻璃固定深色、白雾玻璃固定浅色内容，三档都置灰该设置。
+明/暗/跟随系统的主题选择（应用设置中显示为「深浅色切换」）；实际生效值以 `AppSettingsStore.isDarkEffective()` 为唯一事实源。复古玻璃与流光玻璃固定深色、白雾玻璃与游戏画框固定浅色内容，四档固定配色外观都置灰该设置。
 _Avoid_: 深色模式（仅指其一）
 
 **应用圆角（App Corner Radius）**:
-卡片、条目、弹窗与抽屉默认共用的圆角数值，适用于默认外观、复古玻璃、白雾玻璃和流光玻璃。
+卡片、条目、弹窗与抽屉默认共用的圆角数值，适用于默认外观、复古玻璃、白雾玻璃、流光玻璃和游戏画框。
 _Avoid_: 组件圆角、卡片圆角（仅指其一）
 
 **游戏卡片单独圆角（Custom Game Card Corner Radius）**:
@@ -435,7 +451,7 @@ _Avoid_: 图片加载器（通用概念不入表）
 ## 存档与数据
 
 **存档位置解析（Save Location）**:
-按「引擎家族 + 单游戏 scoped 开关 + 可用性回退」解析游戏存档目录的规则（GameSaveManager.resolveSaveLocation）。
+按引擎家族、独立存档设置和存储条件确定游戏存档目录的规则。Kirikiri 的独立存档归属于游戏，切换内核不改变存档位置。
 _Avoid_: 存档路径
 
 **SD 强制镜像存档（Mirror-Forced Save）**:
@@ -531,7 +547,7 @@ _Avoid_: 账本（那是安装记录 `.hub-mod-v1.json`）、事务日志（泛�
 _Avoid_: 自动修复、回滚（只说安装那一半）
 
 **KSD mode-2 隐性解码**:
-XP3 小条目解包时顺带解开 Kirikiri KSD mode-2 内层包裹（`FE FE 02 FF FE` 头），使导出脚本文本可直接编辑；krkrsdl3 引擎 TextStream 原生支持该包裹，解开与否不影响游戏运行，无独立入口。
+XP3 小条目解包时顺带解开 Kirikiri KSD mode-2 内层包裹（`FE FE 02 FF FE` 头），使导出脚本文本可直接编辑；krkrwgpu3 引擎 TextStream 原生支持该包裹，解开与否不影响游戏运行，无独立入口。
 _Avoid_: KSD 解包功能（不存在独立功能）
 
 ## 界面规范

@@ -56,8 +56,8 @@ public final class NativeRfvp {
     /** Surface 尺寸变化（物理像素）。 */
     public static native void resize(long handle, int widthPx, int heightPx);
 
-    /** 重新绑定 ANativeWindow（SurfaceView 重建时使用）。 */
-    public static native void setSurface(long handle, Surface surface, int widthPx, int heightPx);
+    /** 仅返回 JNI 是否已向运行库交付 ANativeWindow，不代表首帧呈现。 */
+    public static native boolean setSurface(long handle, Surface surface, int widthPx, int heightPx);
 
     /** 注入单指触摸事件（坐标为物理像素）。phase 0/1/2/3 = down/move/up/cancel。 */
     public static native void touch(long handle, int phase, double xPx, double yPx);

@@ -23,6 +23,15 @@ object KrPathUtils {
             "/storage/self/primary",
         )
 
+    @Volatile
+    private var mirrorHost = java.lang.ref.WeakReference<android.app.Activity>(null)
+
+    internal fun bindMirrorHost(activity: android.app.Activity?) {
+        mirrorHost = java.lang.ref.WeakReference(activity)
+    }
+
+    internal fun storageActivity(): android.app.Activity? = mirrorHost.get() ?: currentActivity()
+
     @JvmStatic
     fun currentActivity(): KR2Activity? {
         return KR2Activity.getInstance() ?: KR2Activity.GetInstance()
@@ -43,7 +52,7 @@ object KrPathUtils {
     fun canonicalizeKrStoragePath(path: String?): String? {
         val p = normalizeFilePath(path) ?: return null
         return try {
-            val activity = currentActivity()
+            val activity = storageActivity()
             if (activity == null || !p.startsWith("/")) return p
             var result: String? = p
             val appExternal = activity.getExternalFilesDir(null)
@@ -82,7 +91,7 @@ object KrPathUtils {
     @JvmStatic
     fun redirectScopedSavePath(path: String?): String? {
         return try {
-            val intent = currentActivity()?.intent ?: return null
+            val intent = storageActivity()?.intent ?: return null
             if (!intent.getBooleanExtra(LaunchContract.SCOPED_SAVE_DIR, false)) return null
             val out = resolveScopedSavePath(
                 path,

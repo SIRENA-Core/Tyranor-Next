@@ -1,6 +1,6 @@
 # Ethornell 本地兼容补丁
 
-补丁必须按下列顺序应用到 provenance 中固定的 `source_revision`，当前基线为 `3ec7ebc4857df482e13d69a988c104c5514f51ee`。库、ABI header、来源 inventory 与补丁哈希以 `engine/src/main/jniLibs/arm64-v8a/libethornell.provenance.json` 为准。
+补丁必须按下列顺序应用到 provenance 中固定的 `source_revision`，当前基线为 `28c5294b80d554e6c7e6d49f6d16d9994b6bc66d`。库、ABI header、来源 inventory 与补丁哈希以 `engine/src/main/jniLibs/arm64-v8a/libethornell.provenance.json` 为准。
 
 ## 补丁顺序与边界
 
@@ -12,14 +12,14 @@
 6. `0008-draw-time-font-id-fallback.patch`：仅在绘制期容忍未登记的非负字体 id，不再中止游戏；字形仍由宿主字体后端渲染，该 id 不匹配命名字体变换、按默认度量处理。存档或 `BGI.gdb` 可能保存 Windows 字体枚举下的 id（例如远大于宿主字体表的编号），此类 id 因此可通过；负值、测量与注册路径不适用。intern 与注册仍保持严格语义，`B0:CF` 只清空字体文件资源缓存、不重置已登记字体 id。原生子窗口文本（B0:1A）与输入框（B0:20）的字体校验仍严格，并补充绘制期容忍、缓存重置与既有错误分支的单测。
 7. `0009-reserved-api-profile-cache.patch` 将 BP API 探测缓存放到用户根的 `.ethornell-api-profile-*.toml` 内部文件中，沿用文件描述符与原子写入。游戏文件访问和 App 存档备份均排除该前缀。待确认的启动配置会收集 stub 记录，Android 会话继续为数值失败诊断收集 VM 报告。
 8. `0010-directory-name-cache.patch` 为描述符作用域的大小写不敏感路径解析缓存目录项（2 秒 TTL），在创建、写入、删除与改名后立即失效，避免 Android 共享存储上反复的缺失文件检查（如 BGI 存档槽位探测）每次逐级执行 `openat`/`getdents64` 目录枚举；最终打开仍逐级使用 `O_NOFOLLOW`。
-9. `0011-scenario-entry-and-bcs-extensions.patch`：BCS 的 F7 标签解析接受普通标识符名称（保留 `__` 形式），解析 BGI 1.678 的 `0x400`–`0x40F` 零内联操作数扩展指令以避免截断后续指令；在原生 UTF-8 文本模式下，对引用字符串池全部为有效 UTF-8 的非 ASCII 文本的 BCS 自动按 UTF-8 解码并记录一致的 guest 字符串编码；BP 帧增长不再清零复用区，保留被调方写入调用方缓冲的路线名等返回值。
-10. `0012-transition-bitmap-size-compat.patch`：Graph90:58 与 mode-1 精灵过渡允许源位图尺寸不一致时按最小公共范围交叉淡化，不再中止剧本过场。
+9. `0011-scenario-entry-and-bcs-extensions.patch`：BCS 的 F7 标签解析接受普通标识符名称（保留 `__` 形式），解析 BGI 1.678 的 `0x400`–`0x40F` 零内联操作数扩展指令以避免截断后续指令；在原生 UTF-8 文本模式下，对引用字符串池全部为有效 UTF-8 的非 ASCII 文本的 BCS 自动按 UTF-8 解码并记录一致的 guest 字符串编码，并让 `Sys81:21` 对已记录的 UTF-8 guest 字符串保持 UTF-8 转换（其余按上游 CP932 兼容语义）。上游 `1cb8996` 已自带 BP 帧增长保留复用区字节并覆盖对应测试，本补丁不再修改 `compact_bp.rs`。
+10. `0012-transition-bitmap-size-compat.patch`：mode-1 精灵过渡允许源位图尺寸不一致时按最小公共范围交叉淡化；Graph90:58 的不等尺寸处理已由上游 `1cb8996` 按原生语义提供（Modern 配置忽略该过渡，旧配置仍报错），本补丁不再覆盖该分支。
 
-历史补丁 `0004-virtual-user-file-reads.patch` 和 `0005-amachoco-graph-startup-compat.patch` 仅用于旧基线。当前基线自带虚拟根、存档读取映射和 Graph91:00 强制呈现实现。
+历史补丁 `0004-virtual-user-file-reads.patch` 和 `0005-amachoco-graph-startup-compat.patch` 仅用于旧基线。当前基线自带虚拟根、存档读取映射、Graph91:00 强制呈现、BP 帧复用保留与 Graph90:58 现代不等尺寸忽略实现。
 
 ```bash
 cd /path/to/ethornell-rs
-git checkout --detach 3ec7ebc4857df482e13d69a988c104c5514f51ee
+git checkout --detach 28c5294b80d554e6c7e6d49f6d16d9994b6bc66d
 git apply /path/to/TyranorNext/tools/ethornell/patches/0001-user-data-double-bgi-resource.patch
 git apply /path/to/TyranorNext/tools/ethornell/patches/0002-game-local-savedata.patch
 git apply /path/to/TyranorNext/tools/ethornell/patches/0003-public-storage-ofd-writer-lock.patch

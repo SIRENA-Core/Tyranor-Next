@@ -7,6 +7,8 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.util.Log;
 import android.view.View;
+import com.core.games.FramebufferGraphicsProxy;
+import com.core.games.FramebufferViewport;
 import java.nio.ByteBuffer;
 
 /** RGBA presentation with fit or integer scaling and bilinear filtering. */
@@ -18,6 +20,7 @@ final class SenaFrameView extends View {
     private final Rect dst = new Rect();
 
     private Bitmap frame;
+    private int logicalWidth, logicalHeight;
     private ByteBuffer buffer;
     private boolean integerScale;
     private long rejectedSize;
@@ -65,6 +68,8 @@ final class SenaFrameView extends View {
                 // Feed touch coordinates in logical frame pixels. The engine's input
                 // remapper must use the same bounds as this view's inverse transform.
                 NativeSena.nativeResize(handle, width, height);
+                logicalWidth = width;
+                logicalHeight = height;
                 frame = nextFrame;
                 buffer = nextBuffer;
                 rejectedSize = 0L;
@@ -84,38 +89,38 @@ final class SenaFrameView extends View {
         return true;
     }
 
+    boolean copyToFilter(long handle, FramebufferGraphicsProxy proxy) {
+        int width = NativeSena.nativeFrameWidth(handle);
+        int height = NativeSena.nativeFrameHeight(handle);
+        if (width <= 0 || height <= 0 || (long) width * height > MAX_FRAME_PIXELS) return false;
+        if (!proxy.copyFrame(width, height, buffer -> NativeSena.nativeCopyFrame(handle, buffer))) return false;
+        if (width != logicalWidth || height != logicalHeight) {
+            NativeSena.nativeResize(handle, width, height);
+            logicalWidth = width;
+            logicalHeight = height;
+        }
+        return true;
+    }
+
     /** Maps view coordinates to frame pixels; null when the point is in the letterbox. */
     float[] toFrame(float x, float y) {
-        if (frame == null) return null;
+        if (logicalWidth == 0) return null;
         layoutFrame();
         if (x < dst.left || x >= dst.right || y < dst.top || y >= dst.bottom) return null;
-        float fx = (x - dst.left) * frame.getWidth() / (float) Math.max(1, dst.width());
-        float fy = (y - dst.top) * frame.getHeight() / (float) Math.max(1, dst.height());
+        float fx = (x - dst.left) * logicalWidth / (float) Math.max(1, dst.width());
+        float fy = (y - dst.top) * logicalHeight / (float) Math.max(1, dst.height());
         return new float[] {
-                Math.max(0f, Math.min(frame.getWidth() - 1f, fx)),
-                Math.max(0f, Math.min(frame.getHeight() - 1f, fy)),
+                Math.max(0f, Math.min(logicalWidth - 1f, fx)),
+                Math.max(0f, Math.min(logicalHeight - 1f, fy)),
         };
     }
 
     private void layoutFrame() {
-        int vw = getWidth();
-        int vh = getHeight();
-        if (frame == null || vw <= 0 || vh <= 0) {
-            dst.set(0, 0, Math.max(0, vw), Math.max(0, vh));
-            return;
-        }
-        int fw = frame.getWidth();
-        int fh = frame.getHeight();
-        src.set(0, 0, fw, fh);
-        float scale = Math.min(vw / (float) fw, vh / (float) fh);
-        if (integerScale) {
-            scale = Math.max(1f, (float) Math.floor(scale));
-        }
-        int w = Math.round(fw * scale);
-        int h = Math.round(fh * scale);
-        int left = (vw - w) / 2;
-        int top = (vh - h) / 2;
-        dst.set(left, top, left + w, top + h);
+        FramebufferViewport rect = FramebufferViewport.rounded(
+                logicalWidth, logicalHeight, getWidth(), getHeight(), integerScale);
+        src.set(0, 0, logicalWidth, logicalHeight);
+        if (rect == null) dst.setEmpty();
+        else dst.set(rect.left, rect.top, rect.left + rect.width, rect.top + rect.height);
     }
 
     @Override

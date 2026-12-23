@@ -29,7 +29,7 @@ internal val TyranorMiuixTextStyles = defaultTextStyles(
 
 /**
  * 设置页专用 Miuix 主题：配色与 TyranorNextTheme 对齐，深/浅色由应用设置「外观模式」控制，
- * 页面背景与组件色统一取 `theme/Color.kt` 常量（复古玻璃用深色玻璃，白雾玻璃用亮面白雾条目，流光玻璃用白色薄膜条目）。
+ * 页面背景与组件色统一取 `theme/Color.kt` 常量（复古玻璃用深色玻璃，白雾玻璃用亮面白雾条目，流光玻璃用白色薄膜条目，游戏画框用近白纸面条目 + 深蓝灰油墨）。
  * primaryColor 由应用设置「色调轮盘」提供，默认蓝与 TyranorNextTheme 一致。
  */
 @Composable
@@ -48,6 +48,7 @@ fun MiuixSettingsTheme(
     val glass = AppThemeColors.isGlass
     val milk = AppThemeColors.isMilkGlass
     val flow = AppThemeColors.isFlowGlass
+    val frame = AppThemeColors.isGameFrame
     val baseColors = if (dark) {
         darkColorScheme(
             primary = primary,
@@ -55,9 +56,9 @@ fun MiuixSettingsTheme(
             surface = PageGrey,
             surfaceContainer = NavWhite,
             // Miuix 的 preference 标题默认取 onBackground（库内把“页面背景”和“卡片内容”
-            // 共用同一色槽）。白雾玻璃的条目是亮面，必须让卡片内文字取深色；页面顶栏
-            // 统一显式传 PageTextColor，避免把深色标题画到深色底图上。
-            onBackground = if (milk) TextColor else PageTextColor,
+            // 共用同一色槽）。白雾玻璃/游戏画框的条目是亮面，必须让卡片内文字取深色；页面顶栏
+            // 统一显式传 TopBarContentColor，避免把深色标题画到深色/画框带底图上。
+            onBackground = if (milk || frame) TextColor else PageTextColor,
             onSurface = TextColor,
             onSurfaceContainer = TextColor,
             sliderKeyPointForeground = Color.White,
@@ -68,7 +69,7 @@ fun MiuixSettingsTheme(
             background = PageGrey,
             surface = PageGrey,
             surfaceContainer = NavWhite,
-            onBackground = if (milk) TextColor else PageTextColor,
+            onBackground = if (milk || frame) TextColor else PageTextColor,
             onSurface = TextColor,
             onSurfaceContainer = TextColor,
             sliderKeyPointForeground = Color.White,
@@ -76,7 +77,8 @@ fun MiuixSettingsTheme(
     }
     // 复古玻璃：输入框/浮层/分割线/遮罩改用深色玻璃色板；
     // 白雾玻璃：亮面条目 + 深色正文，页面级文字保持近白；
-    // 流光玻璃：低透明度白色薄膜条目 + 白色文字，分割线改用半透明白。
+    // 流光玻璃：低透明度白色薄膜条目 + 白色文字，分割线改用半透明白；
+    // 游戏画框：近白纸面条目 + 深蓝灰油墨，输入框/分割线用冷灰纸框色。
     // 卡片底色（surfaceContainer）与文字（onSurface*）已由动态色常量自动覆盖。
     val colors = when {
         glass -> baseColors.copy(
@@ -132,6 +134,25 @@ fun MiuixSettingsTheme(
             outline = FlowDivider,
             dividerLine = FlowDivider,
             windowDimming = Color.Black.copy(alpha = 0.5f),
+        )
+        frame -> baseColors.copy(
+            surfaceContainerHigh = FrameSurfaceHigh,
+            surfaceContainerHighest = FrameSurfaceHigh,
+            secondaryContainer = FrameSurfaceHigh,
+            onSurfaceContainerHigh = TextColor,
+            onSurfaceContainerHighest = TextColor,
+            onSecondaryContainer = TextColor,
+            onSurfaceContainerVariant = FrameTextSecondary,
+            onBackgroundVariant = PageSecondaryTextColor,
+            onSurfaceSecondary = FrameTextSecondary,
+            onSurfaceVariantSummary = FrameTextSecondary,
+            onSurfaceVariantActions = FrameTextSecondary,
+            disabledOnSecondary = FrameText.copy(alpha = 0.42f),
+            disabledOnSecondaryVariant = FrameText.copy(alpha = 0.42f),
+            disabledOnSurface = FrameText.copy(alpha = 0.42f),
+            outline = FrameBorderGrey,
+            dividerLine = FrameDivider,
+            windowDimming = Color.Black.copy(alpha = 0.45f),
         )
         else -> baseColors
     }

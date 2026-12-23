@@ -30,7 +30,7 @@ class PrefsRenameMigrationMergeTest {
     @Test
     fun `merge into non-empty target still copies missing keys`() {
         // 升级场景核心回归：目标文件非空（已被组件写入部分键）时，其余旧设置必须继续迁移
-        val legacy = mapOf("ons_encoding" to "sjis", "kr_engine_kernel" to "krkrsdl3")
+        val legacy = mapOf("ons_encoding" to "sjis", "kr_engine_kernel" to "krkrwgpu3")
         val targetExisting = setOf("app_version", "tyrano_external_network")
         val merged = PrefsRenameMigration.computeMerge(legacy, targetExisting)
         assertEquals(legacy, merged)

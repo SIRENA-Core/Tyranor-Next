@@ -54,6 +54,10 @@ class MainSystemBarsDeviceTest {
                 awaitStatusBarAppearance(scenario, darkIcons = true, stage = "Initial light theme")
                 setTheme(AppearanceStyle.DEFAULT, AppSettingsStore.THEME_MODE_DARK)
                 awaitStatusBarAppearance(scenario, darkIcons = false, stage = "Before configuration change")
+                setTheme(AppearanceStyle.GAME_FRAME, AppSettingsStore.THEME_MODE_LIGHT)
+                awaitStatusBarAppearance(scenario, darkIcons = false, stage = "Game frame keeps light icons on its dark top frame band")
+                setTheme(AppearanceStyle.DEFAULT, AppSettingsStore.THEME_MODE_DARK)
+                awaitStatusBarAppearance(scenario, darkIcons = false, stage = "Before rotation")
 
                 try {
                     rotateInPlace(scenario, automation, (display.rotation + 1) % 4)

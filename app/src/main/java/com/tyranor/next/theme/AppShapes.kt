@@ -1,13 +1,14 @@
 package com.tyranor.next.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
  * 组件圆角统一入口：数值由应用设置「应用圆角调整」统一控制（5..50dp，十档），
- * 与外观风格无关——默认、复古玻璃、白雾玻璃与流光玻璃共用同一个圆角。
+ * 弹窗、抽屉、按钮、导航、标签栏等组件在默认、复古玻璃、白雾玻璃、流光玻璃与游戏画框下共用同一个圆角。
  * 所有卡片/条目/弹窗/抽屉等「组件级」圆角必须引用本文件，不再散落字面量。
  * 例外：顶栏图标 6dp（TopBarIcon）、搜索框胶囊（CircleShape）、液态玻璃导航 16dp（规范豁免）、
  * 液态玻璃 · 透镜底栏胶囊（[AppNavCapsuleShape]）、悬浮按钮导航圆形（CircleShape）。
@@ -15,9 +16,20 @@ import androidx.compose.ui.unit.dp
 val AppComponentShape: Shape
     get() = RoundedCornerShape(AppThemeColors.appCornerRadius.dp)
 
-/** 游戏页卡片可使用独立圆角，关闭时跟随应用圆角。 */
+/**
+ * 页面内条目/卡片（item）形状：游戏画框外观下为直角（对齐参考图的方正画框），
+ * 其余外观沿用 [AppComponentShape]（应用圆角）。弹窗、抽屉、按钮、导航、标签栏等其它组件不使用本形状。
+ */
+val AppItemShape: Shape
+    get() = if (AppThemeColors.isGameFrame) RectangleShape else AppComponentShape
+
+/** Miuix 卡片/条目（MiuixCard 等）圆角：游戏画框为 0dp（直角），其余沿用 [AppComponentCornerRadius]。 */
+val AppItemCornerRadius: Dp
+    get() = if (AppThemeColors.isGameFrame) 0.dp else AppComponentCornerRadius
+
+/** 游戏页卡片可使用独立圆角，关闭时跟随页面条目形状（游戏画框直角 / 其余外观跟随应用圆角）。 */
 internal fun gameCardShape(radiusDp: Int?): Shape =
-    radiusDp?.let { RoundedCornerShape(it.dp) } ?: AppComponentShape
+    radiusDp?.let { RoundedCornerShape(it.dp) } ?: AppItemShape
 
 /**
  * 液态玻璃 · 透镜底栏（`ui/common/glass/`）的胶囊轮廓：圆角 = 半高

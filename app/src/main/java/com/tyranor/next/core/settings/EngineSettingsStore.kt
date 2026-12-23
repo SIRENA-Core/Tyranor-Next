@@ -107,7 +107,7 @@ object EngineSettingsStore {
     const val KEY_XSYS4_JOYPAD = "xsys4_joypad"
     const val KEY_XSYS4_MSGSKIP_DELAY = "xsys4_msgskip_delay"
 
-    // Winlator 外置启动（YU-RIS / CatSystem2 / PC 经 Winlator 跳转时的下发参数）
+    // Winlator 外置启动（CatSystem2 经 Winlator 跳转时的下发参数）
     const val KEY_WINLATOR_CONTAINER_ID = "winlator_container_id"
     const val KEY_WINLATOR_CONTAINER_NAME = "winlator_container_name"
     const val KEY_WINLATOR_GRAPHICS_DRIVER = "winlator_graphics_driver"
@@ -247,9 +247,16 @@ object EngineSettingsStore {
     const val KR_139 = "1.3.9"
     const val KR_134 = "1.3.4"
     const val KERNEL_KIRIKIRI2 = "kirikiri2"
-    const val KERNEL_KRKRSDL3 = "krkrsdl3"
+    const val KERNEL_KRKRWGPU3 = "krkrwgpu3"
+    /** 旧版本持久化的内核取值，读取时迁移到 [KERNEL_KRKRWGPU3]。 */
+    private const val LEGACY_KERNEL_KRKRSDL3 = "krkrsdl3"
     val KR_VERSIONS = setOf(KR_AUTO, KR_139, KR_134)
-    val KR_KERNELS = setOf(KR_AUTO, KERNEL_KIRIKIRI2, KERNEL_KRKRSDL3)
+    val KR_KERNELS = setOf(KR_AUTO, KERNEL_KIRIKIRI2, KERNEL_KRKRWGPU3)
+
+    fun normalizeKrKernel(value: String): String {
+        val normalized = value.trim()
+        return if (normalized == LEGACY_KERNEL_KRKRSDL3) KERNEL_KRKRWGPU3 else normalized
+    }
     const val KR_PATCH_OVERLAY_AUTO = "auto"
     const val KR_PATCH_OVERLAY_FORCE = "force"
     const val KR_PATCH_OVERLAY_OFF = "off"
@@ -723,10 +730,11 @@ object EngineSettingsStore {
         prefs(c).edit().putString(KEY_KR_ENGINE_VERSION, normalizeKr(v)).apply()
 
     fun getKrKernel(c: Context): String {
-        val v = prefs(c).getString(KEY_KR_ENGINE_KERNEL, KR_AUTO)
-        return when (v) { KERNEL_KIRIKIRI2, KERNEL_KRKRSDL3 -> v; else -> KR_AUTO }
+        val v = normalizeKrKernel(prefs(c).getString(KEY_KR_ENGINE_KERNEL, KERNEL_KRKRWGPU3) ?: KR_AUTO)
+        return when (v) { KERNEL_KIRIKIRI2, KERNEL_KRKRWGPU3 -> v; else -> KR_AUTO }
     }
-    fun setKrKernel(c: Context, v: String) = prefs(c).edit().putString(KEY_KR_ENGINE_KERNEL, v).apply()
+    fun setKrKernel(c: Context, v: String) =
+        prefs(c).edit().putString(KEY_KR_ENGINE_KERNEL, normalizeKrKernel(v)).apply()
 
     fun isKrScopedSaveDir(c: Context): Boolean =
         prefs(c).getBoolean(KEY_KR_SCOPED_SAVE_DIR, true)
@@ -1163,7 +1171,7 @@ object EngineSettingsStore {
     // ---------- Winlator 外置启动 ----------
 
     /**
-     * Winlator 外置启动下发参数（YU-RIS / CatSystem2 / PC 共用）。
+     * Winlator 外置启动下发参数（CatSystem2）。
      * 空串/0/false 表示不下发对应 extra，交由 Winlator 按容器配置与回退链处理。
      */
     data class Winlator(

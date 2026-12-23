@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.AppComponentShape
+import com.tyranor.next.theme.AppItemCornerRadius
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.theme.BookPaperPalette
 import com.tyranor.next.theme.BookSerif
 import com.tyranor.next.theme.BookSerifBold
@@ -381,8 +383,8 @@ fun AppSectionCard(
         NavWhite
     }
     MiuixCard(
-        modifier = modifier.fillMaxWidth().then(if (glassBorderOutside) Modifier.glassBorder() else Modifier),
-        cornerRadius = AppComponentCornerRadius,
+        modifier = modifier.fillMaxWidth().then(if (glassBorderOutside) Modifier.glassBorder(AppItemShape) else Modifier),
+        cornerRadius = AppItemCornerRadius,
         colors = MiuixCardDefaults.defaultColors(color = surfaceColor),
         insideMargin = if (title == null) insidePadding else PaddingValues(0.dp),
     ) {

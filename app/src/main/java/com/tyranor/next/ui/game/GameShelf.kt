@@ -134,6 +134,7 @@ import com.tyranor.next.core.settings.AppSettingsStore
 import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.theme.GlassBorder
 import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.theme.SecondaryTextColor
@@ -3247,8 +3248,8 @@ private fun ShelfAdvWindow(
             modifier = Modifier
                 .padding(top = NAME_TAG_OVERLAP)
                 .fillMaxWidth()
-                .background(ShelfCardSurface, AppComponentShape)
-                .glassBorder()
+                .background(ShelfCardSurface, AppItemShape)
+                .glassBorder(AppItemShape)
                 .shelfGlassFinish()
                 .padding(start = 18.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
         ) {
@@ -3363,8 +3364,8 @@ private fun ShelfSummaryCard(
     }
     Column(
         modifier = modifier
-            .background(ShelfCardSurface, AppComponentShape)
-            .glassBorder()
+            .background(ShelfCardSurface, AppItemShape)
+            .glassBorder(AppItemShape)
             .shelfGlassFinish()
             .padding(horizontal = 18.dp, vertical = 14.dp),
         // 卡高由 ShelfInfoLayout 定成与 ADV 对话框一样高：多出来的空隙匀给三块内容之间，不堆在最底下

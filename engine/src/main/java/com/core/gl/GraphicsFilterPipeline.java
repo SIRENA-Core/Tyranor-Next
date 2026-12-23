@@ -66,7 +66,7 @@ public final class GraphicsFilterPipeline {
      * beyond pipeline-owned targets that {@link #renderCroppedTexture} accounts for itself:
      * borrowed game textures and pipeline-internal targets are excluded. Hosts derive the value
      * from their own ownership model — e.g. the Artemis surface proxy reserves its RGBA8 input
-     * target plus producer-side SurfaceTexture buffers, krkrsdl3 reserves its complete
+     * target plus producer-side SurfaceTexture buffers, krkrwgpu3 reserves its complete
      * RGBA8+D24S8 display canvas, and raw-frame bridges that borrow the game texture both ways
      * reserve nothing.</p>
      */

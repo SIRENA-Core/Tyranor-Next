@@ -265,7 +265,7 @@ reviews:
           必须特别考虑以下运行环境：
 
           - Kirikiri
-          - krkrsdl3
+          - krkrwgpu3
           - ONScripter
           - Artemis
           - Tyrano
@@ -1127,7 +1127,7 @@ reviews:
         修改必须分析对所有相关引擎的影响：
 
         - Kirikiri
-        - krkrsdl3
+        - krkrwgpu3
         - ONScripter
         - Artemis
         - Tyrano
@@ -1167,7 +1167,7 @@ reviews:
         必须重点考虑：
 
         - Kirikiri
-        - krkrsdl3
+        - krkrwgpu3
         - ONScripter
         - Artemis
         - Tyrano

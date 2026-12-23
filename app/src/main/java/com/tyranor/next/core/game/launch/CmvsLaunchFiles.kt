@@ -7,8 +7,11 @@ import android.util.Log
 import com.core.engine.LaunchContract
 import com.tyranor.next.core.game.model.CmvsPaths
 import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.settings.ImmutableFontImport
 import java.io.File
+import java.io.IOException
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 /**
  * CMVS launch-side file contract.  The engine only reads the top-level
@@ -18,8 +21,58 @@ object CmvsLaunchFiles {
     private const val TOKEN_PREFIX = "token="
     private val profileIdPattern = Regex("[a-z0-9_-]{1,128}")
 
-    fun ensureFont(context: Context, configured: String?): String? =
-        CmvsPaths.validatedFont(context.filesDir, configured.orEmpty())
+    private const val DEFAULT_FONT = "DroidSansFallback.ttf"
+    private const val FONT_SHA256 = "76aafe35ec7b42188704ac45c8e9cdcc023296c9fa1e786c8f14e0fc1b7c048f"
+
+    internal data class Font(val path: String, val face: Int)
+
+    internal fun ensureFont(context: Context, override: String?, global: String, face: Int): Font? {
+        if (override != "") {
+            for (path in listOfNotNull(override, global)) {
+                val valid = fontPathOrNull { CmvsPaths.validatedFont(context.filesDir, path) }
+                if (valid != null) return Font(valid, face)
+            }
+        }
+        return fontPathOrNull { bundledFont(context) }?.let { Font(it, 0) }
+    }
+
+    private inline fun fontPathOrNull(resolve: () -> String?): String? = try {
+        resolve()
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+
+    private fun bundledFont(context: Context): String? {
+        val directory = CmvsPaths.fontDir(context.filesDir.canonicalFile)
+        if (directory.canonicalFile != directory) return null
+        val target = File(directory, "cmvs-$DEFAULT_FONT")
+        if (target.canonicalFile != target) return null
+        if (target.isFile && target.canRead() && matchesAsset(target)) return target.path
+        val staged = ImmutableFontImport.import(
+            directory = directory,
+            displayName = DEFAULT_FONT,
+            input = { context.assets.open(DEFAULT_FONT) },
+            validate = ::matchesAsset,
+        )?.let(::File) ?: return null
+        if (staged.renameTo(target)) return target.path
+        staged.delete()
+        return null
+    }
+
+    private fun matchesAsset(file: File): Boolean {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().toHexString() == FONT_SHA256
+    }
 
     fun write(
         context: Context,

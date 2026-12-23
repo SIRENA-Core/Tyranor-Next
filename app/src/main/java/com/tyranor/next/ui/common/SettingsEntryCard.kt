@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.theme.AppComponentCornerRadius
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.theme.NoticeDotRed
 import com.tyranor.next.theme.glassBorder
 import com.tyranor.next.ui.common.motion.BlurVisibility
@@ -48,8 +50,8 @@ internal fun SettingsEntryCard(
     onClick: () -> Unit,
 ) {
     MiuixCard(
-        modifier = modifier.pressSquishGroup().fillMaxWidth().glassBorder(),
-        cornerRadius = AppComponentCornerRadius,
+        modifier = modifier.pressSquishGroup().fillMaxWidth().glassBorder(AppItemShape),
+        cornerRadius = AppItemCornerRadius,
     ) {
         Column(Modifier.padding(vertical = 4.dp)) {
             ArrowPreference(

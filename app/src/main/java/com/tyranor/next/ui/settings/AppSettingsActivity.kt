@@ -88,13 +88,14 @@ import com.tyranor.next.core.settings.AppSettingsStore
 import com.tyranor.next.core.settings.BackgroundImageSelection
 import com.tyranor.next.core.settings.DefaultThemeParticleStyle
 import com.tyranor.next.core.settings.HomeWebUrls
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.theme.BackgroundImageCache
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.glassBorder
-import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.ui.common.AppAlertDialog
 import kotlin.math.roundToInt
 import com.tyranor.next.ui.game.BackgroundImageCropDialog
@@ -273,7 +274,7 @@ internal fun AppSettingsScreen() {
                 AppSecondaryTopBar(
                     title = stringResource(R.string.settings_app_title),
                     background = ComposeColor.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                 )
             },
         ) { innerPadding ->
@@ -286,7 +287,7 @@ internal fun AppSettingsScreen() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 stagedItem(1, staged) {
-                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(1).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(1).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             var language by remember { mutableStateOf(AppSettingsStore.getLanguage(ctx)) }
                             val languageModes = listOf(
@@ -318,7 +319,7 @@ internal fun AppSettingsScreen() {
                     }
                 }
                 stagedItem(1, staged) {
-                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(1).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(1).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             ArrowPreference(
                                 title = stringResource(R.string.settings_color_wheel),
@@ -347,7 +348,7 @@ internal fun AppSettingsScreen() {
                     }
                 }
                 stagedItem(2, staged) {
-                    MiuixCard(modifier = Modifier.staggeredEntrance(2).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                    MiuixCard(modifier = Modifier.staggeredEntrance(2).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             // 应用圆角调整：默认外观与复古玻璃共用同一数值；拖动即时生效并逐档落盘
                             val radiusSteps = AppSettingsStore.APP_CORNER_RADIUS_STEPS
@@ -443,7 +444,7 @@ internal fun AppSettingsScreen() {
                     }
                 }
                 stagedItem(3, staged) {
-                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(3).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(3).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             // 自定义背景图：铺在页面背景之上、背景粒子之下
                             ArrowPreference(
@@ -520,7 +521,7 @@ internal fun AppSettingsScreen() {
                     }
                 }
                 stagedItem(4, staged) {
-                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(4).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(4).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             // 三个外观主题在未显式选择时统一使用液态玻璃 · 经典。
                             // 「透镜」档需要 Android 13+ 的 RuntimeShader，低版本不提供该选项（列表里不出现）。
@@ -591,7 +592,7 @@ internal fun AppSettingsScreen() {
                     }
                 }
                 stagedItem(5, staged) {
-                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(5).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(5).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             // 显示首页：关闭后首页与导航栏首页入口隐藏，游戏页成为第一页
                             SwitchPreference(
@@ -642,7 +643,7 @@ internal fun AppSettingsScreen() {
                     }
                 }
                 stagedItem(6, staged) {
-                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(6).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(6).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             // 经典应用图标：开启后启用旧图标别名，关闭恢复当前新图标（默认关）
                             SwitchPreference(
@@ -658,7 +659,7 @@ internal fun AppSettingsScreen() {
                     }
                 }
                 stagedItem(7, staged) {
-                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(7).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(7).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             // 平板侧边栏：开启时平板/大窗口下导航移到侧边，关闭则保持底部导航
                             SwitchPreference(
@@ -692,7 +693,7 @@ internal fun AppSettingsScreen() {
                     }
                 }
                 stagedItem(8, staged) {
-                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(8).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(8).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             SwitchPreference(
                                 title = stringResource(R.string.settings_engine_tabs),
@@ -712,7 +713,7 @@ internal fun AppSettingsScreen() {
                     }
                 }
                 stagedItem(9, staged) {
-                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(9).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                    MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(9).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             GameCardCornerPreference()
                             // 游戏页卡片名称隐藏【】/[] 标签（切换即时生效并持久化）
