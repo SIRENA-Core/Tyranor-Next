@@ -95,6 +95,40 @@ class EngineScannerN2SystemTest {
     }
 
     @Test
+    fun missingParentRequiresEvidenceFromWithinGrantedTree() {
+        val root = "primary:Games"
+        val id = "$root/Group/N2"
+        val checked = mutableListOf<Pair<String, String>>()
+        assertTrue(EngineScanner.missingFromAncestors(root, id) { parent, child ->
+            checked.add(parent to child)
+            if (parent == root) true else null
+        })
+        assertEquals(listOf("$root/Group" to id, root to "$root/Group"), checked)
+        assertFalse(EngineScanner.missingFromAncestors(root, id) { _, _ -> null })
+        assertFalse(EngineScanner.missingFromAncestors(root, id) { parent, _ -> if (parent == root) false else null })
+        assertFalse(EngineScanner.missingFromAncestors(root, root) { _, _ -> error("outside grant") })
+    }
+
+    @Test(expected = java.util.concurrent.CancellationException::class)
+    fun ancestorLookupPropagatesCancellation() {
+        EngineScanner.missingFromAncestors("primary:", "primary:Games/N2") { _, _ ->
+            throw java.util.concurrent.CancellationException()
+        }
+    }
+
+    @Test
+    fun absentFileRequiresMountedAndListableRoot() {
+        val root = temp.newFolder()
+        val game = root.resolve("Group/N2")
+        assertFalse(EngineScanner.fileDirectoryConfirmedMissing(root, game) { "unmounted" })
+        assertFalse(EngineScanner.fileDirectoryConfirmedMissing(root.resolve("Group"), game) { "mounted" })
+        assertTrue(EngineScanner.fileDirectoryConfirmedMissing(root, game) { "mounted_ro" })
+        assertTrue(EngineScanner.fileDirectoryConfirmedMissing(root, game) { "mounted" })
+        assertTrue(game.mkdirs())
+        assertFalse(EngineScanner.fileDirectoryConfirmedMissing(root, game) { "mounted" })
+    }
+
+    @Test
     fun removedProfileDoesNotTurnParentIntoWebLeaf() {
         val files = setOf("entry.npa", "index.html", "child/startup.tjs")
         val rules = ImpactoGameCatalog.Rules(emptyList(), emptyList())

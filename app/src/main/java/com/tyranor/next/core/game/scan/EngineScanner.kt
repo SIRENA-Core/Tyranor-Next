@@ -5,6 +5,7 @@ import com.tyranor.next.core.diagnostics.AppDiagnostics
 import com.core.xsys4.Xs4Entry
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
@@ -36,6 +37,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runInterruptible
 import java.io.File
+import java.nio.file.Files
 import java.util.Locale
 
 /**
@@ -257,6 +259,21 @@ object EngineScanner {
         return id.substringBeforeLast('/', root)
     }
 
+    // null 表示父目录无法列举；改查上一级是否仍包含它，不越过授权根。
+    internal fun missingFromAncestors(
+        root: String,
+        id: String,
+        missingChild: (parent: String, child: String) -> Boolean?,
+    ): Boolean {
+        var child = id
+        while (child != root) {
+            val parent = externalStorageParentId(root, child) ?: return false
+            missingChild(parent, child)?.let { return it }
+            child = parent
+        }
+        return false
+    }
+
     private fun safDirectoryConfirmedMissing(context: Context, path: String): Boolean {
         try {
             val uri = Uri.parse(path)
@@ -271,17 +288,38 @@ object EngineScanner {
             if (uri.authority != "com.android.externalstorage.documents" || !DocumentsContract.isTreeUri(uri)) return false
             val id = DocumentsContract.getDocumentId(uri)
             val root = DocumentsContract.getTreeDocumentId(uri)
-            val parentId = externalStorageParentId(root, id) ?: return false
-            val parent = DocumentsContract.buildChildDocumentsUriUsingTree(uri, parentId)
-            return resolver.query(parent, columns, null, null, null)?.use {
-                while (it.moveToNext()) if (it.getString(0) == id) return false
-                !it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
-                    !it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
-            } == true
+            return missingFromAncestors(root, id) { parentId, childId ->
+                val parent = DocumentsContract.buildChildDocumentsUriUsingTree(uri, parentId)
+                resolver.query(parent, columns, null, null, null)?.use {
+                    while (it.moveToNext()) if (it.getString(0) == childId) return@use false
+                    !it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
+                        !it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
+                }
+            }
         } catch (cancelled: java.util.concurrent.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             return false
+        }
+    }
+
+    internal fun fileDirectoryConfirmedMissing(
+        root: File,
+        game: File,
+        volumeState: (File) -> String = { Environment.getExternalStorageState(it) },
+    ): Boolean {
+        return try {
+            if (!Files.notExists(game.toPath())) return false
+            // 卷卸载时路径也会消失，挂载点本身甚至可能仍然存在。
+            Files.newDirectoryStream(root.toPath()).use { it.iterator().hasNext() }
+            when (volumeState(root)) {
+                Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY -> Files.notExists(game.toPath())
+                else -> false
+            }
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -291,7 +329,13 @@ object EngineScanner {
         merged: List<ScanGame>,
         activeRoots: List<String>,
         missingSaf: Set<String>,
-        missingFile: (String) -> Boolean = { java.nio.file.Files.notExists(File(it).toPath()) },
+        missingFile: (String) -> Boolean = { path ->
+            activeRoots.any { root ->
+                isGameUnderRoot(root, path) && GamePathUtils.safUriToPath(root)?.let {
+                    fileDirectoryConfirmedMissing(File(it), File(path))
+                } == true
+            }
+        },
     ): List<ScanGame> {
         val seen = merged.mapTo(HashSet()) { it.uri }
         return merged + saved.filter { game ->
