@@ -22,17 +22,12 @@ internal object N2SystemGameCatalog {
     var rules = builtIn
         private set
 
-    /** 只有读到宿主清单才返回 true；内置表不能用于判定动态条目已删除。 */
-    fun refresh(context: Context): Boolean {
+    fun refresh(context: Context) {
         when (val result = ImpactoHostProfiles.load(context, HOST_PACKAGE)) {
             is ImpactoHostProfiles.Load.Loaded -> rules = result.rules
-            ImpactoHostProfiles.Load.Unavailable -> {
-                rules = builtIn
-                return false
-            }
-            ImpactoHostProfiles.Load.Failed -> return false
+            ImpactoHostProfiles.Load.Unavailable -> rules = builtIn
+            ImpactoHostProfiles.Load.Failed -> Unit // 暂时读取失败时沿用上次快照。
         }
-        return true
     }
 
     fun matches(files: Set<String>, snapshot: ImpactoGameCatalog.Rules = rules): Boolean =

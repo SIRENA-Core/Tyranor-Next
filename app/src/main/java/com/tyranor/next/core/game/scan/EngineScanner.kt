@@ -83,11 +83,7 @@ object EngineScanner {
     // ============ 扫描游戏 ============
 
     /** 全量扫描所有根目录（结果以本次扫描为准，用于首次/无数据场景）。 */
-    suspend fun scanAll(context: Context): List<ScanGame> = scanAllRoots(context).games
-
-    private data class ScanBatch(val games: List<ScanGame>, val n2CatalogAvailable: Boolean)
-
-    private suspend fun scanAllRoots(context: Context): ScanBatch = withContext(Dispatchers.IO) {
+    suspend fun scanAll(context: Context): List<ScanGame> = withContext(Dispatchers.IO) {
         val startedAt = SystemClock.elapsedRealtime()
         val maxDepth = AppSettingsStore.getScanDepth(context)
         val roots = GameLibraryFacade.loadRoots(context)
@@ -95,7 +91,7 @@ object EngineScanner {
         val runtimeModules = RuntimeModuleRegistry.scanIndex(context.applicationContext)
         // MAGES. 识别规则同样在开始时从已安装的宿主读取一次。
         ImpactoGameCatalog.refresh(context)
-        val n2CatalogAvailable = N2SystemGameCatalog.refresh(context)
+        N2SystemGameCatalog.refresh(context)
         val shiinaRioCatalog = ShiinaRioGameCatalog.load(context)
         val ageCatalog = AgeGameCatalog.load(context)
         // 多个存储卷可以并行扫描，但限制为 2，避免同时向 DocumentsProvider 发起过多查询。
@@ -120,27 +116,26 @@ object EngineScanner {
             "scanAll roots=${roots.size} games=${games.size} depth=$maxDepth " +
                 "elapsedMs=${SystemClock.elapsedRealtime() - startedAt}",
         )
-        ScanBatch(games, n2CatalogAvailable)
+        games
     }
 
     /** 全量刷新游戏库：以当前扫描结果为准，移除已删除/改名路径的旧缓存条目。 */
     suspend fun rescanLibrary(context: Context): List<ScanGame> = withContext(Dispatchers.IO) {
         // 在合并扫描结果前核对旧绑定，并恢复已重新启用的原模块。
         RuntimeModuleBindings.reconcile(context.applicationContext, restoreReenabled = true)
-        val batch = scanAllRoots(context)
-        // 在注册锁外查证旧目录，不能因宿主卸载或降级直接丢弃快捷启动。
-        val missingN2 = if (batch.n2CatalogAvailable) emptySet() else {
-            val found = batch.games.mapTo(HashSet()) { it.uri }
-            GameLibraryFacade.loadGames(context).asSequence()
-                .filter { it.engine == EngineType.N2SYSTEM && it.uri !in found }
-                .map { it.uri }
-                .filter { directoryConfirmedMissing(context, it) }
-                .toSet()
-        }
+        val existing = GameLibraryFacade.loadGames(context)
+        val scanned = scanAll(context)
+        // SAF 查询可能阻塞，先在注册锁外核实未命中条目。真实路径在登记时核实。
+        val found = scanned.mapTo(HashSet()) { it.uri }
+        val missingSaf = existing.asSequence()
+            .filter { it.engine == EngineType.N2SYSTEM && it.uri !in found && !it.uri.startsWith("/") }
+            .map { it.uri }
+            .filter { safDirectoryConfirmedMissing(context, it) }
+            .toSet()
         val refreshed = GameLibraryFacade.registerGames(context) { currentGames ->
             // 扫描或等待资源清理期间可能移除目录。只登记仍属于活动扫描根的结果。
             val activeRoots = GameLibraryFacade.loadRoots(context)
-            val activeScanned = batch.games.filter { game ->
+            val activeScanned = scanned.filter { game ->
                 activeRoots.any { root -> isGameUnderRoot(root, game.uri) }
             }
             // 读取落库时的发现结果与开关。注册等待清理期间，模块可能已被禁用。
@@ -150,7 +145,7 @@ object EngineScanner {
             )
             // 模块暂时不可用时保留原绑定，扫描根移除后不再保留关联条目。
             val kept = retainUnconfirmedN2Games(
-                currentGames, merged, activeRoots, batch.n2CatalogAvailable, missingN2,
+                currentGames, merged, activeRoots, missingSaf,
             ).filter { game ->
                 !game.isRuntimeModuleBound() ||
                     activeRoots.any { root -> isGameUnderRoot(root, game.uri) }
@@ -251,35 +246,48 @@ object EngineScanner {
         return manual + scanned
     }
 
-    private fun directoryConfirmedMissing(context: Context, path: String): Boolean = try {
-        if (File(path).isAbsolute) {
-            java.nio.file.Files.notExists(File(path).toPath())
-        } else {
+    private fun safDirectoryConfirmedMissing(context: Context, path: String): Boolean {
+        try {
             val uri = Uri.parse(path)
-            DocumentsContract.isDocumentUri(context, uri) &&
-                context.contentResolver.query(
-                    uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null,
-                )?.use { !it.moveToFirst() && !it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) } == true
+            if (!DocumentsContract.isDocumentUri(context, uri)) return false
+            val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val resolver = context.contentResolver
+            resolver.query(uri, columns, null, null, null)?.use {
+                return !it.moveToFirst() && !it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
+                    !it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
+            }
+            // 系统外部存储提供方对缺失文档可返回 null；只有完整列出父目录才确认删除。
+            if (uri.authority != "com.android.externalstorage.documents" || !DocumentsContract.isTreeUri(uri)) return false
+            val id = DocumentsContract.getDocumentId(uri)
+            val root = DocumentsContract.getTreeDocumentId(uri)
+            if (!id.startsWith(root.trimEnd('/') + "/")) return false
+            val parent = DocumentsContract.buildChildDocumentsUriUsingTree(uri, id.substringBeforeLast('/'))
+            return resolver.query(parent, columns, null, null, null)?.use {
+                while (it.moveToNext()) if (it.getString(0) == id) return false
+                !it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
+                    !it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
+            } == true
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return false
         }
-    } catch (cancelled: java.util.concurrent.CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        false // 提供方不可访问不等于目录已删除。
     }
 
-    /** 清单不可用时只保留仍在扫描根内、未确认删除且没有被其他扫描结果替代的旧 N2 条目。 */
+    /** 清单升级、回退或不可用都不能证明目录已删除；仅保留未被本轮识别结果替代的旧行。 */
     internal fun retainUnconfirmedN2Games(
         saved: List<ScanGame>,
         merged: List<ScanGame>,
         activeRoots: List<String>,
-        catalogAvailable: Boolean,
-        missingUris: Set<String> = emptySet(),
+        missingSaf: Set<String>,
+        missingFile: (String) -> Boolean = { java.nio.file.Files.notExists(File(it).toPath()) },
     ): List<ScanGame> {
-        if (catalogAvailable) return merged
         val seen = merged.mapTo(HashSet()) { it.uri }
         return merged + saved.filter { game ->
-            game.engine == EngineType.N2SYSTEM && game.uri !in seen && game.uri !in missingUris &&
-                activeRoots.any { isGameUnderRoot(it, game.uri) }
+            game.engine == EngineType.N2SYSTEM && game.uri !in seen &&
+                activeRoots.any { isGameUnderRoot(it, game.uri) } &&
+                if (game.uri.startsWith("/")) !missingFile(game.uri)
+                else game.uri !in missingSaf
         }
     }
 
@@ -364,8 +372,8 @@ object EngineScanner {
             val shiinaRioCatalog = ShiinaRioGameCatalog.load(context)
             val ageCatalog = AgeGameCatalog.load(context)
             val existing = GameLibraryFacade.loadGames(context)
-            val known = existing.mapTo(HashSet()) { it.uri }
-            val seen = HashSet<String>()
+            val known = incrementalPruneUris(existing)
+            val seen = existing.mapTo(HashSet()) { it.uri }
             val found = mutableListOf<ScanGame>()
             val maxDepth = AppSettingsStore.getScanDepth(context)
             GameLibraryFacade.loadRoots(context).forEach { root ->
@@ -387,7 +395,11 @@ object EngineScanner {
         }
     }
 
-    /** 增量遍历：目录已在库中（已知游戏）→ 剪枝；识别为新游戏 → 记录并停止下钻。 */
+    // N2 目录可能同时包含独立子游戏；旧行由 seen 去重，不剪掉子树。
+    internal fun incrementalPruneUris(existing: List<ScanGame>): HashSet<String> =
+        existing.filterNot { it.engine == EngineType.N2SYSTEM }.mapTo(HashSet()) { it.uri }
+
+    /** 增量遍历与全量遍历保持相同的 N2 下钻规则。 */
     private fun scanRootIncremental(
         context: Context,
         session: SafScanSession,
@@ -423,9 +435,9 @@ object EngineScanner {
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
             )
-            return
+            if (detected.engine != EngineType.N2SYSTEM) return
         }
-        // 未识别引擎：按 ROM 文件逐条入库（已存在的 ROM uri 由 known 剪枝），再递归子目录
+        // 未识别引擎或 N2：按 ROM 文件逐条入库（已存在的 ROM uri 由 known 剪枝），再递归子目录
         out.addAll(romGamesForSaf(children, findLocalCoverUri(children), known, dir.name))
         for (child in children) {
             if (child.isDirectory) {
@@ -517,6 +529,7 @@ object EngineScanner {
             children,
             session,
             if (level == 0) RuntimeModuleIndex.EMPTY else runtimeModules,
+            previousEngine = { GameLibraryFacade.findCachedGame(dir.uri.toString())?.engine },
         )
         if (detected.engine != EngineType.UNKNOWN) {
             val coverUri = findLocalCoverUri(children)
@@ -1029,7 +1042,7 @@ object EngineScanner {
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
             )
-            return
+            if (detected.engine != EngineType.N2SYSTEM) return
         }
         out.addAll(romGamesForFile(children, findLocalCoverUri(children), known, dir.name))
         children.filter { it.isDirectory }.forEach { child ->
@@ -1053,6 +1066,7 @@ object EngineScanner {
             dir,
             session,
             if (level == 0) RuntimeModuleIndex.EMPTY else runtimeModules,
+            previousEngine = { GameLibraryFacade.findCachedGame(dir.absolutePath)?.engine },
         )
         if (detected.engine != EngineType.UNKNOWN) {
             val coverUri = findLocalCoverUri(children)
@@ -1196,6 +1210,7 @@ object EngineScanner {
         dir: File,
         session: FileScanSession,
         runtimeModules: RuntimeModuleIndex = RuntimeModuleIndex.EMPTY,
+        previousEngine: () -> EngineType? = { null },
     ): Detection {
         val children = session.children(dir)
         matchRuntimeModule(
@@ -1219,6 +1234,7 @@ object EngineScanner {
             seenArchiveKind = { file -> SeenArchiveProbe.detect(file.length(), file::inputStream) },
             shiinaRioCatalog = session.shiinaRioCatalog,
             ageCatalog = session.ageCatalog,
+            previousEngine = previousEngine,
         )
     }
 
@@ -1226,6 +1242,7 @@ object EngineScanner {
         children: List<SafNode>,
         session: SafScanSession,
         runtimeModules: RuntimeModuleIndex = RuntimeModuleIndex.EMPTY,
+        previousEngine: () -> EngineType? = { null },
     ): Detection {
         matchRuntimeModule(
             entries = children.map { RuntimeModuleEntry(it.name, it.isDirectory) },
@@ -1249,6 +1266,7 @@ object EngineScanner {
             seenArchiveKind = session::detectSeenArchive,
             shiinaRioCatalog = session.shiinaRioCatalog,
             ageCatalog = session.ageCatalog,
+            previousEngine = previousEngine,
         )
     }
 
@@ -1285,6 +1303,7 @@ object EngineScanner {
         shiinaRioCatalog: ShiinaRioGameCatalog = ShiinaRioGameCatalog.EMPTY,
         ageCatalog: AgeGameCatalog = AgeGameCatalog.BUILTIN,
         n2Rules: ImpactoGameCatalog.Rules = N2SystemGameCatalog.rules,
+        previousEngine: () -> EngineType? = { null },
         arcHeadOf: (T) -> ByteArray? = headOf,
     ): Detection {
 
@@ -1831,6 +1850,8 @@ object EngineScanner {
         val isMajiro by lazy(LazyThreadSafetyMode.NONE) {
             hasMajiroStart || majiroArchives.any { MajiroArcProbe.matches(arcHeadOf(it)) }
         }
+        // 首次识别仍以精确清单为准；仅在重扫且旧包装仍匹配时保留可用入口。
+        val oldWrapper = if (isN2System && hasIndex) previousEngine() else null
         // Flash 包装目录：根目录 index.html/htm + 叶子目录（无子目录）+ 唯一顶层 SWF。
         // 必须排在通用 hasIndex -> WEB_OTHER 之前，但不得覆盖 Tyrano/RPGM/VN/Node 等既有判定，
         // 也不得抢走其后才判定的 KRKR/ONS/XSYS4/AGE 或 PSP/Switch ROM：
@@ -1844,7 +1865,8 @@ object EngineScanner {
             hasRootIndex && !hasChildDirectory && swfCount == 1 && ruffleSwf != null &&
             !hasTyranoDir && !hasRpgMvCore && !hasRpgMzCore && !hasVnData && !hasAppAsar &&
             xp3Files.isEmpty() && !hasStartupTjs && !hasConfigTjs &&
-            !hasOnsScript && !hasOnsArchive && !isSystem4 && ageDetection == null && !isMinori && !hasConsoleRomChild && !isMajiro && !isN2System
+            !hasOnsScript && !hasOnsArchive && !isSystem4 && ageDetection == null && !isMinori && !hasConsoleRomChild && !isMajiro &&
+            (!isN2System || oldWrapper == EngineType.RUFFLE)
         ) {
             return Detection(EngineType.RUFFLE, 88, ruffleSwf, RUFFLE_MODULE_ALIAS)
         }
@@ -1856,7 +1878,9 @@ object EngineScanner {
             val launchTarget = shiinaRioCatalog.launchTargetFor(shiinaRioTargetNames) ?: LAUNCH_TARGET_GAME_DIR
             return Detection(EngineType.SHIINARIO, 95, launchTarget, SHIINARIO_MODULE_ALIAS)
         }
-        if (hasIndex && !hasSystemNnnEntry && ageDetection == null && !isMinori && !isMajiro && !isN2System) {
+        if (hasIndex && !hasSystemNnnEntry && ageDetection == null && !isMinori && !isMajiro &&
+            (!isN2System || oldWrapper == EngineType.WEB_OTHER)
+        ) {
             return Detection(EngineType.WEB_OTHER, 70, LAUNCH_TARGET_GAME_DIR)
         }
         if (xp3Files.isNotEmpty() || hasStartupTjs || hasConfigTjs) {

@@ -20,17 +20,17 @@ class EngineScannerManualGameTest {
     )
 
     @Test
-    fun transientCatalogFailurePreservesOnlyMissingN2GamesUnderActiveRoots() {
+    fun catalogChangesKeepOnlyExistingN2GamesUnderActiveRoots() {
         val n2 = game("/games/one", EngineType.N2SYSTEM)
         val other = game("/games/other", EngineType.MAJIRO)
         val removed = game("/games-old/two", EngineType.N2SYSTEM)
         val saved = listOf(n2, other, removed)
         val roots = listOf("/games")
-        assertEquals(listOf(n2), EngineScanner.retainUnconfirmedN2Games(saved, emptyList(), roots, false))
-        assertTrue(EngineScanner.retainUnconfirmedN2Games(saved, emptyList(), roots, false, setOf(n2.uri)).isEmpty())
-        assertTrue(EngineScanner.retainUnconfirmedN2Games(saved, emptyList(), roots, true).isEmpty())
+        assertEquals(setOf(other.uri), EngineScanner.incrementalPruneUris(saved))
+        assertEquals(listOf(n2), EngineScanner.retainUnconfirmedN2Games(saved, emptyList(), roots, emptySet()) { false })
+        assertTrue(EngineScanner.retainUnconfirmedN2Games(saved, emptyList(), roots, emptySet()) { true }.isEmpty())
         val replacement = listOf(n2.copy(engine = EngineType.MAJIRO))
-        assertEquals(replacement, EngineScanner.retainUnconfirmedN2Games(saved, replacement, roots, false))
+        assertEquals(replacement, EngineScanner.retainUnconfirmedN2Games(saved, replacement, roots, emptySet()) { false })
     }
 
     @Test

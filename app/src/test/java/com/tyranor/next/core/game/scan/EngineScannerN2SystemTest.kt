@@ -71,13 +71,32 @@ class EngineScannerN2SystemTest {
         assertEquals(EngineType.KIRIKIRI, EngineScanner.detectEngine(fixture(noah + "data.xp3")).engine)
     }
 
-    private fun scan(files: Set<String>, rules: ImpactoGameCatalog.Rules) = EngineScanner.detectEngine(
+    private fun scan(
+        files: Set<String>,
+        rules: ImpactoGameCatalog.Rules,
+        previous: EngineType? = null,
+    ) = EngineScanner.detectEngine(
         children = fixture(files).listFiles().orEmpty().asIterable(),
         nameOf = { it.name },
         isDirectory = { it.isDirectory },
         childrenOf = { it.listFiles().orEmpty().asIterable() },
         n2Rules = rules,
+        previousEngine = { previous },
     )
+
+    @Test
+    fun rescanKeepsMatchingWrappersButNewDirectoriesPreferExactProfiles() {
+        val rules = requireNotNull(ImpactoHostProfiles.parse(
+            """{"profiles":[{"id":"new","name":"New","detect":{"allOf":["entry.npa"]}}]}"""
+        ))
+        val web = setOf("entry.npa", "index.html")
+        val flash = web + "game.swf"
+        assertEquals(EngineType.N2SYSTEM, scan(flash, rules).engine)
+        assertEquals(EngineType.WEB_OTHER, scan(web, rules, EngineType.WEB_OTHER).engine)
+        assertEquals(EngineType.RUFFLE, scan(flash, rules, EngineType.RUFFLE).engine)
+        assertEquals(EngineType.N2SYSTEM, scan(web, rules, EngineType.RUFFLE).engine)
+        assertEquals(EngineType.N2SYSTEM, scan(web - "index.html", rules, EngineType.WEB_OTHER).engine)
+    }
 
     @Test
     fun newHostProfileCanAddAnotherDirectoryAndExclusion() {

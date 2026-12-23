@@ -259,7 +259,7 @@ MAGES. 引擎（经开源重新实现项目 impacto）由外置 Impacto 宿主 A
 
 ### N2System 外置 APK 引擎模块
 
-- 扫描：按精确大小写匹配宿主 `tyn/profiles.json` 的 `detect.allOf` 条目，`noneOf` 命中的目录不算；规则优先取自已安装宿主（`tyn/profiles.json`），宿主未安装或内容不合格式时用内置表（当前只有 `ch-noah`）。精确匹配优先于通用网页与 Ruffle 包装，不覆盖 Majiro。全量扫描命中 N2System 后仍按深度扫描子目录；宿主缺失或清单不可用时，活动扫描根下未被重新识别且未确认删除的旧 N2System 条目保留到下次成功读取清单并重扫。
+- 扫描：按精确大小写匹配宿主 `tyn/profiles.json` 的 `detect.allOf` 条目，`noneOf` 命中的目录不算；规则优先取自已安装宿主（`tyn/profiles.json`），宿主未安装或内容不合格式时用内置表（当前只有 `ch-noah`）。首次精确匹配优先于通用网页与 Ruffle 包装，不覆盖 Majiro；重扫时保留仍匹配的原网页或 Ruffle 入口。全量和增量扫描命中 N2System 后仍按深度扫描子目录；清单变化或宿主缺失不删除历史条目，活动扫描根下未被重新识别的旧 N2System 条目仅在确认目录已删除后清除。
 - 表外尝试：仅在其他引擎均未命中时，不区分大小写要求根目录同时有 `cg.npa`、`system.npa` 和脚本（`nss.npa` 或 `nss/boot.nss`），排除根目录有 `script.mpk` 的目录。标题标注未验证，可按原游戏目录尝试启动，不保证可玩。
 - 启动：显式拉起 `com.tyranor.next.n2system` / `com.tyranor.next.n2system.N2SystemLaunchActivity`（Action `com.tyranor.next.n2system.action.RUN`，协议版本 1），下发游戏条目标识、显示名、规范化目录、界面语言与设置 JSON，需要共享存储访问；SAF 仅允许受信映射且规范路径位于所选树内，不使用第三方提供的 _data；游戏目录不接受 `content://`、`Android/data` 与 `Android/obb`。存档由宿主自行管理（通常在游戏目录的 `savedata/N2System/<profile-id>/`），主 App 不提供文件存档管理或 WebDAV 同步。
 - 设置：全局设置与单游戏逐项覆盖，可调画面拉伸、帧率上限（15 / 30 / 45 / 60）、交换手柄确认 / 取消键和渲染后端偏好（自动 / 优先 GLES3），随启动以 `SETTINGS_JSON` 下发，缺失或非法键按默认值处理。
