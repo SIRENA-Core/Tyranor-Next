@@ -2136,6 +2136,16 @@ private fun PerGameSettingsView(
                             )
                         }
                     }
+                    EngineType.IKURAGDL -> item {
+                        SectionCard(game.engine.displayName) {
+                            Text(
+                                stringResource(R.string.engine_settings_ikuragdl_module_description),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
                     EngineType.IMPACTO -> item {
                         SectionCard(game.engine.displayName) {
                             OverrideSwitch(

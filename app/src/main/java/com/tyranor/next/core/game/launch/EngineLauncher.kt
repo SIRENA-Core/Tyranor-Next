@@ -152,6 +152,7 @@ object EngineLauncher {
         EngineType.MINORI,
         EngineType.MAJIRO,
         EngineType.N2SYSTEM,
+        EngineType.IKURAGDL,
         // YURIS 走外置宿主；CatSystem2 经外置 Winlator（GAL 分组），引擎页条目点击进入引擎专属弹窗
         EngineType.YURIS,
         EngineType.CATSYSTEM2,

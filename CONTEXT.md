@@ -50,7 +50,7 @@ Siglus 之外同属一套底层运行库体系的三个软件渲染视觉小说�
 _Avoid_: 软渲染引擎、game_fb 引擎、siglus 族、siglus 引擎
 
 **外置 APK 引擎模块（External Engine Module）**:
-以独立 Android 应用形式分发、由用户另行安装的引擎运行时，用于承载 Ren'Py、RPG Maker RGSS、Ruffle（SWF / Flash）、MAGES.、N2System、AGE 与 Godot 3 / 4 等游戏，由固定包名与静态注册表管理，与动态发现的「第三方 APK 运行时模块」是两套体系。游戏由模块运行，主 App 管理扫描、安装状态、启动协议及 AGE、ShiinaRio、Majiro、YU-RIS、EasyRPG 和 Android 11 及以上 Ren’Py 的游戏目录存档；Ren’Py 8.5.0 与 8.5.3 为分别可选的同包名版本，设备上一次只能安装其中一版；Ren’Py 8.6 运行时也属于此类。
+以独立 Android 应用形式分发、由用户另行安装的引擎运行时，用于承载 Ren'Py、RPG Maker RGSS、Ruffle（SWF / Flash）、MAGES.、N2System、AGE、Ikura GDL 与 Godot 3 / 4 等游戏，由固定包名与静态注册表管理，与动态发现的「第三方 APK 运行时模块」是两套体系。游戏由模块运行，主 App 管理扫描、安装状态、启动协议及 AGE、ShiinaRio、Majiro、Ikura GDL、YU-RIS、EasyRPG 和 Android 11 及以上 Ren’Py 的游戏目录存档；Ren’Py 8.5.0 与 8.5.3 为分别可选的同包名版本，设备上一次只能安装其中一版；Ren’Py 8.6 运行时也属于此类。
 _Avoid_: 插件、引擎 DLC、第三方 APK 运行时模块（另一体系）
 
 **Godot 游戏包（Godot PCK）**:
@@ -87,6 +87,10 @@ _Avoid_: 与 AliceSoft System4（`XSYS4`）混淆、把 OpenMaidEngine 直接当
 **Majiro 引擎（EngineType.MAJIRO）**:
 以 Majiro ARC 归档或松散入口脚本识别的视觉小说引擎。游戏由[独立宿主](docs/Majiro宿主启动协议.md)运行，游戏目录中的 PC 格式存档由主 App 统一管理。
 _Avoid_: 按作品名判断兼容性、把宿主私有的中文还原信息当作游戏存档
+
+**Ikura GDL 引擎（EngineType.IKURAGDL）**:
+以 `GGD` + `ISF` 或 `DRSGRP` + `DRSSNR` 数据加已登记的 SUF `Key` 识别的视觉小说引擎。游戏由独立宿主 `com.tyranor.next.ikuragdl` 运行，游戏目录 `savedata/` 中的存档由主 App 统一管理。
+_Avoid_: 把只有数据文件、`Key` 未登记的目录当作受支持游戏
 
 **Minori 引擎（EngineType.MINORI）**:
 minori（Musica / PAZ）视觉小说引擎，扫描层按根目录 `scr.paz` + 至少 2 个伴生核心 `.paz` 封包与 PAZ（v1+ / v0）头部结构通用识别；由独立外置宿主 APK `com.tyranor.next.minori`（`SIRENA-Core/Tyranor-Next-Minori` 承载 ReMinori）运行，主 App 不维护作品清单，按[启动协议](docs/Minori宿主启动协议.md)启动，能否运行由宿主判定。

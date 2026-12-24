@@ -1040,6 +1040,7 @@
     <string name="external_majiro_module_name">Majiro</string>
     <string name="external_n2system_requires_android_11">N2System 外部モジュールには Android 11 以降が必要です。</string>
     <string name="external_n2system_module_name">N2System</string>
+    <string name="external_ikuragdl_module_name">Ikura GDL</string>
     <string name="engine_settings_minori_title">Minori エンジン設定</string>
     <string name="engine_settings_majiro_title">Majiro エンジン設定</string>
     <string name="engine_settings_minori_card">Minori 外部モジュール</string>
@@ -1049,6 +1050,7 @@
     <string name="engine_settings_n2system_swap">ゲームパッドの決定とキャンセルを入れ替える</string>
     <string name="engine_settings_n2system_gles">OpenGL ES 3 を優先</string>
     <string name="engine_settings_n2system_module_description">N2System 外部モジュールを更新した後に再スキャンすると、新たに対応したゲームを検出できます。</string>
+    <string name="engine_settings_ikuragdl_module_description">セーブデータはゲームフォルダー内の savedata フォルダーに保存されます。Ikura GDL 外部モジュールには現在、調整できる設定はありません。</string>
     <string name="engine_settings_host_runtime">ゲーム設定</string>
     <string name="engine_settings_host_follow_game">ゲーム内の設定に従う</string>
     <string name="engine_settings_minori_restore_follow_game">ゲーム内の設定に戻す</string>

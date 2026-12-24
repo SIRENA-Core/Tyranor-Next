@@ -35,6 +35,7 @@
         <package android:name="com.tyranor.next.minori" />
         <package android:name="com.tyranor.next.majiro" />
         <package android:name="com.tyranor.next.n2system" />
+        <package android:name="com.tyranor.next.ikuragdl" />
         <!-- 外置主机模拟器跳转目标（安装探测 + 显式组件启动） -->
         <package android:name="org.ppsspp.ppsspp" />
         <package android:name="dev.eden.eden_emulator" />

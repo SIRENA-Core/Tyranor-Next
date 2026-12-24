@@ -32,6 +32,7 @@ class ExternalEngineModuleRegistryTest {
             N2SystemExternalEngineModule to ("N2System" to "v"),
             MajiroExternalEngineModule to ("Majiro" to "v"),
             MinoriExternalEngineModule to ("Minori" to "v"),
+            IkuraExternalEngineModule to ("IkuraGDL" to "v"),
         )
         val modules = ExternalEngineModuleRegistry.modules
         assertEquals(releases.keys, modules.filter { it.updateSource != null }.toSet())
@@ -48,7 +49,8 @@ class ExternalEngineModuleRegistryTest {
                 assertEquals(prefix, module.updateSource?.tagPrefix)
                 assertEquals(page, target.url(ExternalModuleAction.Update, sdk = 30))
                 assertEquals(
-                    "$page/latest/download/Tyranor-Next-$name.apk",
+                    // Ikura GDL 尚无正式发布，直链会 404。
+                    if (module == IkuraExternalEngineModule) page else "$page/latest/download/Tyranor-Next-$name.apk",
                     target.url(ExternalModuleAction.Install, sdk = 30),
                 )
             }

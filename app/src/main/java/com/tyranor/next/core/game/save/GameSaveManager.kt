@@ -10,6 +10,7 @@ import com.core.nativeplugin.NativeRuntimePack
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.engine.external.AgeExternalEngineModule
+import com.tyranor.next.core.engine.external.IkuraExternalEngineModule
 import com.tyranor.next.core.engine.external.MajiroExternalEngineModule
 import com.tyranor.next.core.engine.external.ShiinaRioExternalEngineModule
 import com.tyranor.next.core.engine.external.ShiinaRioHostContract
@@ -247,6 +248,9 @@ class GameSaveManager(private val context: Context) {
         if (game.engine == EngineType.SHIINARIO) {
             return shiinaRioSaveLocation(resolveGameDirectory(game)?.let(::File), ::checkedSyncDirectory)
         }
+        if (game.engine == EngineType.IKURAGDL) {
+            return ikuraSaveLocation(resolveGameDirectory(game)?.let(::File), ::checkedSyncDirectory)
+        }
         if (requiresPhysicalSaveHandoff(game.engine)) {
             return majiroSaveLocation(resolveGameDirectory(game)?.let(::File), game.uri, ::checkedSyncDirectory)
         }
@@ -336,8 +340,8 @@ class GameSaveManager(private val context: Context) {
                 }
             }
             EngineType.VN, EngineType.WEB_OTHER, EngineType.RPGMAKER,
-            // AGE、ShiinaRio、Majiro 和 Ren'Py 在前面解析外置宿主的游戏内存档。
-            EngineType.AGE, EngineType.SHIINARIO, EngineType.MAJIRO,
+            // AGE、ShiinaRio、Majiro、Ikura GDL 和 Ren'Py 在前面解析外置宿主的游戏内存档。
+            EngineType.AGE, EngineType.SHIINARIO, EngineType.MAJIRO, EngineType.IKURAGDL,
             EngineType.RENPY,
             // RUFFLE 在函数开头已提前返回（外置模块无 App 可管理的文件存档接口），此分支仅为 when 完备性
             EngineType.RUFFLE, EngineType.GODOT3, EngineType.GODOT4, EngineType.N2SYSTEM,
@@ -1429,7 +1433,8 @@ class GameSaveManager(private val context: Context) {
             EngineType.KIRIKIRI, EngineType.ONS, EngineType.TYRANO, EngineType.RPG_MV, EngineType.RPG_MZ,
             EngineType.ARTEMIS, EngineType.SIGLUS, EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2,
             EngineType.FVP, EngineType.XSYS35, EngineType.XSYS4, EngineType.YURIS, EngineType.ETHORNELL,
-            EngineType.CMVS, EngineType.SYSTEMNNN, EngineType.EASYRPG, EngineType.AGE, EngineType.SHIINARIO, EngineType.MAJIRO, EngineType.SOFTPAL -> true
+            EngineType.CMVS, EngineType.SYSTEMNNN, EngineType.EASYRPG, EngineType.AGE, EngineType.SHIINARIO, EngineType.MAJIRO, EngineType.IKURAGDL,
+            EngineType.SOFTPAL -> true
             else -> false
         }
 
@@ -1443,6 +1448,9 @@ class GameSaveManager(private val context: Context) {
             externalHostSaveLocation(
                 gameRoot, ShiinaRioHostContract.SAVE_DIRECTORY, ShiinaRioExternalEngineModule::isValidGameDirectory, checkRoot,
             )
+
+        internal fun ikuraSaveLocation(gameRoot: File?, checkRoot: (File) -> File): SaveLocation =
+            externalHostSaveLocation(gameRoot, "savedata", IkuraExternalEngineModule::isValidGameDirectory, checkRoot)
 
         internal fun majiroSaveLocation(gameRoot: File?, gameUri: String, checkRoot: (File) -> File): SaveLocation =
             externalHostSaveLocation(
@@ -1967,7 +1975,7 @@ class GameSaveManager(private val context: Context) {
          * 可能带语义，剥离会改变文件结构；其余引擎原样返回 [extracted]。
          */
         internal fun unwrapOuterDirs(extracted: File, engine: EngineType): File {
-            if (engine == EngineType.MAJIRO) {
+            if (engine == EngineType.MAJIRO || engine == EngineType.IKURAGDL) {
                 fun onlyDirectory(parent: File): File? = parent.listFiles()?.singleOrNull()
                     ?.takeIf { !java.nio.file.Files.isSymbolicLink(it.toPath()) && it.isDirectory }
                 val outer = onlyDirectory(extracted) ?: return extracted

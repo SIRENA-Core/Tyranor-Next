@@ -16,7 +16,7 @@ internal object GameTitleMigration {
     private val useScanner = setOf(
         EngineType.IMPACTO, EngineType.AGE, EngineType.XSYS4, EngineType.XSYS35, EngineType.SIGLUS,
         EngineType.RUNTIME_MODULE, EngineType.PSP, EngineType.NINTENDO_SWITCH, EngineType.RUFFLE,
-        EngineType.UNKNOWN, EngineType.SYSTEMNNN,
+        EngineType.UNKNOWN, EngineType.SYSTEMNNN, EngineType.IKURAGDL,
     )
 
     internal fun restoreOriginal(game: ScanGame, directoryName: String): ScanGame {

@@ -70,6 +70,7 @@ fun EngineType.graphicsFamily(): GraphicsFamily? = when (this) {
     EngineType.MINORI,
     EngineType.MAJIRO,
     EngineType.N2SYSTEM,
+    EngineType.IKURAGDL,
     EngineType.PC,
     EngineType.ANDROID_APP,
     EngineType.PSP,

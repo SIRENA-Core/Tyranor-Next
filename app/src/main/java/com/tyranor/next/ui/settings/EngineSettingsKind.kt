@@ -39,7 +39,7 @@ enum class EngineSettingsKind(@param:StringRes val titleRes: Int) {
 
 /**
  * 引擎页条目对应的全局引擎设置页；返回 null 表示该引擎没有全局设置入口
- * （Switch / 第三方运行时模块 / 安卓游戏 / 未知引擎）。
+ * （Switch / 第三方运行时模块 / 安卓游戏 / Ikura GDL / 未知引擎）。
  */
 internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = when (engine) {
     EngineType.KIRIKIRI -> EngineSettingsKind.KRKR
@@ -73,6 +73,7 @@ internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = whe
     EngineType.PC,
     EngineType.NINTENDO_SWITCH,
     EngineType.RUNTIME_MODULE,
+    EngineType.IKURAGDL,
     EngineType.ANDROID_APP,
     EngineType.UNKNOWN,
     -> null

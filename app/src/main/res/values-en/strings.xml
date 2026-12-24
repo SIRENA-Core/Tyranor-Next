@@ -1040,6 +1040,7 @@
     <string name="external_majiro_module_name">Majiro</string>
     <string name="external_n2system_requires_android_11">The N2System module requires Android 11 or later.</string>
     <string name="external_n2system_module_name">N2System</string>
+    <string name="external_ikuragdl_module_name">Ikura GDL</string>
     <string name="engine_settings_minori_title">Minori engine settings</string>
     <string name="engine_settings_majiro_title">Majiro engine settings</string>
     <string name="engine_settings_minori_card">Minori external module</string>
@@ -1049,6 +1050,7 @@
     <string name="engine_settings_n2system_swap">Swap gamepad confirm and cancel</string>
     <string name="engine_settings_n2system_gles">Prefer OpenGL ES 3</string>
     <string name="engine_settings_n2system_module_description">After updating the N2System module, scan again to find newly supported games.</string>
+    <string name="engine_settings_ikuragdl_module_description">Saves are stored in the savedata folder inside the game directory. The Ikura GDL external module currently has no adjustable settings.</string>
     <string name="engine_settings_host_runtime">Game settings</string>
     <string name="engine_settings_host_follow_game">Follow in-game setting</string>
     <string name="engine_settings_minori_restore_follow_game">Restore in-game setting</string>

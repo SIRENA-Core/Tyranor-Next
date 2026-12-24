@@ -1040,6 +1040,7 @@
     <string name="external_majiro_module_name">Majiro</string>
     <string name="external_n2system_requires_android_11">N2System 外置模块需要 Android 11 或更高版本。</string>
     <string name="external_n2system_module_name">N2System</string>
+    <string name="external_ikuragdl_module_name">Ikura GDL</string>
     <string name="engine_settings_minori_title">Minori 引擎设置</string>
     <string name="engine_settings_majiro_title">Majiro 引擎设置</string>
     <string name="engine_settings_minori_card">Minori 外置模块</string>
@@ -1049,6 +1050,7 @@
     <string name="engine_settings_n2system_swap">交换手柄确认 / 取消键</string>
     <string name="engine_settings_n2system_gles">优先 OpenGL ES 3</string>
     <string name="engine_settings_n2system_module_description">更新 N2System 外置模块后，重新扫描即可识别模块新增的游戏。</string>
+    <string name="engine_settings_ikuragdl_module_description">存档位于游戏目录的 savedata 文件夹。Ikura GDL 外置模块目前没有可调整的设置。</string>
     <string name="engine_settings_host_runtime">游戏设置</string>
     <string name="engine_settings_host_follow_game">跟随游戏内设置</string>
     <string name="engine_settings_minori_restore_follow_game">恢复跟随游戏内设置</string>

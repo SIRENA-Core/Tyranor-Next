@@ -36,6 +36,7 @@ internal fun requiresExternalSaveExitConfirmation(
     engine == EngineType.EASYRPG ||
     engine == EngineType.AGE ||
     engine == EngineType.MAJIRO ||
+    engine == EngineType.IKURAGDL ||
     engine == EngineType.SHIINARIO ||
     (engine == EngineType.RENPY && sdkInt >= Build.VERSION_CODES.R)
 

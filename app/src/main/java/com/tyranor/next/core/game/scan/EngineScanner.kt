@@ -118,6 +118,7 @@ object EngineScanner {
         val runtimeModules = RuntimeModuleRegistry.scanIndex(context.applicationContext)
         // MAGES. 识别规则同样在开始时从已安装的宿主读取一次。
         ImpactoGameCatalog.refresh(context)
+        IkuraGameCatalog.refresh(context)
         val previous = ScanHistory(existing, n2Rules = N2SystemGameCatalog.refresh(context))
         val shiinaRioCatalog = ShiinaRioGameCatalog.load(context)
         val ageCatalog = AgeGameCatalog.load(context)
@@ -479,6 +480,7 @@ object EngineScanner {
         val runtimeModules = RuntimeModuleRegistry.scanIndex(context.applicationContext)
         return runInterruptible(Dispatchers.IO) {
             ImpactoGameCatalog.refresh(context)
+            IkuraGameCatalog.refresh(context)
             val n2Rules = N2SystemGameCatalog.refresh(context)
             val shiinaRioCatalog = ShiinaRioGameCatalog.load(context)
             val ageCatalog = AgeGameCatalog.load(context)
@@ -566,6 +568,7 @@ object EngineScanner {
         val runtimeModules = RuntimeModuleRegistry.scanIndex(context.applicationContext)
         return runInterruptible(Dispatchers.IO) {
             ImpactoGameCatalog.refresh(context)
+            IkuraGameCatalog.refresh(context)
             val n2Rules = N2SystemGameCatalog.refresh(context)
             scanRootInternal(
                 context.applicationContext, rootUriStr, maxDepth, runtimeModules,
@@ -1064,6 +1067,7 @@ object EngineScanner {
     /** 与 MinoriExternalEngineModule.defaultAlias 同值。 */
     internal const val MAJIRO_MODULE_ALIAS = "internal.majiro"
     internal const val N2SYSTEM_MODULE_ALIAS = "internal.n2system"
+    internal const val IKURAGDL_MODULE_ALIAS = "internal.ikuragdl"
     private const val MINORI_MODULE_ALIAS = "internal.minori"
 
     private fun detectRenpyVersionIfNeeded(
@@ -1429,6 +1433,7 @@ object EngineScanner {
         seenArchiveKind: (T) -> EngineType? = { null },
         shiinaRioCatalog: ShiinaRioGameCatalog = ShiinaRioGameCatalog.EMPTY,
         ageCatalog: AgeGameCatalog = AgeGameCatalog.BUILTIN,
+        ikuraCatalog: IkuraGameCatalog = IkuraGameCatalog.current,
         n2Rules: ImpactoGameCatalog.Rules = N2SystemGameCatalog.rules,
         previousEngine: () -> EngineType? = { null },
         sdk: Int = Build.VERSION.SDK_INT,
@@ -1533,6 +1538,7 @@ object EngineScanner {
         var sys4IniNode: T? = null
         var hasAgeAlf = false
         val n2Files = HashSet<String>()
+        val ikuraFiles = HashMap<String, T>()
         var hasMajiroStart = false
         val majiroArchives = mutableListOf<T>()
         val minoriCorePazNodes = mutableMapOf<String, MutableList<T>>()
@@ -1654,6 +1660,7 @@ object EngineScanner {
             }
             if (rel.isEmpty()) {
                 n2Files.add(nameOf(entry))
+                if (lower in IKURAGDL_DATA_NAMES || lower.endsWith(".suf")) ikuraFiles[lower] = entry
                 if (lower == "start.mjo") hasMajiroStart = true
                 if (lower.endsWith(".arc")) majiroArchives.add(entry)
                 if (lower == "rio.ini") hasRioIni = true
@@ -1971,6 +1978,8 @@ object EngineScanner {
         } else {
             null
         }
+        // Ikura GDL：与 AGE 同理，先算出结果作为网页类判定的护栏。只认作品表内的 Key，其余目录上游无法运行。
+        val ikuraProfile = ikuraCatalog.match(ikuraFiles, headOf)
         // Minori：与 AGE 同理，先算出结果作为网页类判定的护栏（汉化版常附带网页说明），最终返回仍排在所有既有引擎之后。
         val isMinori = MinoriPazProbe.isValidMinoriDirectory(minoriCorePazNodes, headOf, sizeOf, lengthUpTo)
         val isN2System = N2SystemGameCatalog.matches(n2Files, n2Rules)
@@ -1997,7 +2006,7 @@ object EngineScanner {
             hasRootIndex && !hasChildDirectory && swfCount == 1 && ruffleSwf != null &&
             !hasTyranoDir && !hasRpgMvCore && !hasRpgMzCore && !hasVnData && !hasAppAsar &&
             xp3Files.isEmpty() && !hasStartupTjs && !hasConfigTjs &&
-            !hasOnsScript && !hasOnsArchive && !isSystem4 && ageDetection == null && !isMinori && !hasConsoleRomChild && !isMajiro &&
+            !hasOnsScript && !hasOnsArchive && !isSystem4 && ageDetection == null && ikuraProfile == null && !isMinori && !hasConsoleRomChild && !isMajiro &&
             (!preferN2 || oldEngine == EngineType.RUFFLE)
         ) {
             return Detection(EngineType.RUFFLE, 88, ruffleSwf, RUFFLE_MODULE_ALIAS)
@@ -2010,7 +2019,7 @@ object EngineScanner {
             val launchTarget = shiinaRioCatalog.launchTargetFor(shiinaRioTargetNames) ?: LAUNCH_TARGET_GAME_DIR
             return Detection(EngineType.SHIINARIO, 95, launchTarget, SHIINARIO_MODULE_ALIAS)
         }
-        if (hasIndex && !hasSystemNnnEntry && ageDetection == null && !isMinori && !isMajiro &&
+        if (hasIndex && !hasSystemNnnEntry && ageDetection == null && ikuraProfile == null && !isMinori && !isMajiro &&
             (!preferN2 || oldEngine == EngineType.WEB_OTHER)
         ) {
             return Detection(EngineType.WEB_OTHER, 70, LAUNCH_TARGET_GAME_DIR)
@@ -2048,6 +2057,9 @@ object EngineScanner {
         }
         if (ageDetection != null) {
             return ageDetection
+        }
+        if (ikuraProfile != null) {
+            return Detection(EngineType.IKURAGDL, 96, ikuraProfile.id, IKURAGDL_MODULE_ALIAS, titleHint = ikuraProfile.title)
         }
         // Impacto：排在所有既有引擎之后；launchTarget 保存 profile id（`-g` 参数）。
         // 同一份数据有多个语言变体（Windows／Steam 版）时，这里取默认变体并带上全部候选，由 scanLaunchTarget 按偏好选。
@@ -2134,6 +2146,9 @@ object EngineScanner {
     private val SOFTPAL_LEGACY_DAT_NAMES = setOf(
         "file.dat", "text.dat", "mem.dat", "point.dat",
     )
+
+    /** Ikura GDL 数据文件，两两成组，见 [IkuraGameCatalog.match]。 */
+    private val IKURAGDL_DATA_NAMES = setOf("ggd", "isf", "drsgrp", "drssnr")
 
     private val UNKNOWN_DETECTION = Detection(EngineType.UNKNOWN, 0, "")
 
