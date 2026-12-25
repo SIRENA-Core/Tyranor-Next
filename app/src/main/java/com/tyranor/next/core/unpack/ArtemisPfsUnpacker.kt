@@ -5,7 +5,9 @@ import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -172,7 +174,7 @@ object ArtemisPfsUnpacker {
         return runCatching {
             val bytes = systemIni.readBytes()
             val charset = detectSystemIniCharset(bytes)
-            val text = String(bytes, charset)
+            val text = decodeSystemIni(bytes, charset)
             val patched = if (settings.hasOverrides()) {
                 ensureAndroidCompatibilityDefaults(patchAndroidSection(text, settings))
             } else {
@@ -393,7 +395,7 @@ object ArtemisPfsUnpacker {
         try {
             val bytes = file.readBytes()
             val charset = detectSystemIniCharset(bytes)
-            val text = String(bytes, charset)
+            val text = decodeSystemIni(bytes, charset)
             val rewritten = buildAndroidOnlySystemIni(text)
             file.writeText(rewritten, Charsets.UTF_8)
             logInfo("patched system.ini (Android-only) ${file.path}")
@@ -520,15 +522,12 @@ object ArtemisPfsUnpacker {
 
     private fun readBootPath(systemIni: File): String? {
         if (!systemIni.isFile) return null
-        val lines = runCatching { systemIni.readLines(UTF_8) }
-            .getOrElse {
-                runCatching { systemIni.readLines(Charsets.ISO_8859_1) }.getOrNull()
-            }
-            ?: return null
+        val bytes = runCatching { systemIni.readBytes() }.getOrNull() ?: return null
+        val text = decodeSystemIni(bytes, detectSystemIniCharset(bytes))
         var section = ""
         var androidBoot: String? = null
         var firstBoot: String? = null
-        for (raw in lines) {
+        for (raw in text.split('\n')) {
             val line = raw.substringBefore(';').trim()
             if (line.isEmpty()) continue
             if (line.startsWith("[") && line.endsWith("]")) {
@@ -769,12 +768,19 @@ object ArtemisPfsUnpacker {
         ) {
             return UTF_8
         }
-        val utf8 = runCatching { String(bytes, UTF_8) }.getOrNull()
-        if (utf8 != null && Regex("(?im)^\\s*CHARSET\\s*=\\s*UTF-?8\\s*$").containsMatchIn(utf8)) {
-            return UTF_8
-        }
+        val utf8 = runCatching {
+            UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        }.getOrNull()
+        if (utf8 != null) return UTF_8
         return runCatching { Charset.forName("Shift_JIS") }.getOrDefault(UTF_8)
     }
+
+    private fun decodeSystemIni(bytes: ByteArray, charset: Charset): String =
+        String(bytes, charset).removePrefix("\uFEFF")
 
     private fun readM(raf: RandomAccessFile): Int {
         val b0 = raf.read()
