@@ -527,7 +527,7 @@ object ArtemisPfsUnpacker {
         var section = ""
         var androidBoot: String? = null
         var firstBoot: String? = null
-        for (raw in text.split('\n')) {
+        for (raw in text.lineSequence()) {
             val line = raw.substringBefore(';').trim()
             if (line.isEmpty()) continue
             if (line.startsWith("[") && line.endsWith("]")) {
@@ -780,7 +780,7 @@ object ArtemisPfsUnpacker {
     }
 
     private fun decodeSystemIni(bytes: ByteArray, charset: Charset): String =
-        String(bytes, charset).removePrefix("\uFEFF")
+        String(bytes, charset).removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
 
     private fun readM(raf: RandomAccessFile): Int {
         val b0 = raf.read()

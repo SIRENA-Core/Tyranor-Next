@@ -90,6 +90,38 @@ class ArtemisPfsUnpackerTest {
     }
 
     @Test
+    fun needsBasePatchReadsBootPathWithCrLineEndings() {
+        val ini = "[ANDROID]\rCHARSET = UTF-8\rBOOT = system/日本語/first.iet\r"
+        File(folder.root, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+        File(folder.root, "data.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37))
+        listOf("system/日本語/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
+            File(folder.root, it).apply {
+                parentFile?.mkdirs()
+                writeText("stub")
+            }
+        }
+
+        assertFalse(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+    }
+
+    @Test
+    fun applyAndroidSettingsWithCrLineEndingsKeepsSingleAndroidSection() {
+        val ini = "[ANDROID]\rWIDTH = 1280\rHEIGHT = 720\r[WINDOWS]\rWIDTH = 1600\r"
+        File(folder.root, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+
+        assertTrue(
+            ArtemisPfsUnpacker.applyAndroidSettings(
+                folder.root.absolutePath,
+                ArtemisPfsUnpacker.AndroidSettings(resolution = "1920x1080"),
+            ),
+        )
+
+        val result = File(folder.root, "system.ini").readText(Charsets.UTF_8)
+        assertEquals(1, result.lines().count { it.trim() == "[ANDROID]" })
+        assertTrue(result.contains("WIDTH = 1920"))
+    }
+
+    @Test
     fun applyAndroidSettingsKeepsShiftJisContentIntact() {
         val sjis = Charset.forName("Shift_JIS")
         val originalIni = "[ANDROID]\n; 日本語コメント\nWIDTH = 1280\n"
