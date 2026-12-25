@@ -28,10 +28,11 @@ class ArtemisPfsUnpackerTest {
             ),
         )
 
-        val result = File(folder.root, "system.ini").readBytes().toString(Charsets.UTF_8)
-        assertFalse(result.contains("\uFEFF"))
-        assertEquals(1, result.lines().count { it.trim() == "[ANDROID]" })
-        val androidStart = result.lines().indexOfFirst { it.trim() == "[ANDROID]" }
+        val resultBytes = File(folder.root, "system.ini").readBytes()
+        assertTrue(resultBytes.take(3).toByteArray().contentEquals(utf8Bom))
+        val result = String(resultBytes, Charsets.UTF_8)
+        assertEquals(1, result.lines().count { it.trim().removePrefix("\uFEFF") == "[ANDROID]" })
+        val androidStart = result.lines().indexOfFirst { it.trim().removePrefix("\uFEFF") == "[ANDROID]" }
         val nextHeader = result.lines().drop(androidStart + 1).indexOfFirst { it.trim().startsWith("[") }
         val androidLines = if (nextHeader < 0) {
             result.lines().subList(androidStart + 1, result.lines().size)

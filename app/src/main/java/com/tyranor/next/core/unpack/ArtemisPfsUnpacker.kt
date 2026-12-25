@@ -183,7 +183,7 @@ object ArtemisPfsUnpacker {
             if (patched != text) {
                 val temp = Files.createTempFile(dir.toPath(), ".system-", ".tmp")
                 try {
-                    temp.toFile().writeText(patched, charset)
+                    temp.toFile().writeText(if (hasUtf8Bom(bytes)) "\uFEFF$patched" else patched, charset)
                     Files.move(temp, systemIni.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 } finally {
                     Files.deleteIfExists(temp)
@@ -761,11 +761,7 @@ object ArtemisPfsUnpacker {
     }
 
     private fun detectSystemIniCharset(bytes: ByteArray): Charset {
-        if (bytes.size >= 3 &&
-            bytes[0] == 0xEF.toByte() &&
-            bytes[1] == 0xBB.toByte() &&
-            bytes[2] == 0xBF.toByte()
-        ) {
+        if (hasUtf8Bom(bytes)) {
             return UTF_8
         }
         val utf8 = runCatching {
@@ -778,6 +774,12 @@ object ArtemisPfsUnpacker {
         if (utf8 != null) return UTF_8
         return runCatching { Charset.forName("Shift_JIS") }.getOrDefault(UTF_8)
     }
+
+    private fun hasUtf8Bom(bytes: ByteArray): Boolean =
+        bytes.size >= 3 &&
+            bytes[0] == 0xEF.toByte() &&
+            bytes[1] == 0xBB.toByte() &&
+            bytes[2] == 0xBF.toByte()
 
     private fun decodeSystemIni(bytes: ByteArray, charset: Charset): String =
         String(bytes, charset).removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
