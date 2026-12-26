@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 修复 Artemis `system.ini` 含 UTF-8 BOM 时首段识别失败而重复写入段或丢失原分辨率、未显式声明 UTF-8 时被误判为 Shift-JIS 导致非 ASCII 内容损坏，以及 Shift-JIS 的 `BOOT` 路径含日文时被误判为缺启动文件而重写 `system.ini` 的问题。
 - 新增 AI5WIN 外置 APK 引擎模块（[Tyranor-Next-AI5WIN](https://github.com/SIRENA-Core/Tyranor-Next-AI5WIN) v0.1.2 起，`versionCode` ≥ 3）：扫描按 ai5-sdl2 的 `AI5WIN.INI` / `AI5ENG.INI` / `syuusaku.ini` / `aiwin.ini` 与封包特征识别，并从 `TITLE`（含 Shift_JIS）推断 `--game` 档案；接入统一获取、安装检测与更新检查（固定直链 `Tyranor-Next-AI5WIN.apk`）。启动下发 `GAME_DIR` / 可选 `GAME` 并按宿主签名证书校验发布者（拒绝同包名非官方 APK），共享存储由宿主引导授权；存档写游戏目录，不提供统一存档管理或引擎设置。
 
 - 在 KRKR 全局引擎设置中新增「内核切换与更新」二级页：展示最近三个包含 `libkrkrwgpu3.so` 的 Release 及其 SHA-256，选中并确定后后台下载，校验一致即切换到用户下载内核，下载中可取消；APK 内置内核保留，「确定」下方同样式的「还原内核」按钮可恢复默认自带内核并提示「内核已恢复默认自带」，切换在下次启动游戏时生效。
