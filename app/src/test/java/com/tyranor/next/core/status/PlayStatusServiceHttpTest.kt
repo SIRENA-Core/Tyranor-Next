@@ -15,7 +15,11 @@ import com.tyranor.next.core.net.HttpJsonResult
 import com.tyranor.next.core.net.testHttpRoundTrip
 import com.tyranor.next.testing.AuthAndCoverTestStubsRule
 import com.tyranor.next.testing.InMemoryPreferencesContext
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -606,5 +610,593 @@ class PlayStatusServiceHttpTest {
         assertEquals(PlayStatusError.AUTH_SESSION_CHANGED, failure.error)
         assertFalse(failure.diagnosticOwnedByAuth)
         assertNull(PlayStatusService.diagnosticFailureCode(failure))
+    }
+
+    @Test
+    fun nextMoePlaytimeReadWriteDeleteAndErrorSemanticsMatchSpec() {
+        val future = System.currentTimeMillis() + 3_600_000L
+        assertTrue(NextMoeAuthStore.saveTokens(context, "nm_valid", "nm_refresh", future))
+
+        val seen = mutableListOf<Triple<String, String, String?>>()
+        testHttpRoundTrip = { url, method, body, _ ->
+            seen.add(Triple(method, url, body))
+            when {
+                method == "GET" && url.contains("/v2/me/work-records/207379") -> HttpJsonResult(
+                    200,
+                    JSONObject()
+                        .put("object", "work_record")
+                        .put("work_id", "207379")
+                        .put("work_state", JSONObject().put("state", "doing").put("completion", "main"))
+                        .put("playtime", JSONObject().put("object", "playtime").put("minutes", 720)),
+                )
+                method == "PUT" && url.contains("/v2/me/playtimes/207379") -> HttpJsonResult(
+                    200,
+                    JSONObject().put("object", "playtime").put("work_id", "207379").put("minutes", JSONObject(body!!).getInt("minutes")),
+                )
+                method == "DELETE" && url.contains("/v2/me/playtimes/207379") -> HttpJsonResult(204, null)
+                else -> HttpJsonResult(404, JSONObject().put("code", "NOT_FOUND"))
+            }
+        }
+
+        val record = PlayStatusService.readNextMoeStatus(context, "207379")
+        assertEquals(
+            PlayStatusService.NextMoeStatus(exists = true, state = "doing", completion = "main", playtimeMinutes = 720),
+            record,
+        )
+        assertEquals(900, PlayStatusService.writeNextMoePlaytime(context, "207379", 900))
+        assertEquals(900, JSONObject(seen.first { it.first == "PUT" }.third!!).getInt("minutes"))
+        assertEquals(0, PlayStatusService.writeNextMoePlaytime(context, "207379", 0))
+        PlayStatusService.deleteNextMoePlaytime(context, "207379")
+        assertTrue(seen.any { it.first == "DELETE" && it.second.endsWith("/v2/me/playtimes/207379") })
+
+        // PUT 204 放行空体并返回写入值；GET 204 与 200 非 JSON 劫持页/畸形 JSON 均按网络档拒绝
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(204, null) }
+        assertEquals(120, PlayStatusService.writeNextMoePlaytime(context, "207379", 120))
+        assertEquals(
+            PlayStatusError.NEXTMOE_NETWORK,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.readNextMoeStatus(context, "207379")
+            }.error,
+        )
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(200, null) }
+        assertEquals(
+            PlayStatusError.NEXTMOE_NETWORK,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeNextMoePlaytime(context, "207379", 120)
+            }.error,
+        )
+        assertEquals(
+            PlayStatusError.NEXTMOE_NETWORK,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.deleteNextMoePlaytime(context, "207379")
+            }.error,
+        )
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(200, JSONObject()) }
+        assertEquals(
+            PlayStatusError.NEXTMOE_NETWORK,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeNextMoePlaytime(context, "207379", 120)
+            }.error,
+        )
+
+        // DELETE 404 NOT_FOUND 按幂等清除成功；404 ENTITY_DELETED / 410 / 429 正确分档
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(404, JSONObject().put("code", "NOT_FOUND")) }
+        PlayStatusService.deleteNextMoePlaytime(context, "207379")
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(404, JSONObject().put("code", "ENTITY_DELETED")) }
+        assertEquals(
+            PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.deleteNextMoePlaytime(context, "207379")
+            }.error,
+        )
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(410, null) }
+        assertEquals(
+            PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.deleteNextMoePlaytime(context, "207379")
+            }.error,
+        )
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(429, null) }
+        assertEquals(
+            PlayStatusError.NEXTMOE_RATE_LIMITED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.deleteNextMoePlaytime(context, "207379")
+            }.error,
+        )
+
+        // PUT /v2/me/playtimes/{id} 422 VALIDATION_FAILED -> NEXTMOE_VALIDATION_FAILED
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(422, JSONObject().put("code", "VALIDATION_FAILED")) }
+        assertEquals(
+            PlayStatusError.NEXTMOE_VALIDATION_FAILED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeNextMoePlaytime(context, "207379", 60_000)
+            }.error,
+        )
+
+        // 写/删路径 401/403 均不回写授权态（needsReauth / permissionDenied 均保持 false）
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(401, null) }
+        assertEquals(
+            PlayStatusError.NEXTMOE_TOKEN_EXPIRED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeNextMoePlaytime(context, "207379", 100)
+            }.error,
+        )
+        assertEquals(
+            PlayStatusError.NEXTMOE_TOKEN_EXPIRED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.deleteNextMoePlaytime(context, "207379")
+            }.error,
+        )
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(403, null) }
+        assertEquals(
+            PlayStatusError.NEXTMOE_TOKEN_PERMISSION,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeNextMoePlaytime(context, "207379", 100)
+            }.error,
+        )
+        assertEquals(
+            PlayStatusError.NEXTMOE_TOKEN_PERMISSION,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.deleteNextMoePlaytime(context, "207379")
+            }.error,
+        )
+        assertFalse(NextMoeAuthStore.getStatus(context).needsReauth)
+        assertFalse(NextMoeAuthStore.getStatus(context).permissionDenied)
+
+        // 过期会话代次拦截写/删
+        val staleEpoch = NextMoeAuthStore.sessionEpoch.value
+        assertTrue(NextMoeAuthStore.saveTokens(context, "nm_other", "nm_refresh_2", future))
+        assertEquals(
+            PlayStatusError.AUTH_SESSION_CHANGED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeNextMoePlaytime(context, "207379", 100, expectedSessionEpoch = staleEpoch)
+            }.error,
+        )
+        assertEquals(
+            PlayStatusError.AUTH_SESSION_CHANGED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.deleteNextMoePlaytime(context, "207379", expectedSessionEpoch = staleEpoch)
+            }.error,
+        )
+    }
+
+    @Test
+    fun hikarinagiPlaytimeReadWriteValidationRateLimitAndSingleSidedAuthConstraint() {
+        val future = System.currentTimeMillis() + 3_600_000L
+        assertTrue(HikarinagiAuthStore.saveTokens(context, "hkn_valid", "hkn_refresh", future))
+
+        var capturedBody: String? = null
+        testHttpRoundTrip = { url, method, body, _ ->
+            assertTrue(url.endsWith("/v3/user/me/rates/galgames/gal-1"))
+            assertEquals("PUT", method)
+            capturedBody = body
+            HttpJsonResult(
+                200,
+                JSONObject()
+                    .put("success", true)
+                    .put(
+                        "data",
+                        JSONObject()
+                            .put("status", HikarinagiStatuses.COMPLETED)
+                            .put("time_to_finish_minutes", JSONObject(body!!).optInt("time_to_finish_minutes", 930)),
+                    ),
+            )
+        }
+        val written = PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 930)
+        assertEquals(930, JSONObject(capturedBody!!).getInt("time_to_finish_minutes"))
+        assertFalse(JSONObject(capturedBody!!).has("status"))
+        assertEquals(
+            PlayStatusService.HikarinagiStatus(
+                exists = true,
+                status = HikarinagiStatuses.COMPLETED,
+                timeToFinishMinutes = 930,
+            ),
+            written,
+        )
+
+        // 0 分钟清零解析为 null
+        val cleared = PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 0)
+        assertNull(cleared.timeToFinishMinutes)
+
+        // writeHikarinagiStatus 解析响应 data 返回权威状态与耗时
+        val statusWithData = PlayStatusService.writeHikarinagiStatus(context, "gal-1", HikarinagiStatuses.COMPLETED)
+        assertEquals(930, statusWithData?.timeToFinishMinutes)
+
+        // 服务端返回非对象 data（如 {"success":true,"data":true}）时不得误抛网络错
+        testHttpRoundTrip = { _, _, _, _ ->
+            HttpJsonResult(200, JSONObject().put("success", true).put("data", true))
+        }
+        assertNull(PlayStatusService.writeHikarinagiStatus(context, "gal-1", HikarinagiStatuses.GOING))
+        val nonObjectPlaytime = PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 180)
+        assertEquals(
+            PlayStatusService.HikarinagiStatus(
+                exists = true,
+                status = null,
+                timeToFinishMinutes = null,
+                timeToFinishConfirmed = false,
+            ),
+            nonObjectPlaytime,
+        )
+        assertNull(PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 0).timeToFinishMinutes)
+
+        // 服务端返回局部 data 对象（省略 time_to_finish_minutes）：writeHikarinagiStatus 返回 null 避免误清空已有耗时
+        testHttpRoundTrip = { _, _, _, _ ->
+            HttpJsonResult(
+                200,
+                JSONObject()
+                    .put("success", true)
+                    .put("data", JSONObject().put("status", HikarinagiStatuses.COMPLETED)),
+            )
+        }
+        assertNull(PlayStatusService.writeHikarinagiStatus(context, "gal-1", HikarinagiStatuses.COMPLETED))
+        val partialPlaytime = PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 180)
+        assertEquals(HikarinagiStatuses.COMPLETED, partialPlaytime.status)
+        assertNull(partialPlaytime.timeToFinishMinutes)
+
+        // 200 success=false -> HIKARINAGI_NETWORK；带结构化错误码时按错误码分档
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(200, JSONObject().put("success", false)) }
+        assertEquals(
+            PlayStatusError.HIKARINAGI_NETWORK,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 60)
+            }.error,
+        )
+        testHttpRoundTrip = { _, _, _, _ ->
+            HttpJsonResult(
+                200,
+                JSONObject()
+                    .put("success", false)
+                    .put("error", JSONObject().put("code", "COMMON_RATE_LIMITED")),
+            )
+        }
+        assertEquals(
+            PlayStatusError.HIKARINAGI_RATE_LIMITED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 60)
+            }.error,
+        )
+        testHttpRoundTrip = { _, _, _, _ ->
+            HttpJsonResult(
+                200,
+                JSONObject()
+                    .put("success", false)
+                    .put("err", "COMMON_VALIDATION_FAILED"),
+            )
+        }
+        assertEquals(
+            PlayStatusError.HIKARINAGI_VALIDATION_FAILED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeHikarinagiStatus(context, "gal-1", HikarinagiStatuses.GOING)
+            }.error,
+        )
+
+        // 422 error.code 与顶层 err 均映射 HIKARINAGI_VALIDATION_FAILED
+        testHttpRoundTrip = { _, _, _, _ ->
+            HttpJsonResult(
+                422,
+                JSONObject()
+                    .put("success", false)
+                    .put("error", JSONObject().put("code", "COMMON_VALIDATION_FAILED")),
+            )
+        }
+        assertEquals(
+            PlayStatusError.HIKARINAGI_VALIDATION_FAILED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 60)
+            }.error,
+        )
+        testHttpRoundTrip = { _, _, _, _ ->
+            HttpJsonResult(
+                400,
+                JSONObject().put("success", false).put("err", "COMMON_VALIDATION_FAILED"),
+            )
+        }
+        assertEquals(
+            PlayStatusError.HIKARINAGI_VALIDATION_FAILED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 60)
+            }.error,
+        )
+
+        // 429 COMMON_RATE_LIMITED -> HIKARINAGI_RATE_LIMITED
+        testHttpRoundTrip = { _, _, _, _ ->
+            HttpJsonResult(
+                429,
+                JSONObject()
+                    .put("success", false)
+                    .put("error", JSONObject().put("code", "COMMON_RATE_LIMITED")),
+            )
+        }
+        assertEquals(
+            PlayStatusError.HIKARINAGI_RATE_LIMITED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 60)
+            }.error,
+        )
+
+        // 写路径 401/403 均不回写授权态
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(401, null) }
+        assertEquals(
+            PlayStatusError.HIKARINAGI_TOKEN_EXPIRED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 60)
+            }.error,
+        )
+        testHttpRoundTrip = { _, _, _, _ -> HttpJsonResult(403, null) }
+        assertEquals(
+            PlayStatusError.HIKARINAGI_TOKEN_PERMISSION,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 60)
+            }.error,
+        )
+        assertFalse(HikarinagiAuthStore.getStatus(context).needsReauth)
+        assertFalse(HikarinagiAuthStore.getStatus(context).permissionDenied)
+
+        // 过期会话代次拦截写耗时
+        val staleEpoch = HikarinagiAuthStore.sessionEpoch.value
+        assertTrue(HikarinagiAuthStore.saveTokens(context, "hkn_other", "hkn_refresh_2", future))
+        assertEquals(
+            PlayStatusError.AUTH_SESSION_CHANGED,
+            assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 60, expectedSessionEpoch = staleEpoch)
+            }.error,
+        )
+    }
+
+    @Test
+    fun writeHikarinagiPlaytimeMarksUnconfirmedWhenTimeToFinishOmittedOrDataNonObject() {
+        val future = System.currentTimeMillis() + 3_600_000L
+        assertTrue(HikarinagiAuthStore.saveTokens(context, "hkn_valid", "hkn_refresh", future))
+
+        testHttpRoundTrip = { _, _, _, _ ->
+            HttpJsonResult(
+                200,
+                JSONObject()
+                    .put("success", true)
+                    .put("data", JSONObject().put("status", HikarinagiStatuses.COMPLETED)),
+            )
+        }
+        val partial = PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 0)
+        assertEquals(HikarinagiStatuses.COMPLETED, partial.status)
+        assertNull(partial.timeToFinishMinutes)
+        assertFalse(partial.timeToFinishConfirmed)
+
+        testHttpRoundTrip = { _, _, _, _ ->
+            HttpJsonResult(200, JSONObject().put("success", true).put("data", true))
+        }
+        val nonObject = PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 180)
+        assertNull(nonObject.status)
+        assertNull(nonObject.timeToFinishMinutes)
+        assertFalse(nonObject.timeToFinishConfirmed)
+
+        for (malformed in listOf<Any>("bad", -5, 12.5)) {
+            testHttpRoundTrip = { _, _, _, _ ->
+                HttpJsonResult(
+                    200,
+                    JSONObject()
+                        .put("success", true)
+                        .put(
+                            "data",
+                            JSONObject()
+                                .put("status", HikarinagiStatuses.COMPLETED)
+                                .put("time_to_finish_minutes", malformed),
+                        ),
+                )
+            }
+            val result = PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 0)
+            assertEquals(HikarinagiStatuses.COMPLETED, result.status)
+            assertNull(result.timeToFinishMinutes)
+            assertFalse(result.timeToFinishConfirmed)
+            assertNull(PlayStatusService.writeHikarinagiStatus(context, "gal-1", HikarinagiStatuses.COMPLETED))
+        }
+    }
+
+    @Test
+    fun cancellationPropagatesFromPlaytimeWriteAndDeleteApis() {
+        val future = System.currentTimeMillis() + 3_600_000L
+        assertTrue(HikarinagiAuthStore.saveTokens(context, "hkn_valid", "hkn_refresh", future))
+        assertTrue(NextMoeAuthStore.saveTokens(context, "nm_valid", "nm_refresh", future))
+
+        val cancelled = CancellationException("cancelled playtime op")
+        testHttpRoundTrip = { _, _, _, _ -> throw cancelled }
+
+        val hknFailure = assertThrows(CancellationException::class.java) {
+            PlayStatusService.writeHikarinagiPlaytime(context, "gal-1", 60)
+        }
+        assertSame(cancelled, hknFailure)
+
+        val nmWriteFailure = assertThrows(CancellationException::class.java) {
+            PlayStatusService.writeNextMoePlaytime(context, "207379", 60)
+        }
+        assertSame(cancelled, nmWriteFailure)
+
+        val nmDeleteFailure = assertThrows(CancellationException::class.java) {
+            PlayStatusService.deleteNextMoePlaytime(context, "207379")
+        }
+        assertSame(cancelled, nmDeleteFailure)
+    }
+
+    @Test
+    fun sameTargetRemoteOperationsSerializeAcrossThreadsWhileDifferentTargetsStayConcurrent() {
+        val future = System.currentTimeMillis() + 3_600_000L
+        assertTrue(NextMoeAuthStore.saveTokens(context, "nm_valid", "nm_refresh", future))
+        assertTrue(HikarinagiAuthStore.saveTokens(context, "hkn_valid", "hkn_refresh", future))
+
+        val events = Collections.synchronizedList(mutableListOf<String>())
+        val putEntered = CountDownLatch(1)
+        val allowPutFinish = CountDownLatch(1)
+        val otherWorkEntered = CountDownLatch(1)
+        val sameTargetActive = AtomicInteger(0)
+        val overlapDetected = AtomicInteger(0)
+
+        testHttpRoundTrip = { url, method, _, _ ->
+            when {
+                url.endsWith("/v2/me/playtimes/207379") && method == "PUT" -> {
+                    if (sameTargetActive.incrementAndGet() > 1) overlapDetected.incrementAndGet()
+                    events.add("put_start")
+                    putEntered.countDown()
+                    assertTrue(allowPutFinish.await(5, TimeUnit.SECONDS))
+                    events.add("put_end")
+                    sameTargetActive.decrementAndGet()
+                    HttpJsonResult(200, JSONObject().put("object", "playtime").put("minutes", 600))
+                }
+                url.endsWith("/v2/me/work-records/207379") && method == "GET" -> {
+                    if (sameTargetActive.incrementAndGet() > 1) overlapDetected.incrementAndGet()
+                    events.add("get_start")
+                    events.add("get_end")
+                    sameTargetActive.decrementAndGet()
+                    HttpJsonResult(
+                        200,
+                        JSONObject()
+                            .put("object", "work_record")
+                            .put("work_state", JSONObject().put("state", "doing"))
+                            .put("playtime", JSONObject().put("minutes", 600)),
+                    )
+                }
+                url.endsWith("/v2/me/playtimes/207379") && method == "DELETE" -> {
+                    if (sameTargetActive.incrementAndGet() > 1) overlapDetected.incrementAndGet()
+                    events.add("delete_start")
+                    events.add("delete_end")
+                    sameTargetActive.decrementAndGet()
+                    HttpJsonResult(204, null)
+                }
+                url.endsWith("/v2/me/work-records/999999") && method == "GET" -> {
+                    otherWorkEntered.countDown()
+                    HttpJsonResult(
+                        200,
+                        JSONObject()
+                            .put("object", "work_record")
+                            .put("work_state", JSONObject().put("state", "wish"))
+                            .put("playtime", JSONObject.NULL),
+                    )
+                }
+                else -> HttpJsonResult(404, null)
+            }
+        }
+
+        val failure = AtomicReference<Throwable?>(null)
+        val putThread = Thread {
+            runCatching { PlayStatusService.writeNextMoePlaytime(context, "207379", 600) }
+                .onFailure { failure.compareAndSet(null, it) }
+        }
+        putThread.start()
+        assertTrue(putEntered.await(5, TimeUnit.SECONDS))
+
+        // 不同作品 ID 的读取不得被同一来源的其它作品阻塞
+        val otherThread = Thread {
+            runCatching { PlayStatusService.readNextMoeStatus(context, "999999") }
+                .onFailure { failure.compareAndSet(null, it) }
+        }
+        otherThread.start()
+        assertTrue(otherWorkEntered.await(5, TimeUnit.SECONDS))
+        otherThread.join(5_000)
+
+        // 同一作品的 GET 与 DELETE 必须严格排在在途 PUT 完成之后，杜绝并发重排
+        val getThread = Thread {
+            runCatching { PlayStatusService.readNextMoeStatus(context, "207379") }
+                .onFailure { failure.compareAndSet(null, it) }
+        }
+        val deleteThread = Thread {
+            runCatching { PlayStatusService.deleteNextMoePlaytime(context, "207379") }
+                .onFailure { failure.compareAndSet(null, it) }
+        }
+        getThread.start()
+        deleteThread.start()
+        // 等待两个等待线程进入锁队列，确认在 PUT 放行前均未发出 HTTP 请求
+        val waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while ((getThread.state != Thread.State.WAITING || deleteThread.state != Thread.State.WAITING) &&
+            System.nanoTime() < waitDeadline
+        ) {
+            Thread.sleep(10)
+        }
+        assertEquals(listOf("put_start"), events.toList())
+
+        allowPutFinish.countDown()
+        putThread.join(5_000)
+        getThread.join(5_000)
+        deleteThread.join(5_000)
+
+        assertNull(failure.get())
+        assertEquals(0, overlapDetected.get())
+        assertEquals("put_start", events[0])
+        assertEquals("put_end", events[1])
+        assertEquals(6, events.size)
+        // 验证每个操作均完整闭环（start 紧接同操作 end），不存在交错执行
+        assertTrue(
+            (events[2] == "get_start" && events[3] == "get_end" && events[4] == "delete_start" && events[5] == "delete_end") ||
+                (events[2] == "delete_start" && events[3] == "delete_end" && events[4] == "get_start" && events[5] == "get_end"),
+        )
+    }
+
+    @Test
+    fun readNextMoeStatusFallsBackToWorkStatesOnMergeEndpointDegradationOnly() {
+        val future = System.currentTimeMillis() + 3_600_000L
+        assertTrue(NextMoeAuthStore.saveTokens(context, "nm_valid", "nm_refresh", future))
+
+        // 1. work-records 返回 503 或 200 非 JSON 时，自动降级读取独立 work-states，保留五态与 completion，
+        // 并置 playtimeConfirmed = false 保持无时长证据下的上传禁用
+        for (degraded in listOf(HttpJsonResult(503, null), HttpJsonResult(200, null))) {
+            val urls = mutableListOf<String>()
+            testHttpRoundTrip = { url, method, _, _ ->
+                urls.add("$method $url")
+                when {
+                    url.contains("/v2/me/work-records/207379") -> degraded
+                    url.contains("/v2/me/work-states/207379") -> HttpJsonResult(
+                        200,
+                        JSONObject().put("state", "doing").put("completion", "main"),
+                    )
+                    else -> HttpJsonResult(404, null)
+                }
+            }
+            val status = PlayStatusService.readNextMoeStatus(context, "207379")
+            assertEquals(
+                PlayStatusService.NextMoeStatus(
+                    exists = true,
+                    state = "doing",
+                    completion = "main",
+                    playtimeMinutes = null,
+                    playtimeMalformed = false,
+                    playtimeConfirmed = false,
+                ),
+                status,
+            )
+            assertEquals(2, urls.size)
+            assertTrue(urls[0].contains("/v2/me/work-records/207379"))
+            assertTrue(urls[1].contains("/v2/me/work-states/207379"))
+        }
+
+        // 2. work-records 503 且降级 work-states 返回 404 NOT_FOUND：归一未标记五态且 playtimeConfirmed = false
+        testHttpRoundTrip = { url, _, _, _ ->
+            when {
+                url.contains("/v2/me/work-records/207379") -> HttpJsonResult(503, null)
+                url.contains("/v2/me/work-states/207379") -> HttpJsonResult(404, JSONObject().put("code", "NOT_FOUND"))
+                else -> HttpJsonResult(404, null)
+            }
+        }
+        val unmarkedFallback = PlayStatusService.readNextMoeStatus(context, "207379")
+        assertFalse(unmarkedFallback.exists)
+        assertNull(unmarkedFallback.state)
+        assertNull(unmarkedFallback.playtimeMinutes)
+        assertFalse(unmarkedFallback.playtimeConfirmed)
+
+        // 3. 离线传输错误（status = 0）或确定性业务错误（401/403/429/404 JSON NOT_FOUND）不得发多余降级请求
+        for ((resp, expectedErr) in listOf(
+            HttpJsonResult(0, null) to PlayStatusError.NEXTMOE_NETWORK,
+            HttpJsonResult(404, JSONObject().put("code", "NOT_FOUND")) to PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND,
+            HttpJsonResult(429, null) to PlayStatusError.NEXTMOE_RATE_LIMITED,
+        )) {
+            var calls = 0
+            testHttpRoundTrip = { _, _, _, _ ->
+                calls++
+                resp
+            }
+            assertEquals(
+                expectedErr,
+                assertThrows(PlayStatusException::class.java) {
+                    PlayStatusService.readNextMoeStatus(context, "207379")
+                }.error,
+            )
+            assertEquals(1, calls)
+        }
     }
 }

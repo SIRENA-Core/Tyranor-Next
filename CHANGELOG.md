@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 游玩状态同步新增未萌 NextMoe 游玩时长（`GET /v2/me/work-records/{work_id}` 合并读取、`PUT/DELETE /v2/me/playtimes/{work_id}` 写入与清除本应用上报）与 Hikarinagi 通关耗时（`time_to_finish_minutes`）读写支持：抽屉摘要与状态列表展示远端时长，状态选择弹窗提供一键填入本地统计时长、手动输入分钟并显式写入远端的弹窗（不自动覆盖本地统计）；同时补齐 Hikarinagi 422/429 与未萌 NextMoe 422 类型化错误分档。
 - 引擎页 GAL 分类的引擎条目支持长按：弹出「XXX 引擎游戏名单」弹窗，点选用外置浏览器打开 VNDB 引擎列表页中该引擎的游戏名单（MAGES.、Minori、AGE 等按 VNDB 上的引擎名对应），没有应用能打开时提示失败并可重试；RPG Maker / 主机 / 网页分类的条目不响应长按。长按外链弹窗抽象为公共组件（`ui/common/ExternalLinkDialog.kt`），其它条目可直接复用。
 - 修复 Artemis `system.ini` 含 UTF-8 BOM 时首段识别失败而重复写入段或丢失原分辨率、未显式声明 UTF-8 时被误判为 Shift-JIS 导致非 ASCII 内容损坏，以及 Shift-JIS 的 `BOOT` 路径含日文时被误判为缺启动文件而重写 `system.ini` 的问题。
 - 新增 AI5WIN 外置 APK 引擎模块（[Tyranor-Next-AI5WIN](https://github.com/SIRENA-Core/Tyranor-Next-AI5WIN) v0.1.2 起，`versionCode` ≥ 3）：扫描按 ai5-sdl2 的 `AI5WIN.INI` / `AI5ENG.INI` / `syuusaku.ini` / `aiwin.ini` 与封包特征识别，并从 `TITLE`（含 Shift_JIS）推断 `--game` 档案；接入统一获取、安装检测与更新检查（固定直链 `Tyranor-Next-AI5WIN.apk`）。启动下发 `GAME_DIR` / 可选 `GAME` 并按宿主签名证书校验发布者（拒绝同包名非官方 APK），共享存储由宿主引导授权；存档写游戏目录，不提供统一存档管理或引擎设置。

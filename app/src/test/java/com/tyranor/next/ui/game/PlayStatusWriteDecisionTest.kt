@@ -391,17 +391,25 @@ class PlayStatusWriteDecisionTest {
         NextMoeAuthStore.markNeedsReauth(context, NextMoeAuthError.EXPIRED.name)
         NextMoeAuthStore.markPermissionDenied(context, NextMoeAuthError.PERMISSION.name)
 
-        val okJson = JSONObject().put("state", NextMoeWorkStates.DOING).put("completion", "one_route")
+        val okJson = JSONObject()
+            .put("object", "work_record")
+            .put("work_state", JSONObject().put("state", NextMoeWorkStates.DOING).put("completion", "one_route"))
+            .put("playtime", JSONObject().put("minutes", 180))
+        val emptyJson = JSONObject()
+            .put("object", "work_record")
+            .put("work_state", JSONObject.NULL)
+            .put("playtime", JSONObject.NULL)
         PlayStatusService.finishNextMoeStatusRead(context, "nm_tok_old", okJson)
         assertTrue(NextMoeAuthStore.getStatus(context).needsReauth)
         assertTrue(NextMoeAuthStore.getStatus(context).permissionDenied)
 
-        PlayStatusService.finishNextMoeStatusRead(context, "nm_tok_old", null)
+        PlayStatusService.finishNextMoeStatusRead(context, "nm_tok_old", emptyJson)
         assertTrue(NextMoeAuthStore.getStatus(context).needsReauth)
         assertTrue(NextMoeAuthStore.getStatus(context).permissionDenied)
 
-        val notFound = PlayStatusService.finishNextMoeStatusRead(context, "nm_tok_new", null)
+        val notFound = PlayStatusService.finishNextMoeStatusRead(context, "nm_tok_new", emptyJson)
         assertFalse(notFound.exists)
+        assertNull(notFound.playtimeMinutes)
         assertFalse(NextMoeAuthStore.getStatus(context).needsReauth)
         assertFalse(NextMoeAuthStore.getStatus(context).permissionDenied)
 
@@ -411,8 +419,87 @@ class PlayStatusWriteDecisionTest {
         assertTrue(loaded.exists)
         assertEquals(NextMoeWorkStates.DOING, loaded.state)
         assertEquals("one_route", loaded.completion)
+        assertEquals(180, loaded.playtimeMinutes)
         assertFalse(NextMoeAuthStore.getStatus(context).needsReauth)
         assertFalse(NextMoeAuthStore.getStatus(context).permissionDenied)
+    }
+
+    @Test
+    fun playtimeInputParsingAndSubDialogReconciliationValidateBounds() {
+        assertEquals(0, parsePlaytimeMinutesInput("0", 0, 60_000))
+        assertEquals(720, parsePlaytimeMinutesInput(" 720 ", 0, 60_000))
+        assertEquals(60_000, parsePlaytimeMinutesInput("60000", 0, 60_000))
+        assertNull(parsePlaytimeMinutesInput("", 0, 60_000))
+        assertNull(parsePlaytimeMinutesInput("-50", 0, 60_000))
+        assertNull(parsePlaytimeMinutesInput("12.5", 0, 60_000))
+        assertNull(parsePlaytimeMinutesInput("1:30", 0, 60_000))
+        assertNull(parsePlaytimeMinutesInput("１２３", 0, 60_000))
+        assertNull(parsePlaytimeMinutesInput("60001", 0, 60_000))
+        assertNull(parsePlaytimeMinutesInput("00123456", 0, 60_000))
+        assertNull(parsePlaytimeMinutesInput("99999999999999999999", 0, 60_000))
+
+        // 输入截断不切裂 UTF-16 代理对
+        val emoji = "\uD83D\uDE00"
+        val atSurrogateBoundary = "1".repeat(31) + emoji
+        val clamped = clampPlaytimeInputChars(atSurrogateBoundary, 32)
+        assertEquals(31, clamped.length)
+        assertFalse(Character.isHighSurrogate(clamped.last()))
+        assertEquals("1".repeat(32), clampPlaytimeInputChars("1".repeat(40), 32))
+
+        // 读回未就绪时不预填本地值防闪变；Hikarinagi 优先远端、其次本地上限截断；
+        // 未萌 NextMoe 跨应用聚合值仅展示不预填，仅采用本地统计或留空防误把其他应用最大值写成 Tyranor Next 上报
+        assertEquals("", preferredPlaytimeInputText(readReady = false, remoteMinutes = null, localPlaytimeMinutes = 90, maxMinutes = 60_000))
+        assertEquals("720", preferredPlaytimeInputText(readReady = true, remoteMinutes = 720, localPlaytimeMinutes = 90, maxMinutes = 60_000, preferRemoteValue = true))
+        assertEquals("90", preferredPlaytimeInputText(readReady = true, remoteMinutes = 720, localPlaytimeMinutes = 90, maxMinutes = 60_000, preferRemoteValue = false))
+        assertEquals("", preferredPlaytimeInputText(readReady = true, remoteMinutes = 720, localPlaytimeMinutes = null, maxMinutes = 60_000, preferRemoteValue = false))
+        assertEquals("90", preferredPlaytimeInputText(readReady = true, remoteMinutes = null, localPlaytimeMinutes = 90, maxMinutes = 60_000))
+        assertEquals("60000", preferredPlaytimeInputText(readReady = true, remoteMinutes = 720, localPlaytimeMinutes = 75_000, maxMinutes = 60_000, preferRemoteValue = false))
+        assertEquals("60000", preferredPlaytimeInputText(readReady = true, remoteMinutes = null, localPlaytimeMinutes = 75_000, maxMinutes = 60_000))
+        assertEquals("", preferredPlaytimeInputText(readReady = true, remoteMinutes = null, localPlaytimeMinutes = null, maxMinutes = 60_000))
+
+        assertTrue(supportsPlaytimeSync(AppSettingsStore.COVER_SOURCE_NEXTMOE))
+        assertTrue(supportsPlaytimeSync(AppSettingsStore.COVER_SOURCE_HIKARINAGI))
+        assertFalse(supportsPlaytimeSync(AppSettingsStore.COVER_SOURCE_BANGUMI))
+        assertFalse(supportsPlaytimeSync(AppSettingsStore.COVER_SOURCE_VNDB))
+
+        val boundGame = baseGame.copy(nextmoeId = "207379", hikarinagiId = "hkn-1", bangumiId = "4154")
+        assertEquals(
+            AppSettingsStore.COVER_SOURCE_NEXTMOE,
+            reconcilePlayStatusPlaytimeSource(
+                boundGame,
+                pickSource = AppSettingsStore.COVER_SOURCE_NEXTMOE,
+                playtimeSource = AppSettingsStore.COVER_SOURCE_NEXTMOE,
+            ),
+        )
+        // 二级弹窗关闭或切换来源时，三级时长弹窗同步失效
+        assertNull(
+            reconcilePlayStatusPlaytimeSource(
+                boundGame,
+                pickSource = null,
+                playtimeSource = AppSettingsStore.COVER_SOURCE_NEXTMOE,
+            ),
+        )
+        assertNull(
+            reconcilePlayStatusPlaytimeSource(
+                boundGame,
+                pickSource = AppSettingsStore.COVER_SOURCE_HIKARINAGI,
+                playtimeSource = AppSettingsStore.COVER_SOURCE_NEXTMOE,
+            ),
+        )
+        assertNull(
+            reconcilePlayStatusPlaytimeSource(
+                boundGame,
+                pickSource = AppSettingsStore.COVER_SOURCE_BANGUMI,
+                playtimeSource = AppSettingsStore.COVER_SOURCE_BANGUMI,
+            ),
+        )
+        assertNull(
+            reconcilePlayStatusPlaytimeSource(
+                baseGame.copy(nextmoeId = null),
+                pickSource = AppSettingsStore.COVER_SOURCE_NEXTMOE,
+                playtimeSource = AppSettingsStore.COVER_SOURCE_NEXTMOE,
+            ),
+        )
     }
 
     @Test
@@ -437,5 +524,162 @@ class PlayStatusWriteDecisionTest {
                 bindSource = AppSettingsStore.COVER_SOURCE_VNDB,
             ),
         )
+    }
+
+    @Test
+    fun hikarinagiStatusWriteFallbackDistinguishesConfirmedEmptyFromNeverRead() {
+        // 初次 GET 尚未完成或失败（livePrevious == null）：绝不能把缺失的先前结果构造成 timeToFinishConfirmed = true
+        val neverRead = resolveHikarinagiStatusWriteFallback(livePrevious = null, preservedMinutes = null)
+        assertNull(neverRead.timeToFinishMinutes)
+        assertFalse(neverRead.timeToFinishConfirmed)
+
+        // 先前存在读结果但并发重试失败（livePrevious == null）：保留展示分钟但确认位必须为 false
+        val rereadFailed = resolveHikarinagiStatusWriteFallback(livePrevious = null, preservedMinutes = 360)
+        assertEquals(360, rereadFailed.timeToFinishMinutes)
+        assertFalse(rereadFailed.timeToFinishConfirmed)
+
+        // 已确认空值（livePrevious != null 且 timeToFinishConfirmed == true, minutes == null）：保留已确认空值
+        val confirmedEmpty = resolveHikarinagiStatusWriteFallback(
+            livePrevious = PlayStatusService.HikarinagiStatus(
+                exists = true,
+                status = HikarinagiStatuses.PLAN,
+                timeToFinishMinutes = null,
+                timeToFinishConfirmed = true,
+            ),
+            preservedMinutes = null,
+        )
+        assertNull(confirmedEmpty.timeToFinishMinutes)
+        assertTrue(confirmedEmpty.timeToFinishConfirmed)
+
+        // 先前 GET 返回畸形时长（timeToFinishConfirmed == false）：保留未确认门禁
+        val malformed = resolveHikarinagiStatusWriteFallback(
+            livePrevious = PlayStatusService.HikarinagiStatus(
+                exists = true,
+                status = HikarinagiStatuses.GOING,
+                timeToFinishMinutes = null,
+                timeToFinishConfirmed = false,
+            ),
+            preservedMinutes = null,
+        )
+        assertNull(malformed.timeToFinishMinutes)
+        assertFalse(malformed.timeToFinishConfirmed)
+
+        // 歧义写/删错误仅涵盖网络/响应解析失败与未知异常，明确拒绝类错误不触发多余回读
+        assertTrue(isAmbiguousPlaytimeMutationError(PlayStatusError.NEXTMOE_NETWORK))
+        assertTrue(isAmbiguousPlaytimeMutationError(PlayStatusError.HIKARINAGI_NETWORK))
+        assertTrue(isAmbiguousPlaytimeMutationError(PlayStatusError.UNKNOWN))
+        assertFalse(isAmbiguousPlaytimeMutationError(PlayStatusError.NEXTMOE_VALIDATION_FAILED))
+        assertFalse(isAmbiguousPlaytimeMutationError(PlayStatusError.NEXTMOE_RATE_LIMITED))
+        assertFalse(isAmbiguousPlaytimeMutationError(PlayStatusError.HIKARINAGI_VALIDATION_FAILED))
+        assertFalse(isAmbiguousPlaytimeMutationError(PlayStatusError.HIKARINAGI_TOKEN_PERMISSION))
+        assertFalse(isAmbiguousPlaytimeMutationError(PlayStatusError.AUTH_SESSION_CHANGED))
+    }
+
+    @Test
+    fun mergeHikarinagiStatusReadPreservesLastKnownMinutesOnlyOnUnconfirmedRead() {
+        val known = PlayStatusService.HikarinagiStatus(
+            exists = true,
+            status = HikarinagiStatuses.COMPLETED,
+            timeToFinishMinutes = 360,
+            timeToFinishConfirmed = true,
+        )
+
+        // 未确认/畸形回读：保留最近已知 360 分钟并维持 timeToFinishConfirmed = false（不解锁门禁）
+        val unconfirmedRead = PlayStatusService.HikarinagiStatus(
+            exists = true,
+            status = HikarinagiStatuses.GOING,
+            timeToFinishMinutes = null,
+            timeToFinishConfirmed = false,
+        )
+        val preserved = mergeHikarinagiStatusRead(previous = known, loaded = unconfirmedRead)
+        assertEquals(HikarinagiStatuses.GOING, preserved.status)
+        assertEquals(360, preserved.timeToFinishMinutes)
+        assertFalse(preserved.timeToFinishConfirmed)
+
+        // 有效回读显式清空（null/0）：正常清空分钟值并保持已确认
+        val confirmedClear = PlayStatusService.HikarinagiStatus(
+            exists = true,
+            status = HikarinagiStatuses.COMPLETED,
+            timeToFinishMinutes = null,
+            timeToFinishConfirmed = true,
+        )
+        val cleared = mergeHikarinagiStatusRead(previous = known, loaded = confirmedClear)
+        assertNull(cleared.timeToFinishMinutes)
+        assertTrue(cleared.timeToFinishConfirmed)
+
+        // 有效回读更新新时长：正常替换
+        val confirmedUpdated = PlayStatusService.HikarinagiStatus(
+            exists = true,
+            status = HikarinagiStatuses.COMPLETED,
+            timeToFinishMinutes = 540,
+            timeToFinishConfirmed = true,
+        )
+        val updated = mergeHikarinagiStatusRead(previous = known, loaded = confirmedUpdated)
+        assertEquals(540, updated.timeToFinishMinutes)
+        assertTrue(updated.timeToFinishConfirmed)
+
+        // 初次读即为畸形（无先前已知值）：保持 null 与未确认
+        val firstMalformed = mergeHikarinagiStatusRead(previous = null, loaded = unconfirmedRead)
+        assertNull(firstMalformed.timeToFinishMinutes)
+        assertFalse(firstMalformed.timeToFinishConfirmed)
+    }
+
+    @Test
+    fun applyNextMoeOptimisticPlaytimePreservesDegradedAndMalformedConfirmationFlags() {
+        // 正常已确认态：沿用 playtimeConfirmed = true / playtimeMalformed = false，展示取 maxOf
+        val confirmed = PlayStatusService.NextMoeStatus(
+            exists = true,
+            state = NextMoeWorkStates.DOING,
+            completion = "one_route",
+            playtimeMinutes = 300,
+            playtimeMalformed = false,
+            playtimeConfirmed = true,
+        )
+        val normalHigher = applyNextMoeOptimisticPlaytime(confirmed, writtenMinutes = 420)
+        assertEquals(420, normalHigher.playtimeMinutes)
+        assertFalse(normalHigher.playtimeMalformed)
+        assertTrue(normalHigher.playtimeConfirmed)
+        assertEquals("one_route", normalHigher.completion)
+
+        val normalLower = applyNextMoeOptimisticPlaytime(confirmed, writtenMinutes = 120)
+        assertEquals(300, normalLower.playtimeMinutes)
+        assertTrue(normalLower.playtimeConfirmed)
+
+        // 并发确认回读已降级走 work-states（playtimeConfirmed = false, playtimeMalformed = false）：
+        // 乐观写入展示新分钟值，但必须保留 playtimeConfirmed = false，不得被默认值覆盖为 true
+        val degradedWorkState = PlayStatusService.NextMoeStatus(
+            exists = true,
+            state = NextMoeWorkStates.DOING,
+            completion = "main",
+            playtimeMinutes = null,
+            playtimeMalformed = false,
+            playtimeConfirmed = false,
+        )
+        val afterDegraded = applyNextMoeOptimisticPlaytime(degradedWorkState, writtenMinutes = 180)
+        assertEquals(180, afterDegraded.playtimeMinutes)
+        assertFalse(afterDegraded.playtimeMalformed)
+        assertFalse(afterDegraded.playtimeConfirmed)
+        assertEquals("main", afterDegraded.completion)
+
+        // 并发确认回读命中畸形 playtime 子块（playtimeMalformed = true, playtimeConfirmed = false）：
+        // 两个标记均须保留，避免新确认回读返回前错误放行上传门控
+        val malformed = PlayStatusService.NextMoeStatus(
+            exists = true,
+            state = NextMoeWorkStates.DOING,
+            completion = null,
+            playtimeMinutes = null,
+            playtimeMalformed = true,
+            playtimeConfirmed = false,
+        )
+        val afterMalformed = applyNextMoeOptimisticPlaytime(malformed, writtenMinutes = 240)
+        assertEquals(240, afterMalformed.playtimeMinutes)
+        assertTrue(afterMalformed.playtimeMalformed)
+        assertFalse(afterMalformed.playtimeConfirmed)
+
+        // 若并发确认回读彻底失败（liveReadFailed = true）而回退到初始快照，亦须保持 playtimeConfirmed = false
+        val afterLiveFailure = applyNextMoeOptimisticPlaytime(confirmed, writtenMinutes = 420, liveReadFailed = true)
+        assertEquals(420, afterLiveFailure.playtimeMinutes)
+        assertFalse(afterLiveFailure.playtimeMalformed)
+        assertFalse(afterLiveFailure.playtimeConfirmed)
     }
 }
