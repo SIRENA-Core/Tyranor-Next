@@ -217,6 +217,7 @@
     <string name="update_open_releases">Open GitHub Releases</string>
 
     <string name="engine_list_title">%1$s Engine List</string>
+    <string name="engine_game_list">%1$s Game List</string>
     <string name="engine_open_download_failed">Unable to open the download page</string>
     <string name="engine_integrated">Built in</string>
     <string name="engine_module_installed">Module installed</string>

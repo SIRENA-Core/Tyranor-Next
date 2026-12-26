@@ -217,6 +217,7 @@
     <string name="update_open_releases">前往 GitHub Releases</string>
 
     <string name="engine_list_title">%1$s 引擎列表</string>
+    <string name="engine_game_list">%1$s 引擎游戏名单</string>
     <string name="engine_open_download_failed">无法打开下载页面</string>
     <string name="engine_integrated">已集成</string>
     <string name="engine_module_installed">模块已安装</string>

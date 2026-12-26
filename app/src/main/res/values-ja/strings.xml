@@ -217,6 +217,7 @@
     <string name="update_open_releases">GitHub Releases を開く</string>
 
     <string name="engine_list_title">%1$s エンジンリスト</string>
+    <string name="engine_game_list">%1$s ゲームリスト</string>
     <string name="engine_open_download_failed">ダウンロードページを開けません</string>
     <string name="engine_integrated">内蔵済み</string>
     <string name="engine_module_installed">モジュールはインストール済み</string>

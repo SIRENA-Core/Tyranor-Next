@@ -14,6 +14,10 @@ _Avoid_: 在线时长、进程存活时间、存档时长
 游戏库用于区分游戏运行时家族与外部启动类别的分类。
 _Avoid_: 游戏类型、格式
 
+**引擎游戏名单（Engine Game List）**:
+VNDB 引擎列表页中某引擎条目对应的游戏发布名单。引擎页 GAL 分类的条目长按后经「XXX 引擎游戏名单」弹窗用外置浏览器打开；名单由 VNDB 维护，与本地游戏库无关。
+_Avoid_: 游戏列表、引擎名单、本地游戏名单、VNDB 游戏
+
 **内置引擎**:
 随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrwgpu3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、Tyrano 网页壳）。RPG Maker MV/MZ 由内置 Web 运行环境承载。
 _Avoid_: 预制引擎、捆绑引擎

@@ -269,6 +269,13 @@ fun Modifier.staggeredEntrance(
     replay: Boolean = true,
 ): Modifier = this then StaggeredEntranceElement(index, distance, stepMillis, replay)
 
+/**
+ * 弹窗正文内的条目：标题(0) / 正文(1) 之后按次序逐条轻轻升起（距离短于页面卡片）。
+ * 依赖 AppAlertDialog 自带的入场节拍；没有节拍或「普通」档时与原样完全一致。
+ */
+internal fun Modifier.dialogEntryEntrance(index: Int): Modifier =
+    this.staggeredEntrance(index + 2, distance = 10.dp, stepMillis = 45L)
+
 private class StaggeredEntranceElement(
     val index: Int,
     val distance: Dp,
