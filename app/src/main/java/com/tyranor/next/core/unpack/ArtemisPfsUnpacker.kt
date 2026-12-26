@@ -5,7 +5,9 @@ import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -172,7 +174,7 @@ object ArtemisPfsUnpacker {
         return runCatching {
             val bytes = systemIni.readBytes()
             val charset = detectSystemIniCharset(bytes)
-            val text = String(bytes, charset)
+            val text = decodeSystemIni(bytes, charset)
             val patched = if (settings.hasOverrides()) {
                 ensureAndroidCompatibilityDefaults(patchAndroidSection(text, settings))
             } else {
@@ -181,7 +183,7 @@ object ArtemisPfsUnpacker {
             if (patched != text) {
                 val temp = Files.createTempFile(dir.toPath(), ".system-", ".tmp")
                 try {
-                    temp.toFile().writeText(patched, charset)
+                    temp.toFile().writeText(if (hasUtf8Bom(bytes)) "\uFEFF$patched" else patched, charset)
                     Files.move(temp, systemIni.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 } finally {
                     Files.deleteIfExists(temp)
@@ -393,7 +395,7 @@ object ArtemisPfsUnpacker {
         try {
             val bytes = file.readBytes()
             val charset = detectSystemIniCharset(bytes)
-            val text = String(bytes, charset)
+            val text = decodeSystemIni(bytes, charset)
             val rewritten = buildAndroidOnlySystemIni(text)
             file.writeText(rewritten, Charsets.UTF_8)
             logInfo("patched system.ini (Android-only) ${file.path}")
@@ -520,15 +522,12 @@ object ArtemisPfsUnpacker {
 
     private fun readBootPath(systemIni: File): String? {
         if (!systemIni.isFile) return null
-        val lines = runCatching { systemIni.readLines(UTF_8) }
-            .getOrElse {
-                runCatching { systemIni.readLines(Charsets.ISO_8859_1) }.getOrNull()
-            }
-            ?: return null
+        val bytes = runCatching { systemIni.readBytes() }.getOrNull() ?: return null
+        val text = decodeSystemIni(bytes, detectSystemIniCharset(bytes))
         var section = ""
         var androidBoot: String? = null
         var firstBoot: String? = null
-        for (raw in lines) {
+        for (raw in text.lineSequence()) {
             val line = raw.substringBefore(';').trim()
             if (line.isEmpty()) continue
             if (line.startsWith("[") && line.endsWith("]")) {
@@ -762,19 +761,28 @@ object ArtemisPfsUnpacker {
     }
 
     private fun detectSystemIniCharset(bytes: ByteArray): Charset {
-        if (bytes.size >= 3 &&
+        if (hasUtf8Bom(bytes)) {
+            return UTF_8
+        }
+        val utf8 = runCatching {
+            UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        }.getOrNull()
+        if (utf8 != null) return UTF_8
+        return runCatching { Charset.forName("Shift_JIS") }.getOrDefault(UTF_8)
+    }
+
+    private fun hasUtf8Bom(bytes: ByteArray): Boolean =
+        bytes.size >= 3 &&
             bytes[0] == 0xEF.toByte() &&
             bytes[1] == 0xBB.toByte() &&
             bytes[2] == 0xBF.toByte()
-        ) {
-            return UTF_8
-        }
-        val utf8 = runCatching { String(bytes, UTF_8) }.getOrNull()
-        if (utf8 != null && Regex("(?im)^\\s*CHARSET\\s*=\\s*UTF-?8\\s*$").containsMatchIn(utf8)) {
-            return UTF_8
-        }
-        return runCatching { Charset.forName("Shift_JIS") }.getOrDefault(UTF_8)
-    }
+
+    private fun decodeSystemIni(bytes: ByteArray, charset: Charset): String =
+        String(bytes, charset).removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
 
     private fun readM(raf: RandomAccessFile): Int {
         val b0 = raf.read()

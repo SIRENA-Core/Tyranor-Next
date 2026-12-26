@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -115,6 +116,9 @@ import com.tyranor.next.ui.common.LocalDialogBodyExit
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppTopBar
 import com.tyranor.next.ui.common.ByteFormats
+import com.tyranor.next.ui.common.ExternalLinkDialogHost
+import com.tyranor.next.ui.common.ExternalLinkEntry
+import com.tyranor.next.ui.common.rememberExternalLinkDialogState
 import com.tyranor.next.ui.common.SlidingTabRow
 import com.tyranor.next.ui.common.tabDragSelect
 import com.tyranor.next.ui.common.TabPagerState
@@ -124,6 +128,7 @@ import com.tyranor.next.ui.common.coachAnchor
 import com.tyranor.next.ui.common.isWideScreen
 import com.tyranor.next.ui.common.motion.BlurCrossfade
 import com.tyranor.next.ui.common.motion.ExpandVisibility
+import com.tyranor.next.ui.common.motion.dialogEntryEntrance
 import com.tyranor.next.ui.common.motion.breathing
 import com.tyranor.next.ui.common.motion.rememberScrollJellyState
 import com.tyranor.next.ui.common.motion.scrollJelly
@@ -171,6 +176,8 @@ fun EngineScreen(
     val latestOnCoachAnchorChanged = rememberUpdatedState(onCoachAnchorChanged)
     val context = LocalContext.current
     val uninstallModule = rememberExternalModuleUninstaller()
+    // GAL 分类条目长按呼出「XXX 引擎游戏名单」弹窗（公共外链弹窗），点条目用外置浏览器打开 VNDB 名单
+    val gameListDialog = rememberExternalLinkDialogState()
     val engineOpenDownloadFailedMessage = stringResource(R.string.engine_open_download_failed)
     val engines = EngineLauncher.supportedEngines
     // 应用设置「显示引擎卡片图标」：关闭后条目只显示引擎名与状态图标
@@ -389,6 +396,9 @@ fun EngineScreen(
 
                     else -> R.string.engine_integrated
                 }
+                // 长按 = 「XXX 引擎游戏名单」：只给 GAL 分类且 VNDB 收录的引擎挂（无名单链接时不响应长按）
+                val gameListUrl = vndbEngineGameListUrl(engine)
+                val gameListEntryTitle = stringResource(R.string.engine_game_list, engineDisplayName(engine))
                 EngineRow(
                     engine = engine,
                     statusTextRes = statusRes,
@@ -413,6 +423,19 @@ fun EngineScreen(
                         )
                         .then(listItemMotion()),
                     showIcon = showEngineCardIcon,
+                    onLongClickLabel = gameListEntryTitle.takeIf { gameListUrl != null },
+                    onLongClick = if (gameListUrl == null) {
+                        null
+                    } else ({
+                        gameListDialog.show(
+                            title = engineDisplayName(engine),
+                            entry = ExternalLinkEntry(
+                                title = gameListEntryTitle,
+                                iconRes = R.drawable.ic_engine_game_list,
+                                url = gameListUrl,
+                            ),
+                        )
+                    }),
                     onClick = {
                         when {
                             // 外置 APK 模块优先：YU-RIS 等由专属宿主承载
@@ -577,6 +600,9 @@ fun EngineScreen(
         )
         }
     }
+
+    // 长按弹窗与上面两个弹窗一样挂在页面层，不挂在会随列表回收的条目里
+    ExternalLinkDialogHost(gameListDialog)
 }
 
 /**
@@ -749,13 +775,6 @@ private fun StorageRing(
     }
 }
 
-/**
- * 弹窗正文内的条目：标题(0) / 正文(1) 之后按次序逐条轻轻升起（距离短于页面卡片）。
- * 依赖 AppAlertDialog 自带的入场节拍；没有节拍或「普通」档时与原样完全一致。
- */
-private fun Modifier.dialogEntryEntrance(index: Int): Modifier =
-    this.staggeredEntrance(index + 2, distance = 10.dp, stepMillis = 45L)
-
 private data class InternalStorage(
     val totalBytes: Long,
     val freeBytes: Long,
@@ -878,6 +897,8 @@ private fun EngineRow(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
     showIcon: Boolean = true,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     EngineRowCard(
@@ -889,6 +910,8 @@ private fun EngineRow(
         enabled = enabled,
         compact = compact,
         showIcon = showIcon,
+        onLongClickLabel = onLongClickLabel,
+        onLongClick = onLongClick,
         onClick = onClick,
     )
 }
@@ -896,6 +919,8 @@ private fun EngineRow(
 /**
  * 原引擎条目布局：左侧引擎图标横幅（右侧渐变融入卡片）+ 标题 + 右侧原状态图标。
  * 高度 60dp；两列紧凑模式下横幅收窄到 88dp；应用设置可关闭横幅，仅保留名称与状态图标。
+ * 提供 [onLongClick] 时改用 combinedClickable 并开启按压蓄力（与 AppNavItem 的长按条目一致）；点击不可用时长按仍可用，
+ * 此时点按没有动作，但按压反馈与无障碍语义和可点条目相同（卡片没有禁用态，与 AppNavItem 的取舍一致）。
  */
 @Composable
 private fun EngineRowCard(
@@ -906,6 +931,8 @@ private fun EngineRowCard(
     enabled: Boolean,
     compact: Boolean,
     showIcon: Boolean,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -917,9 +944,24 @@ private fun EngineRowCard(
     val useImageFadeMask = AppThemeColors.hasPictureBackdrop
     Card(
         modifier = modifier
-            .pressSquish(enabled = enabled, scale = PressSquishDefaults.CardScale, refuse = true)
+            .pressSquish(
+                enabled = enabled || onLongClick != null,
+                scale = PressSquishDefaults.CardScale,
+                charge = onLongClick != null,
+                refuse = true,
+            )
             .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        onLongClickLabel = onLongClickLabel,
+                        onLongClick = onLongClick,
+                        onClick = { if (enabled) onClick() },
+                    )
+                } else {
+                    Modifier.clickable(enabled = enabled, onClick = onClick)
+                },
+            )
             .glassBorder(AppItemShape),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors = CardDefaults.cardColors(
@@ -1064,6 +1106,7 @@ private fun engineIconRes(engine: EngineType): Int = when (engine) {
     EngineType.MAJIRO -> R.drawable.ic_engine_card_majiro
     EngineType.N2SYSTEM -> R.drawable.ic_engine_card_n2system
     EngineType.AI5WIN -> R.drawable.ic_engine_card_ai5win
+    EngineType.QLIE -> R.drawable.ic_engine_card_qlie
     EngineType.YURIS -> R.drawable.ic_engine_card_yuris
     EngineType.CATSYSTEM2 -> R.drawable.ic_engine_card_catsystem2
     EngineType.PC -> R.drawable.ic_engine_card_pc
@@ -1135,15 +1178,16 @@ internal fun EnginePageHost(
     )
 }
 
-private enum class EngineTab { GAL, RPGM, CONSOLE, WEB }
+/** 引擎页分类；[engineTabOf] 的 GAL 归属同时决定哪些引擎提供长按「游戏名单」（见 [vndbEngineGameListUrl]）。 */
+internal enum class EngineTab { GAL, RPGM, CONSOLE, WEB }
 
-private fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
+internal fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
     EngineType.RPGMAKER, EngineType.RPG_MV, EngineType.RPG_MZ, EngineType.EASYRPG -> EngineTab.RPGM
     EngineType.KIRIKIRI, EngineType.ONS, EngineType.ARTEMIS, EngineType.SIGLUS,
     EngineType.REALLIVE, EngineType.AVG32, EngineType.XSYS35, EngineType.XSYS4, EngineType.UK2, EngineType.FVP,
     EngineType.ETHORNELL, EngineType.CMVS, EngineType.SYSTEMNNN,
     EngineType.SOFTPAL,
-    EngineType.RENPY, EngineType.YURIS, EngineType.CATSYSTEM2, EngineType.IMPACTO, EngineType.SHIINARIO, EngineType.AGE, EngineType.MINORI, EngineType.MAJIRO, EngineType.N2SYSTEM, EngineType.AI5WIN -> EngineTab.GAL
+    EngineType.RENPY, EngineType.YURIS, EngineType.CATSYSTEM2, EngineType.IMPACTO, EngineType.SHIINARIO, EngineType.AGE, EngineType.MINORI, EngineType.MAJIRO, EngineType.N2SYSTEM, EngineType.AI5WIN, EngineType.QLIE -> EngineTab.GAL
     // PC 仅保留旧记录的分类，不再列入引擎页
     EngineType.PSP, EngineType.NINTENDO_SWITCH, EngineType.PC,
     EngineType.GODOT3, EngineType.GODOT4 -> EngineTab.CONSOLE

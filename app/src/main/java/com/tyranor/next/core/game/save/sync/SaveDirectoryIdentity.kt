@@ -35,6 +35,7 @@ internal fun requiresExternalSaveExitConfirmation(
     sdkInt: Int = Build.VERSION.SDK_INT,
 ): Boolean = engine == EngineType.YURIS ||
     engine == EngineType.EASYRPG ||
+    engine == EngineType.QLIE ||
     engine == EngineType.AGE ||
     engine == EngineType.MAJIRO ||
     engine == EngineType.SHIINARIO ||
@@ -52,7 +53,8 @@ internal fun migratesSavesOnExternalLaunch(engine: EngineType): Boolean =
  * 因此交接前先把备份移回。
  */
 internal fun restoresInterruptedImportOnLaunch(engine: EngineType): Boolean =
-    engine == EngineType.SHIINARIO || engine == EngineType.IMPACTO || engine == EngineType.MINORI
+    engine == EngineType.SHIINARIO || engine == EngineType.IMPACTO ||
+        engine == EngineType.MINORI || engine == EngineType.QLIE
 
 /** 启动前须确认物理目录、恢复交换并持久化运行标记。其他宿主保留既有交接策略。 */
 internal fun requiresPhysicalSaveHandoff(engine: EngineType): Boolean = engine == EngineType.MAJIRO
@@ -60,15 +62,40 @@ internal fun requiresPhysicalSaveHandoff(engine: EngineType): Boolean = engine =
 internal fun missingRequiredSaveKey(engine: EngineType, key: String?): Boolean =
     requiresPhysicalSaveHandoff(engine) && key == null
 
-/** 外置宿主直接读写游戏目录、由宿主自行管理存档的引擎：启动前须解析为物理目录。 */
+/** 外置宿主直接读写游戏目录的引擎：启动与存档解析须使用物理目录校验，禁止信任第三方 DocumentProvider 路径映射。 */
 internal fun requiresPhysicalHostDirectory(engine: EngineType): Boolean =
-    requiresPhysicalSaveHandoff(engine) || engine == EngineType.N2SYSTEM || engine == EngineType.AI5WIN
+    requiresPhysicalSaveHandoff(engine) || engine == EngineType.N2SYSTEM ||
+        engine == EngineType.AI5WIN || engine == EngineType.QLIE
 
 internal fun storagePermissionCandidate(engine: EngineType, path: String?, mapUri: () -> String?): String? =
     path ?: if (requiresPhysicalHostDirectory(engine)) mapUri() else null
 
 internal fun requiresDurableLaunch(engine: EngineType, runtimeModulePackageName: String?): Boolean =
     runtimeModulePackageName != null || requiresPhysicalSaveHandoff(engine)
+
+/**
+ * Engines whose launches must resolve their save-directory admission key even while WebDAV is
+ * disabled: XSYS4 enforces legacy save import & directory locks, and external players with durable
+ * exit markers must scope each launch to its own save directory rather than recording a wildcard
+ * null activeKey that blocks unrelated games.
+ */
+internal fun requiresSaveDirectoryLaunchAdmission(
+    engine: EngineType,
+    webDavEnabled: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): Boolean = engine == EngineType.XSYS4 ||
+    requiresExternalSaveExitConfirmation(engine, sdkInt) ||
+    webDavEnabled
+
+/**
+ * External launches whose durable exit marker MUST succeed on disk before dispatching the Intent.
+ * Third-party runtime modules with declared saves and QLIE redirected launches have no fallback
+ * session evidence when WebDAV is off, so a failed prepare write must abort launch before dispatch.
+ */
+internal fun requiresStrictExternalLaunchPrepare(
+    engine: EngineType,
+    runtimeModulePackageName: String?,
+): Boolean = runtimeModulePackageName != null || engine == EngineType.QLIE
 
 /** Launch admission and whole-library sync only manage engines with a usable save interface. */
 internal fun supportsManagedSave(engine: EngineType, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =

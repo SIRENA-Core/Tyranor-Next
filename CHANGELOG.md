@@ -3,7 +3,8 @@
 ## 未发布
 
 - 游玩状态同步新增未萌 NextMoe 游玩时长（`GET /v2/me/work-records/{work_id}` 合并读取、`PUT/DELETE /v2/me/playtimes/{work_id}` 写入与清除本应用上报）与 Hikarinagi 通关耗时（`time_to_finish_minutes`）读写支持：抽屉摘要与状态列表展示远端时长，状态选择弹窗提供一键填入本地统计时长、手动输入分钟并显式写入远端的弹窗（不自动覆盖本地统计）；同时补齐 Hikarinagi 422/429 与未萌 NextMoe 422 类型化错误分档。
-
+- 引擎页 GAL 分类的引擎条目支持长按：弹出「XXX 引擎游戏名单」弹窗，点选用外置浏览器打开 VNDB 引擎列表页中该引擎的游戏名单（MAGES.、Minori、AGE 等按 VNDB 上的引擎名对应），没有应用能打开时提示失败并可重试；RPG Maker / 主机 / 网页分类的条目不响应长按。长按外链弹窗抽象为公共组件（`ui/common/ExternalLinkDialog.kt`），其它条目可直接复用。
+- 修复 Artemis `system.ini` 含 UTF-8 BOM 时首段识别失败而重复写入段或丢失原分辨率、未显式声明 UTF-8 时被误判为 Shift-JIS 导致非 ASCII 内容损坏，以及 Shift-JIS 的 `BOOT` 路径含日文时被误判为缺启动文件而重写 `system.ini` 的问题。
 - 新增 AI5WIN 外置 APK 引擎模块（[Tyranor-Next-AI5WIN](https://github.com/SIRENA-Core/Tyranor-Next-AI5WIN) v0.1.2 起，`versionCode` ≥ 3）：扫描按 ai5-sdl2 的 `AI5WIN.INI` / `AI5ENG.INI` / `syuusaku.ini` / `aiwin.ini` 与封包特征识别，并从 `TITLE`（含 Shift_JIS）推断 `--game` 档案；接入统一获取、安装检测与更新检查（固定直链 `Tyranor-Next-AI5WIN.apk`）。启动下发 `GAME_DIR` / 可选 `GAME` 并按宿主签名证书校验发布者（拒绝同包名非官方 APK），共享存储由宿主引导授权；存档写游戏目录，不提供统一存档管理或引擎设置。
 
 - 在 KRKR 全局引擎设置中新增「内核切换与更新」二级页：展示最近三个包含 `libkrkrwgpu3.so` 的 Release 及其 SHA-256，选中并确定后后台下载，校验一致即切换到用户下载内核，下载中可取消；APK 内置内核保留，「确定」下方同样式的「还原内核」按钮可恢复默认自带内核并提示「内核已恢复默认自带」，切换在下次启动游戏时生效。
@@ -11,6 +12,10 @@
 - krkrwgpu3 运行库改为每次在线构建自动解析最新发布的 Release（要求 `native-arm64-*` 标签），按该 Release 的 `SHA256SUMS` 校验后生成编译期摘要常量；移除 `gradle/krkrwgpu3.properties` 锁文件，CI 与本地构建不再需要手动更新指向，`--offline` 复用上次校验缓存。
 - 「存档管理」、版本管理和 WebDAV 同步支持 MAGES. 与 Minori 新宿主放在游戏目录的存档（`savedata/MAGES/<profile>/`、`savedata/Minori/`）。旧宿主的存档在宿主内部，请覆盖安装新版并启动游戏来迁移，卸载宿主前请先核对游戏内进度。导入前按引擎、目录结构和文件名核对压缩包，含有不认识的文件时整包拒绝，现有存档不变；这项检查分不出同一引擎的不同游戏，请自行确认备份来源。
 - ShiinaRio 存档管理支持新位置 `savedata/ShiinaRio/scn/`。宿主完成迁移后自动切换，此前继续使用旧位置；备份与同步记录不受影响，`savedata/` 下的 PC 原版存档不会被改动。
+
+- 修复外置游戏存档管理持续误判运行中及抽屉入口重复的问题：WebDAV 关闭时外置存档引擎（QLIE / EasyRPG / YU-RIS / AGE / ShiinaRio / Majiro / MAGES. / Minori / Android 11+ Ren'Py）启动准入同样按各自实际存档目录作用域落盘外置运行标记，避免空目录通配锁跨游戏阻塞；QLIE 外置宿主支持在会话彻底停止或启动取消后按每次启动随机 `EXIT_TOKEN` 主动回执退出（后台存活或强杀仍由持久化标记与「确认已退出外部游戏」兜底，且存档管理页同时可确认阻塞当前游戏的其他待确认外置会话）；游戏操作抽屉与翻开的书合并「存档管理」与待确认提示，不再同时出现两个指向存档管理的入口。
+
+- 接入 QLIE 外置 APK 引擎模块：扫描层通过根目录或 `GameData/` 下 `.pack` 封包的 `FilePackVer1.0`–`FilePackVer3.1` 尾标通用识别 QLIE 作品（不依赖宿主安装、排在既有内置及专属特征引擎之后、先于通用网页与 Ruffle 阻断）；启动按 [QLIE 宿主启动协议](docs/QLIE宿主启动协议.md) 校验官方发布签名证书 SHA-256 与 `/storage/` 共享存储路径后显式拉起外置宿主 `com.tyranor.next.qlie`（协议版本 `1`），下发 6 项全局与单游戏可覆盖引擎设置（外置存档重定向、显示悬浮球、音频开关、临时解锁鉴赏、开启临时解锁鉴赏后可选经 SAF 指定 `IMOSYSDATA12` `SystemData.dat`、共享存储自定义字体）；默认开启存档写入 `<游戏目录>/SaveData/` 且目标目录可写时接入统一存档管理（严格路径防符号链接与中断导入启动前恢复）与外置会话退出确认，关闭或目录不可写时回落宿主私有目录（不属于统一存档管理范围）；引擎页 GAL 分类新增卡片、安装状态与 `SIRENA-Core/Tyranor-Next-QLIE` 正式发布更新检查。
 
 - 修复 RPG Maker MZ 标准档导入、导出和双向互通的编码问题，兼容旧版裸 zlib 与明文档，补全缺失的基础槽位索引。修复其他槽位同步失败时，已同步进度的插件信息可能退回旧值的问题。
 - 调整内置播放器方向策略：Kirikiroid2（1.3.9 / 1.3.4）继续按启动时握持方向全程锁定；其余内置播放器（含视频窗口与 System4 手册）改为横屏内随握持自动翻转，已接入方向拦截的宿主将运行期外部方向请求收敛为横屏翻转，不会进入竖屏。
