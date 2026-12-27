@@ -1,5 +1,5 @@
 diff --git a/crates/ethornell-vm/src/lib.rs b/crates/ethornell-vm/src/lib.rs
-index d6b656e..7fd925b 100644
+index d6b656e..ccae679 100644
 --- a/crates/ethornell-vm/src/lib.rs
 +++ b/crates/ethornell-vm/src/lib.rs
 @@ -8502,7 +8502,12 @@ impl Vm {
@@ -73,21 +73,24 @@ index d6b656e..7fd925b 100644
 +                            if string.encoding.is_none() || joined.is_some() { speaker = Some((field.len(), string, joined)); }
 +                        }
                      } else {
-@@ -13060,2 +13085,28 @@ impl Vm {
+@@ -13060,2 +13085,31 @@ impl Vm {
          if wide {
 +            // Only a lone name (possibly padded by empty fields) or a dialogue with one %s.
-+            if let Some((len, string, joined)) = speaker {
++            if let Some((len, string, mut joined)) = speaker {
 +                let raw = string.bytes;
++                if string.encoding.is_none() && output.len() == len
++                    && let Some((codec, name)) = joined.take().or_else(|| self.copied_speaker(&raw, false))
++                {
++                    // A bare %s can be a resource key. A template tag cannot relabel its native bytes.
++                    let native = self.native_string_encoding();
++                    if (format.bytes == b"%s" || encoding.is_none_or(|c| c == native))
++                        && std::str::from_utf8(&output).is_ok_and(|s| self.encode_native_string(s) == raw)
++                    { return Ok(version_system::GuestStringBytes { bytes: raw, encoding: encoding.filter(|&c| c == native) }); }
++                    return Ok(self.format_guest_text(&name, encoding.or(Some(codec))));
++                }
 +                if format.bytes == b"%s" && let Some((_, name)) = &joined
 +                    && (encoding == Some(encoding_rs::UTF_8) || self.native_string_encoding() == encoding_rs::UTF_8)
 +                { return Ok(self.format_guest_text(name, Some(encoding_rs::UTF_8))); }
-+                if string.encoding.is_none() && output.len() == len && let Some((codec, name)) = self.copied_speaker(&raw, false) {
-+                    // A bare %s can also be a resource key. Preserve native bytes and the original tag.
-+                    if encoding.is_none_or(|c| c == self.native_string_encoding())
-+                        && std::str::from_utf8(&output).is_ok_and(|s| self.encode_native_string(s) == raw)
-+                    { return Ok(version_system::GuestStringBytes { bytes: raw, encoding }); }
-+                    return Ok(self.format_guest_text(&name, encoding.or(Some(codec))));
-+                }
 +                let quoted = scenario::quoted_codec(&format.bytes);
 +                let history = joined.is_some() && format.bytes.trim_ascii_end() == b"\x81\x79%s\x81\x7a";
 +                let template = format.encoding.or(quoted).unwrap_or(if history { encoding_rs::SHIFT_JIS } else { encoding_rs::UTF_8 });
@@ -103,7 +106,7 @@ index d6b656e..7fd925b 100644
 +            }
              let text = String::from_utf8(output).expect("wide format and fields are UTF-8");
 diff --git a/crates/ethornell-vm/src/scenario.rs b/crates/ethornell-vm/src/scenario.rs
-index 5b7fb47..a546b8d 100644
+index 5b7fb47..ae3071b 100644
 --- a/crates/ethornell-vm/src/scenario.rs
 +++ b/crates/ethornell-vm/src/scenario.rs
 @@ -24,3 +24,3 @@ use encoding_rs::{BIG5, GBK, SHIFT_JIS, UTF_8};
@@ -200,7 +203,7 @@ index 5b7fb47..a546b8d 100644
 -            let codec = hints.get(raw.get(start..i)?)?;
 +            let codec = hints.get(raw.get(start..i)?)?.as_ref()?;
              (!raw[i..].contains(&b'\\')).then_some(*codec)
-@@ -143,5 +172,126 @@ impl Vm {
+@@ -143,5 +172,130 @@ impl Vm {
 
 -    fn learn_dialogue(&self, bytes: &[u8], commands: &[BcsCommand]) -> Option<&'static Encoding> {
 -        let mut previous: Option<&[u8]> = None;
@@ -208,6 +211,13 @@ index 5b7fb47..a546b8d 100644
 +    pub(super) fn copy_codec(&self, raw: &[u8], mode: ScenarioMode) -> Option<&'static Encoding> {
 +        if mode == ScenarioMode::Auto && self.utf8_copies.contains(raw) { return Some(UTF_8); }
 +        self.copies.iter().rev().find(|(b, _)| b == raw).map(|&(_, codec)| codec)
++    }
++
++    // Override a known speaker, but do not turn arbitrary lines or conflicting names into speakers.
++    fn copied_name(&self, raw: &[u8]) -> Option<Option<&'static Encoding>> {
++        if self.utf8_copies.contains(raw) { return Some(Some(UTF_8)); }
++        let name = *self.names.get(raw)?;
++        Some(name.map(|c| self.copy_codec(raw, ScenarioMode::Auto).unwrap_or(c)))
 +    }
 +
 +    fn remember_utf8(&mut self, bytes: &[u8], commands: &[BcsCommand]) {
@@ -264,8 +274,8 @@ index 5b7fb47..a546b8d 100644
 +    pub(super) fn history_codec(&self, raw: &[u8], tagged: Option<&'static Encoding>) -> Option<&'static Encoding> {
 +        if raw.len() > MAX_SPEAKER { return None; }
 +        let hints = self.scenario_hints.lock().ok()?;
-+        if self.scenario_mode == ScenarioMode::Auto && hints.utf8_copies.contains(raw) {
-+            return Some(tagged.unwrap_or(UTF_8));
++        if self.scenario_mode == ScenarioMode::Auto && let Some(codec) = hints.copied_name(raw) {
++            return tagged.or(codec);
 +        }
 +        hints.speaker_codec(raw)
 +    }
@@ -273,10 +283,7 @@ index 5b7fb47..a546b8d 100644
 +    // A copied name can lose its address tag. Use the system fallback only in dialogue.
 +    pub(super) fn copied_speaker(&self, raw: &[u8], dialogue: bool) -> Option<(&'static Encoding, String)> {
 +        if self.scenario_mode != ScenarioMode::Auto || raw.len() > MAX_SPEAKER || raw.is_ascii() { return None; }
-+        let known = {
-+            let hints = self.scenario_hints.lock().ok()?;
-+            if hints.utf8_copies.contains(raw) { Some(Some(UTF_8)) } else { hints.names.get(raw).copied() }
-+        };
++        let known = self.scenario_hints.lock().ok()?.copied_name(raw);
 +        if let Some(codec) = known { return decode(codec?, raw); }
 +        // A message buffer can arrive before its script has supplied any hints.
 +        let codec = if std::str::from_utf8(raw).is_ok_and(Self::has_cjk_text) { UTF_8 }
@@ -330,7 +337,7 @@ index 5b7fb47..a546b8d 100644
 +    ) -> ScriptDialogue {
 +        let mut pool_start = u32::MAX;
          let mut lines = std::collections::HashSet::new();
-@@ -149,27 +299,126 @@ impl Vm {
+@@ -149,27 +303,126 @@ impl Vm {
          for item in commands.iter().flat_map(|cmd| &cmd.string_refs) {
 -            let name = previous.take();
              let Some(raw) = literal(bytes, item.offset) else { continue };
@@ -476,7 +483,7 @@ index 5b7fb47..a546b8d 100644
 -        script
 +        result
      }
-@@ -353,7 +602,8 @@ impl Vm {
+@@ -353,7 +606,8 @@ impl Vm {
          let program = parse_bcs_with_encoding(bytes, self.system_encoding(), configured)?;
 -        if matches!(self.scenario_mode, ScenarioMode::Declared | ScenarioMode::Manual)
 -            || configured == encoding_rs::UTF_8
@@ -490,7 +497,7 @@ index 5b7fb47..a546b8d 100644
 +        let legacy = (self.scenario_mode == ScenarioMode::Auto && !explicit).then_some(configured);
 +        if !enabled || !bcs_string_pool_is_utf8(bytes, &program.commands, legacy) {
              return Some((program, configured));
-@@ -371,7 +621,13 @@ impl Vm {
+@@ -371,7 +625,13 @@ impl Vm {
      ) -> usize {
 -        let script = match self.scenario_mode {
 -            ScenarioMode::Auto | ScenarioMode::Declared => self.learn_dialogue(bytes, commands),
@@ -508,7 +515,7 @@ index 5b7fb47..a546b8d 100644
 +            hints.remember_utf8(bytes, commands);
 +        }
          let mut written = 0usize;
-@@ -385,3 +641,6 @@ impl Vm {
+@@ -385,3 +645,6 @@ impl Vm {
                      let bytes = raw.to_bytes();
 -                    if auto && let Some((detected, text)) = self.decode_line(bytes, script) {
 +                    if auto && !explicit_utf8 && let Some((detected, text)) = dialogue.fields.get(&string_ref.offset)
@@ -516,11 +523,11 @@ index 5b7fb47..a546b8d 100644
 +                        .or_else(|| self.decode_line(bytes, dialogue.codec))
 +                    {
                          codec = detected;
-@@ -390,2 +649,3 @@ impl Vm {
+@@ -390,2 +653,3 @@ impl Vm {
                              && let Ok(mut hints) = self.scenario_hints.lock() {
 +                            hints.utf8_copies.remove(bytes);
                              if hints.copies.len() >= 4096 { hints.copies.pop_front(); }
-@@ -518,4 +778,61 @@ impl Vm {
+@@ -518,4 +782,61 @@ impl Vm {
 
 -fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
 -    let mut saw_non_ascii = false;
@@ -584,7 +591,7 @@ index 5b7fb47..a546b8d 100644
 +    let mut evidence = false;
 +    let mut first = None;
      for command in commands {
-@@ -532,5 +849,10 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
+@@ -532,5 +853,10 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
              }
 -            saw_non_ascii = true;
 -            if std::str::from_utf8(raw).is_err() {
@@ -598,26 +605,26 @@ index 5b7fb47..a546b8d 100644
 +                    codec.decode_without_bom_handling_and_without_replacement(raw).is_none()
 +                });
              }
-@@ -538,3 +860,3 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
+@@ -538,3 +864,3 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
      }
 -    saw_non_ascii
 +    evidence
  }
-@@ -595,3 +917,3 @@ mod tests {
+@@ -595,3 +921,3 @@ mod tests {
 
 -    fn dialogue_fixture(lines: &[(&str, &'static Encoding)]) -> Vec<u8> {
 +    fn dialogue_fixture(lines: &[(&str, &'static Encoding)], tail: &[u32]) -> Vec<u8> {
          let mut bytes = BCS_MAGIC.to_vec();
-@@ -601,3 +923,3 @@ mod tests {
+@@ -601,3 +927,3 @@ mod tests {
              bytes.extend_from_slice(&3u32.to_le_bytes());
 -            let offset = lines.len() * 8 + 4 + pool.len();
 +            let offset = lines.len() * 8 + tail.len() * 4 + 4 + pool.len();
              bytes.extend_from_slice(&(offset as u32).to_le_bytes());
-@@ -606,2 +928,3 @@ mod tests {
+@@ -606,2 +932,3 @@ mod tests {
          }
 +        for word in tail { bytes.extend_from_slice(&word.to_le_bytes()); }
          bytes.extend_from_slice(&BCS_RET_OPCODE.to_le_bytes());
-@@ -612,4 +935,10 @@ mod tests {
+@@ -612,4 +939,10 @@ mod tests {
      fn load_dialogue(vm: &mut Vm, lines: &[(&str, &'static Encoding)]) -> BcsProgram {
 -        let bytes = dialogue_fixture(lines);
 +        load_call(vm, lines, &[])
@@ -629,7 +636,7 @@ index 5b7fb47..a546b8d 100644
          let (mut program, fallback) = vm.parse_scenario(&bytes).unwrap();
 +        vm.clear_shadow_values(0x1000, bytes.len());
          vm.memory[0x1000..0x1000 + bytes.len()].copy_from_slice(&bytes);
-@@ -619,2 +948,248 @@ mod tests {
+@@ -619,2 +952,263 @@ mod tests {
 
 +    #[test]
 +    fn auto_uses_say_layout_for_speaker_hints() {
@@ -788,6 +795,19 @@ index 5b7fb47..a546b8d 100644
 +        assert_eq!(text[21], "白。");
 +        vm.write_raw_c_string_bytes(1000, raw).unwrap();
 +        assert_eq!(vm.android_display_text(1000), Some((GBK, "白。".into())));
++        vm.set_native_abi_profile(crate::NativeAbiProfile::ModernFused);
++        vm.write_raw_c_string_bytes(2000, &[b"\x81y".as_slice(), raw, b"\x81z\n"].concat()).unwrap();
++        assert_eq!(vm.android_display_text(2000), Some((GBK, "【白。】\n".into())));
++        vm.tag_guest_string(2000, raw.len() + 6, BIG5, true);
++        assert_eq!(vm.android_display_text(2000), Some((BIG5, "【啞﹝】\n".into())));
++        for fmt in ["%s", "「%s」"] {
++            vm.push_value(Value::Ptr(1000));
++            let result = vm.render_sprintf(&crate::version_system::GuestStringBytes {
++                bytes: fmt.as_bytes().to_vec(), encoding: Some(UTF_8),
++            }).unwrap();
++            vm.write_guest_string(2000, &result).unwrap();
++            assert_eq!(vm.android_display_text(2000).unwrap().1, fmt.replace("%s", "白。"));
++        }
 +        vm.write_raw_c_string_bytes(1000, b"\xff7\xa3\xa1  ").unwrap();
 +        assert_eq!(vm.android_display_text(1000), Some((GBK, "7！  ".into())));
 +        assert_eq!(vm.read_guest_string(1000).unwrap().bytes, b"\xff7\xa3\xa1  ");
@@ -804,13 +824,15 @@ index 5b7fb47..a546b8d 100644
 +        vm.set_scenario_mode(ScenarioMode::Auto);
 +        load_dialogue(&mut vm, &[("寿", GBK), ("「好」", GBK)]);
 +        vm.write_raw_c_string_bytes(1000, b"\xca\xd9").unwrap(); // GBK 寿 or CP932 ﾊﾙ
-+        for encoding in [Some(SHIFT_JIS), None] {
++        for encoding in [Some(SHIFT_JIS), Some(UTF_8), None] {
 +            vm.push_value(Value::Ptr(1000));
 +            let fmt = crate::version_system::GuestStringBytes { bytes: b"%s".to_vec(), encoding };
 +            let s = vm.render_sprintf(&fmt).unwrap();
-+            assert_eq!(s.encoding, encoding);
++            assert_eq!(s.bytes, b"\xca\xd9");
++            assert_eq!(s.encoding, encoding.filter(|&c| c == SHIFT_JIS));
 +            vm.write_guest_string(2000, &s).unwrap();
 +            assert_eq!(vm.read_c_string(2000).unwrap(), "ﾊﾙ");
++            if encoding == Some(UTF_8) { assert_eq!(vm.android_display_text(2000), Some((GBK, "寿".into()))); }
 +        }
 +        assert_eq!(vm.android_display_text(2000), Some((GBK, "寿".into())));
 +    }
@@ -878,7 +900,7 @@ index 5b7fb47..a546b8d 100644
 +    }
 +
      fn check_gbk_narration(text: &str) {
-@@ -843,2 +1418,76 @@ mod tests {
+@@ -843,2 +1437,76 @@ mod tests {
 
 +    #[test]
 +    fn ambiguous_byte_pairs_do_not_override_the_game_encoding() {
