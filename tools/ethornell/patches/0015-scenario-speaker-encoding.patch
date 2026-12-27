@@ -67,7 +67,7 @@ index d6b656e..c01b0a7 100644
 +            }
              let text = String::from_utf8(output).expect("wide format and fields are UTF-8");
 diff --git a/crates/ethornell-vm/src/scenario.rs b/crates/ethornell-vm/src/scenario.rs
-index 5b7fb47..0f1397a 100644
+index 5b7fb47..16a9577 100644
 --- a/crates/ethornell-vm/src/scenario.rs
 +++ b/crates/ethornell-vm/src/scenario.rs
 @@ -24,3 +24,3 @@ use encoding_rs::{BIG5, GBK, SHIFT_JIS, UTF_8};
@@ -107,7 +107,7 @@ index 5b7fb47..0f1397a 100644
 +impl DialogueHints {
 +    pub(super) fn copy_codec(&self, raw: &[u8]) -> Option<&'static Encoding> {
 +        let (_, codec) = self.copies.iter().rev().find(|(bytes, _)| bytes == raw)?;
-+        self.names.get(raw).copied().unwrap_or(Some(*codec))
++        self.names.get(raw).copied().flatten().or(Some(*codec))
 +    }
 +}
 +
@@ -473,7 +473,7 @@ index 5b7fb47..0f1397a 100644
          let (mut program, fallback) = vm.parse_scenario(&bytes).unwrap();
 +        vm.clear_shadow_values(0x1000, bytes.len());
          vm.memory[0x1000..0x1000 + bytes.len()].copy_from_slice(&bytes);
-@@ -619,2 +841,185 @@ mod tests {
+@@ -619,2 +841,191 @@ mod tests {
 
 +    #[test]
 +    fn auto_uses_say_layout_for_speaker_hints() {
@@ -643,14 +643,20 @@ index 5b7fb47..0f1397a 100644
 +    }
 +
 +    #[test]
-+    fn conflicting_speakers_keep_address_tags_only() {
++    fn conflicting_speakers_keep_address_and_copy_encodings() {
 +        let mut vm = Vm::new();
 +        vm.set_scenario_mode(ScenarioMode::Auto);
-+        let p = load_dialogue(&mut vm, &[("白", GBK), ("「好」", GBK), ("啞", BIG5), ("「好」", BIG5)]);
-+        for (i, codec) in [(0, GBK), (2, BIG5)] {
-+            assert_eq!(vm.guest_string_encoding(0x1000 + p.commands[i].string_refs[0].offset), Some(codec));
++        let p = load_dialogue(&mut vm, &[("白。", GBK), ("「好」", GBK), ("啞﹝", BIG5), ("「好」", BIG5)]);
++        for (i, codec, name) in [(0, GBK, "白。"), (2, BIG5, "啞﹝")] {
++            let addr = 0x1000 + p.commands[i].string_refs[0].offset;
++            assert_eq!(vm.guest_string_encoding(addr), Some(codec));
++            assert_eq!(vm.android_display_text(addr), Some((codec, name.into())));
 +        }
-+        assert_eq!(vm.copied_speaker(&[0xb0, 0xd7], false), None);
++        let raw = b"\xb0\xd7\xa1\xa3";
++        assert_eq!(vm.speaker_codec(raw), None);
++        assert_eq!(vm.copied_speaker(raw, false), None);
++        vm.write_raw_c_string_bytes(1000, raw).unwrap();
++        assert_eq!(vm.android_display_text(1000), Some((BIG5, "啞﹝".into())));
 +        assert_eq!(vm.copied_speaker("背景.arc".as_bytes(), false), None);
 +        assert_eq!(vm.copied_speaker("背景".as_bytes(), false), None);
 +        for name in ["店员", "髙橋"] {
@@ -659,7 +665,7 @@ index 5b7fb47..0f1397a 100644
 +    }
 +
      fn check_gbk_narration(text: &str) {
-@@ -843,2 +1248,16 @@ mod tests {
+@@ -843,2 +1254,16 @@ mod tests {
 
 +    #[test]
 +    fn ambiguous_byte_pairs_do_not_override_the_game_encoding() {
