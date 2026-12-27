@@ -106,7 +106,7 @@ index d6b656e..ccae679 100644
 +            }
              let text = String::from_utf8(output).expect("wide format and fields are UTF-8");
 diff --git a/crates/ethornell-vm/src/scenario.rs b/crates/ethornell-vm/src/scenario.rs
-index 5b7fb47..7a0a931 100644
+index 5b7fb47..92f590f 100644
 --- a/crates/ethornell-vm/src/scenario.rs
 +++ b/crates/ethornell-vm/src/scenario.rs
 @@ -24,3 +24,3 @@ use encoding_rs::{BIG5, GBK, SHIFT_JIS, UTF_8};
@@ -337,7 +337,7 @@ index 5b7fb47..7a0a931 100644
 +    ) -> ScriptDialogue {
 +        let mut pool_start = u32::MAX;
          let mut lines = std::collections::HashSet::new();
-@@ -149,27 +303,126 @@ impl Vm {
+@@ -149,27 +303,155 @@ impl Vm {
          for item in commands.iter().flat_map(|cmd| &cmd.string_refs) {
 -            let name = previous.take();
              let Some(raw) = literal(bytes, item.offset) else { continue };
@@ -366,11 +366,10 @@ index 5b7fb47..7a0a931 100644
 +        let mut speakers = Vec::new();
 +        let mut seen = std::collections::HashSet::new();
 +        let limit = if auto { 1024 } else { 512 };
-+        for (i, pair) in commands.windows(2).enumerate() {
-+            if speakers.len() >= 512 || result.fields.len() >= limit { break; }
++        let pairs = commands.windows(2).enumerate().filter_map(|(i, pair)| {
 +            let (prev, line) = (&pair[0], &pair[1]);
-+            if prev.opcode != 3 || line.opcode != 3 || prev.file_offset + 8 != line.file_offset { continue; }
-+            let ([speaker], [body]) = (prev.string_refs.as_slice(), line.string_refs.as_slice()) else { continue };
++            if prev.opcode != 3 || line.opcode != 3 || prev.file_offset + 8 != line.file_offset { return None; }
++            let ([speaker], [body]) = (prev.string_refs.as_slice(), line.string_refs.as_slice()) else { return None };
 +            // Five-argument say pushes the line first, then the speaker and three integers.
 +            let reversed = infer && matches!(&commands[i + 2..], [a, b, c, n, call, ..]
 +                if (a.opcode, b.opcode, c.opcode, n.opcode, call.opcode) == (0, 0, 0, 0x3f, 0x140)
@@ -378,17 +377,44 @@ index 5b7fb47..7a0a931 100644
 +            let say = auto && (reversed || commands.get(i + 2).is_some_and(|next|
 +                next.opcode == 0x140 && next.file_offset == line.file_offset + 8));
 +            let (speaker, body) = if reversed { (body, speaker) } else { (speaker, body) };
-+            let Some(name) = literal(bytes, speaker.offset) else { continue };
++            let name = literal(bytes, speaker.offset)?;
 +            let trimmed = name.trim_ascii_end();
 +            if name.len() > MAX_SPEAKER || trimmed.is_ascii()
-+                || trimmed.iter().any(|b| matches!(b, b'.' | 0..=31)) { continue; }
-+            let Some(raw) = literal(bytes, body.offset) else { continue };
++                || trimmed.iter().any(|b| matches!(b, b'.' | 0..=31)) { return None; }
++            let raw = literal(bytes, body.offset)?;
 +            let quoted = quoted_codec(raw).filter(|_| lines.contains(raw))
 +                .or_else(|| raw.strip_suffix(b"<").filter(|_| say).and_then(confirmed_quote));
++            Some((speaker, body, name, raw, quoted, reversed, say))
++        });
++        // Two plain kana also fit two GBK ideographs. Look for the same Japanese name
++        // or two distinct supporting speakers once, independent of instruction order.
++        let mut japanese = None;
++        let mut prefer_gbk = |vm: &Vm, raw: &[u8]| {
++            let name = raw.trim_ascii_end();
++            if !auto || name.len() != 4 || !decode(SHIFT_JIS, name).is_some_and(|(_, s)|
++                s.chars().all(|c| matches!(c, 'あ'..='ん' | 'ア'..='ン') && !small_kana(c)))
++            { return false; }
++            let (first, multiple) = *japanese.get_or_insert_with(|| {
++                let mut names = pairs.clone().filter_map(|(_, _, n, _, quote, _, say)| {
++                    let n = n.trim_ascii_end();
++                    if !say || n.contains(&b'/') || quote.is_none() || vm.name_codec(n, quote, true) != Some(SHIFT_JIS)
++                    { return None; }
++                    (quote == Some(SHIFT_JIS) || n.len() > 4 && decode(SHIFT_JIS, n)
++                        .is_some_and(|(_, s)| s.contains(|c| matches!(c, 'ぁ'..='ヿ')))).then_some(n)
++                });
++                let first = names.next();
++                (first, names.any(|n| Some(n) != first))
++            });
++            !multiple && first != Some(name) && vm.speaker_codec(raw) != Some(SHIFT_JIS)
++        };
++        for (speaker, body, name, raw, quoted, reversed, say) in pairs.clone() {
++            if speakers.len() >= 512 || result.fields.len() >= limit { break; }
++            let trimmed = name.trim_ascii_end();
 +            if !say && (quoted.is_none() || reversed && quoted != result.codec
 +                || name.len() > 64 || quoted_codec(name).is_some()) { continue; }
 +            if say && !reversed && result.codec.is_none() && padded.len() < 8
-+                && name.ends_with(b"  ") && raw.ends_with(b"  ") && !padded_conflict(name, true) && !padded_conflict(raw, false)
++                && name.ends_with(b"  ") && raw.ends_with(b"  ") && !padded_conflict(raw, false)
++                && (!padded_conflict(name, true) || prefer_gbk(self, name))
 +                && GBK.decode_without_bom_handling_and_without_replacement(trimmed).is_some()
 +                && GBK.decode_without_bom_handling_and_without_replacement(raw.trim_ascii_end())
 +                    .is_some_and(|s| s.ends_with(['…', '。', '，', '？', '！']))
@@ -411,7 +437,9 @@ index 5b7fb47..7a0a931 100644
 +                    let previous = *result.fields.get(&speaker.offset)?;
 +                    votes.iter().all(|&(c, _)| c == previous || !seen.contains(&(name, c))).then_some(previous)
 +                });
-+                self.name_codec(trimmed, context.or(majority).or(brackets.then_some(GBK)), say || reversed)
++                let context = context.or(majority).or(brackets.then_some(GBK));
++                let codec = self.name_codec(trimmed, context, say || reversed);
++                if context == Some(GBK) && codec == Some(SHIFT_JIS) && prefer_gbk(self, name) { Some(GBK) } else { codec }
 +            } else {
 +                quoted.filter(|c| c.decode_without_bom_handling_and_without_replacement(name)
 +                    .is_some_and(|s| !s.contains('\\') && Self::has_cjk_text(&s)))
@@ -435,11 +463,12 @@ index 5b7fb47..7a0a931 100644
 +        if padded.len() >= 8 {
 +            for [(n, name), (b, body)] in padded_says(bytes) {
 +                let line = body.trim_ascii_end();
++                let gbk_name = name.ends_with(b"  ") && prefer_gbk(self, name);
 +                if n.min(b) < pool_start || !name.ends_with(b"  ") && !body.ends_with(b"  ")
 +                    || quoted_codec(line.strip_suffix(b"<").unwrap_or(line)).is_some()
-+                    || resource_suffix(line) || padded_conflict(name, true) || padded_conflict(line, false) { continue; }
++                    || resource_suffix(line) || !gbk_name && padded_conflict(name, true) || padded_conflict(line, false) { continue; }
 +                let keep_name = !name.ends_with(b"  ") && decode(SHIFT_JIS, name).is_some()
-+                    || self.name_codec(name.trim_ascii_end(), Some(GBK), true) == Some(SHIFT_JIS);
++                    || !gbk_name && self.name_codec(name.trim_ascii_end(), Some(GBK), true) == Some(SHIFT_JIS);
 +                if keep_name && !body.ends_with(b"  ") && decode(SHIFT_JIS, line).is_some() { continue; }
 +                if name.ends_with(b"  ") && body.ends_with(b"  ") && body.len() <= 512
 +                    && !body.iter().any(u8::is_ascii_control) && marked_gbk_line(line) && let Ok(mut hints) = self.scenario_hints.lock()
@@ -483,7 +512,7 @@ index 5b7fb47..7a0a931 100644
 -        script
 +        result
      }
-@@ -353,7 +606,8 @@ impl Vm {
+@@ -353,7 +635,8 @@ impl Vm {
          let program = parse_bcs_with_encoding(bytes, self.system_encoding(), configured)?;
 -        if matches!(self.scenario_mode, ScenarioMode::Declared | ScenarioMode::Manual)
 -            || configured == encoding_rs::UTF_8
@@ -497,7 +526,7 @@ index 5b7fb47..7a0a931 100644
 +        let legacy = (self.scenario_mode == ScenarioMode::Auto && !explicit).then_some(configured);
 +        if !enabled || !bcs_string_pool_is_utf8(bytes, &program.commands, legacy) {
              return Some((program, configured));
-@@ -371,7 +625,13 @@ impl Vm {
+@@ -371,7 +654,16 @@ impl Vm {
      ) -> usize {
 -        let script = match self.scenario_mode {
 -            ScenarioMode::Auto | ScenarioMode::Declared => self.learn_dialogue(bytes, commands),
@@ -514,8 +543,11 @@ index 5b7fb47..7a0a931 100644
 +        if explicit_utf8 && let Ok(mut hints) = self.scenario_hints.lock() {
 +            hints.remember_utf8(bytes, commands);
 +        }
++        // A default-encoded field can retire a temporary override without queuing a correction.
++        let mut pending = self.scenario_mode == ScenarioMode::Auto && !explicit_utf8
++            && self.scenario_hints.lock().is_ok_and(|h| !h.utf8_copies.is_empty());
          let mut written = 0usize;
-@@ -385,3 +645,6 @@ impl Vm {
+@@ -385,9 +677,17 @@ impl Vm {
                      let bytes = raw.to_bytes();
 -                    if auto && let Some((detected, text)) = self.decode_line(bytes, script) {
 +                    if auto && !explicit_utf8 && let Some((detected, text)) = dialogue.fields.get(&string_ref.offset)
@@ -523,11 +555,22 @@ index 5b7fb47..7a0a931 100644
 +                        .or_else(|| self.decode_line(bytes, dialogue.codec))
 +                    {
                          codec = detected;
-@@ -390,2 +653,3 @@ impl Vm {
+-                        if codec != encoding && bytes.len() <= 512
+-                            && (self.scenario_mode == ScenarioMode::Declared || quoted_codec(bytes).is_none())
++                        let correct = codec != encoding
++                            && (self.scenario_mode == ScenarioMode::Declared || quoted_codec(bytes).is_none());
++                        if bytes.len() <= 512 && (correct || pending && codec != UTF_8)
                              && let Ok(mut hints) = self.scenario_hints.lock() {
+-                            if hints.copies.len() >= 4096 { hints.copies.pop_front(); }
+-                            hints.copies.push_back((bytes.to_vec(), codec));
 +                            hints.utf8_copies.remove(bytes);
-                             if hints.copies.len() >= 4096 { hints.copies.pop_front(); }
-@@ -518,4 +782,63 @@ impl Vm {
++                            pending &= !hints.utf8_copies.is_empty();
++                            if correct {
++                                if hints.copies.len() >= 4096 { hints.copies.pop_front(); }
++                                hints.copies.push_back((bytes.to_vec(), codec));
++                            }
+                         }
+@@ -518,4 +818,64 @@ impl Vm {
 
 -fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
 -    let mut saw_non_ascii = false;
@@ -537,16 +580,17 @@ index 5b7fb47..7a0a931 100644
 +        b"bmp" | b"png" | b"jpg" | b"ogg" | b"wav" | b"mp3" | b"arc" | b"bs5" | b"bcs"))
 +}
 +
-+// A GBK name can mimic half-width text or an isolated small kana.
-+// Require a full-size kana and a second letter in the same run, ignoring leading small vowels/glides.
++fn small_kana(c: char) -> bool { "ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ".contains(c) }
++
++// GBK names can mimic half-width text or small kana. In these runs require a
++// full-size kana and another letter, ignoring initial small vowels and glides.
 +fn kana_evidence(jp: &str, speaker: bool) -> bool {
 +    let kana = |c| matches!(c, 'ぁ'..='ヿ');
 +    let half = |c| matches!(c, '｡'..='ﾟ');
-+    let small = |c: char| "ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ".contains(c);
-+    if !speaker || !jp.contains(half) && !jp.contains(small) { return jp.contains(kana); }
-+    jp.split(half).any(|s| s.chars().any(|c| kana(c) && !small(c))
++    if !speaker || !jp.contains(half) && !jp.contains(small_kana) { return jp.contains(kana); }
++    jp.split(half).any(|s| s.chars().any(|c| kana(c) && !small_kana(c))
 +        && s.chars().filter(|&c| kana(c) || matches!(c, '一'..='鿿'))
-+            .skip_while(|&c| small(c)).nth(1).is_some())
++            .skip_while(|&c| small_kana(c)).nth(1).is_some())
 +}
 +
 +// Check path separators after decoding: 0x5c is also a valid multibyte trail.
@@ -593,7 +637,7 @@ index 5b7fb47..7a0a931 100644
 +    let mut evidence = false;
 +    let mut first = None;
      for command in commands {
-@@ -532,5 +855,10 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
+@@ -532,5 +892,10 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
              }
 -            saw_non_ascii = true;
 -            if std::str::from_utf8(raw).is_err() {
@@ -607,26 +651,26 @@ index 5b7fb47..7a0a931 100644
 +                    codec.decode_without_bom_handling_and_without_replacement(raw).is_none()
 +                });
              }
-@@ -538,3 +866,3 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
+@@ -538,3 +903,3 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
      }
 -    saw_non_ascii
 +    evidence
  }
-@@ -595,3 +923,3 @@ mod tests {
+@@ -595,3 +960,3 @@ mod tests {
 
 -    fn dialogue_fixture(lines: &[(&str, &'static Encoding)]) -> Vec<u8> {
 +    fn dialogue_fixture(lines: &[(&str, &'static Encoding)], tail: &[u32]) -> Vec<u8> {
          let mut bytes = BCS_MAGIC.to_vec();
-@@ -601,3 +929,3 @@ mod tests {
+@@ -601,3 +966,3 @@ mod tests {
              bytes.extend_from_slice(&3u32.to_le_bytes());
 -            let offset = lines.len() * 8 + 4 + pool.len();
 +            let offset = lines.len() * 8 + tail.len() * 4 + 4 + pool.len();
              bytes.extend_from_slice(&(offset as u32).to_le_bytes());
-@@ -606,2 +934,3 @@ mod tests {
+@@ -606,2 +971,3 @@ mod tests {
          }
 +        for word in tail { bytes.extend_from_slice(&word.to_le_bytes()); }
          bytes.extend_from_slice(&BCS_RET_OPCODE.to_le_bytes());
-@@ -612,4 +941,10 @@ mod tests {
+@@ -612,4 +978,10 @@ mod tests {
      fn load_dialogue(vm: &mut Vm, lines: &[(&str, &'static Encoding)]) -> BcsProgram {
 -        let bytes = dialogue_fixture(lines);
 +        load_call(vm, lines, &[])
@@ -638,7 +682,7 @@ index 5b7fb47..7a0a931 100644
          let (mut program, fallback) = vm.parse_scenario(&bytes).unwrap();
 +        vm.clear_shadow_values(0x1000, bytes.len());
          vm.memory[0x1000..0x1000 + bytes.len()].copy_from_slice(&bytes);
-@@ -619,2 +954,267 @@ mod tests {
+@@ -619,2 +991,270 @@ mod tests {
 
 +    #[test]
 +    fn auto_uses_say_layout_for_speaker_hints() {
@@ -651,6 +695,9 @@ index 5b7fb47..7a0a931 100644
 +            (("李俊偉", GBK), ("「你好。」", GBK), false),
 +            (("偉偊", GBK), ("「你好。」", GBK), false), // 82 A5 82 A6 also decodes as ぇえ
 +            (("張偉", GBK), ("「你好。」", GBK), true),
++            (("偁偄", GBK), ("「你好。」", GBK), false), // 82 A0 82 A2 also decodes as あい
++            // A previous Japanese quote disambiguates a subsequent translated line.
++            (("ゆき", SHIFT_JIS), ("「はい。」", SHIFT_JIS), true),
 +            (("ゆき", SHIFT_JIS), ("「你好。」", GBK), false),
 +            (("ティ", SHIFT_JIS), ("「你好。」", GBK), true),
 +            (("ﾕｷちゃん", SHIFT_JIS), ("「你好。」", GBK), false),
@@ -906,7 +953,7 @@ index 5b7fb47..7a0a931 100644
 +    }
 +
      fn check_gbk_narration(text: &str) {
-@@ -843,2 +1443,76 @@ mod tests {
+@@ -843,2 +1483,82 @@ mod tests {
 
 +    #[test]
 +    fn ambiguous_byte_pairs_do_not_override_the_game_encoding() {
@@ -975,6 +1022,12 @@ index 5b7fb47..7a0a931 100644
 +        assert_eq!(vm.android_display_text(2000), Some((UTF_8, "【ĸ】\n".into())));
 +        assert_eq!(vm.copied_speaker("ĸ".as_bytes(), false), Some((UTF_8, "ĸ".into())));
 +        vm.write_raw_c_string_bytes(1000, "ü".as_bytes()).unwrap();
++        assert_eq!(vm.android_display_text(1000), Some((UTF_8, "ü".into())));
++        // No say here. The final field uses the default codec, so no correction is queued.
++        let p = load_dialogue(&mut vm, &[("「好」", GBK), ("母", GBK)]);
++        assert_eq!(vm.android_display_text(0x1000 + p.commands[1].string_refs[0].offset), Some((GBK, "母".into())));
++        assert_eq!(vm.copied_speaker("ĸ".as_bytes(), false), Some((GBK, "母".into())));
++        assert_eq!(vm.android_display_text(2000), Some((GBK, "【母】\n".into())));
 +        assert_eq!(vm.android_display_text(1000), Some((UTF_8, "ü".into())));
 +        vm.push_value(Value::Int(0));
 +        vm.try_builtin_sys_with_api(&mut crate::TraceApi, 0x81, 0).unwrap();
