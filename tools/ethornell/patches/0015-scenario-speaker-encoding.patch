@@ -106,7 +106,7 @@ index d6b656e..ccae679 100644
 +            }
              let text = String::from_utf8(output).expect("wide format and fields are UTF-8");
 diff --git a/crates/ethornell-vm/src/scenario.rs b/crates/ethornell-vm/src/scenario.rs
-index 5b7fb47..ae3071b 100644
+index 5b7fb47..7a0a931 100644
 --- a/crates/ethornell-vm/src/scenario.rs
 +++ b/crates/ethornell-vm/src/scenario.rs
 @@ -24,3 +24,3 @@ use encoding_rs::{BIG5, GBK, SHIFT_JIS, UTF_8};
@@ -527,7 +527,7 @@ index 5b7fb47..ae3071b 100644
                              && let Ok(mut hints) = self.scenario_hints.lock() {
 +                            hints.utf8_copies.remove(bytes);
                              if hints.copies.len() >= 4096 { hints.copies.pop_front(); }
-@@ -518,4 +782,61 @@ impl Vm {
+@@ -518,4 +782,63 @@ impl Vm {
 
 -fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
 -    let mut saw_non_ascii = false;
@@ -537,14 +537,16 @@ index 5b7fb47..ae3071b 100644
 +        b"bmp" | b"png" | b"jpg" | b"ogg" | b"wav" | b"mp3" | b"arc" | b"bs5" | b"bcs"))
 +}
 +
-+// A GBK speaker can decode as half-width characters plus a stray kana.
-+// In mixed-width names require another kana or kanji in the same run.
++// A GBK name can mimic half-width text or an isolated small kana.
++// Require a full-size kana and a second letter in the same run, ignoring leading small vowels/glides.
 +fn kana_evidence(jp: &str, speaker: bool) -> bool {
 +    let kana = |c| matches!(c, 'ぁ'..='ヿ');
 +    let half = |c| matches!(c, '｡'..='ﾟ');
-+    if !speaker || !jp.contains(half) { return jp.contains(kana); }
-+    jp.split(half).any(|s| s.contains(kana)
-+        && s.matches(|c| kana(c) || matches!(c, '一'..='鿿')).nth(1).is_some())
++    let small = |c: char| "ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ".contains(c);
++    if !speaker || !jp.contains(half) && !jp.contains(small) { return jp.contains(kana); }
++    jp.split(half).any(|s| s.chars().any(|c| kana(c) && !small(c))
++        && s.chars().filter(|&c| kana(c) || matches!(c, '一'..='鿿'))
++            .skip_while(|&c| small(c)).nth(1).is_some())
 +}
 +
 +// Check path separators after decoding: 0x5c is also a valid multibyte trail.
@@ -591,7 +593,7 @@ index 5b7fb47..ae3071b 100644
 +    let mut evidence = false;
 +    let mut first = None;
      for command in commands {
-@@ -532,5 +853,10 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
+@@ -532,5 +855,10 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
              }
 -            saw_non_ascii = true;
 -            if std::str::from_utf8(raw).is_err() {
@@ -605,26 +607,26 @@ index 5b7fb47..ae3071b 100644
 +                    codec.decode_without_bom_handling_and_without_replacement(raw).is_none()
 +                });
              }
-@@ -538,3 +864,3 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
+@@ -538,3 +866,3 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
      }
 -    saw_non_ascii
 +    evidence
  }
-@@ -595,3 +921,3 @@ mod tests {
+@@ -595,3 +923,3 @@ mod tests {
 
 -    fn dialogue_fixture(lines: &[(&str, &'static Encoding)]) -> Vec<u8> {
 +    fn dialogue_fixture(lines: &[(&str, &'static Encoding)], tail: &[u32]) -> Vec<u8> {
          let mut bytes = BCS_MAGIC.to_vec();
-@@ -601,3 +927,3 @@ mod tests {
+@@ -601,3 +929,3 @@ mod tests {
              bytes.extend_from_slice(&3u32.to_le_bytes());
 -            let offset = lines.len() * 8 + 4 + pool.len();
 +            let offset = lines.len() * 8 + tail.len() * 4 + 4 + pool.len();
              bytes.extend_from_slice(&(offset as u32).to_le_bytes());
-@@ -606,2 +932,3 @@ mod tests {
+@@ -606,2 +934,3 @@ mod tests {
          }
 +        for word in tail { bytes.extend_from_slice(&word.to_le_bytes()); }
          bytes.extend_from_slice(&BCS_RET_OPCODE.to_le_bytes());
-@@ -612,4 +939,10 @@ mod tests {
+@@ -612,4 +941,10 @@ mod tests {
      fn load_dialogue(vm: &mut Vm, lines: &[(&str, &'static Encoding)]) -> BcsProgram {
 -        let bytes = dialogue_fixture(lines);
 +        load_call(vm, lines, &[])
@@ -636,7 +638,7 @@ index 5b7fb47..ae3071b 100644
          let (mut program, fallback) = vm.parse_scenario(&bytes).unwrap();
 +        vm.clear_shadow_values(0x1000, bytes.len());
          vm.memory[0x1000..0x1000 + bytes.len()].copy_from_slice(&bytes);
-@@ -619,2 +952,263 @@ mod tests {
+@@ -619,2 +954,267 @@ mod tests {
 
 +    #[test]
 +    fn auto_uses_say_layout_for_speaker_hints() {
@@ -647,6 +649,10 @@ index 5b7fb47..ae3071b 100644
 +            (("俊偉", GBK), ("「你好。」", GBK), false),
 +            (("林偉", GBK), ("「你好。」", GBK), true),
 +            (("李俊偉", GBK), ("「你好。」", GBK), false),
++            (("偉偊", GBK), ("「你好。」", GBK), false), // 82 A5 82 A6 also decodes as ぇえ
++            (("張偉", GBK), ("「你好。」", GBK), true),
++            (("ゆき", SHIFT_JIS), ("「你好。」", GBK), false),
++            (("ティ", SHIFT_JIS), ("「你好。」", GBK), true),
 +            (("ﾕｷちゃん", SHIFT_JIS), ("「你好。」", GBK), false),
 +            (("リー", SHIFT_JIS), ("「你好。」", GBK), true),
 +            (("生徒（姓）", SHIFT_JIS), ("「你好/早安」<", GBK), false),
@@ -900,7 +906,7 @@ index 5b7fb47..ae3071b 100644
 +    }
 +
      fn check_gbk_narration(text: &str) {
-@@ -843,2 +1437,76 @@ mod tests {
+@@ -843,2 +1443,76 @@ mod tests {
 
 +    #[test]
 +    fn ambiguous_byte_pairs_do_not_override_the_game_encoding() {
