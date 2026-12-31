@@ -229,6 +229,45 @@ class PerGameSettingsSaveReloadTest {
         assertTrue(calls.none { it.endsWith("stale") })
     }
 
+    @Test
+    fun wgpu3InvalidScaleOverrideSavesValidGlobalThenDefault() {
+        val fallbackGlobal = savedBlob(wgpu3FontOverrideWrites("55", null, "115"))
+        assertEquals(
+            "115",
+            PerGameSettingsStore.strFrom(fallbackGlobal, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT),
+        )
+        val fallbackDefault = savedBlob(wgpu3FontOverrideWrites("55", null, "invalid"))
+        assertEquals(
+            "100",
+            PerGameSettingsStore.strFrom(fallbackDefault, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT),
+        )
+        val follow = savedBlob(wgpu3FontOverrideWrites(null, null, "115"))
+        assertNull(PerGameSettingsStore.strFrom(follow, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT))
+        val explicitOriginal = savedBlob(wgpu3FontOverrideWrites("100", null, "115"))
+        assertEquals(
+            "100",
+            PerGameSettingsStore.strFrom(explicitOriginal, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT),
+        )
+        val explicitScaled = savedBlob(wgpu3FontOverrideWrites("60", null, "115"))
+        assertEquals(
+            "60",
+            PerGameSettingsStore.strFrom(explicitScaled, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT),
+        )
+    }
+
+    @Test
+    fun wgpu3FontSaveAndReloadPreserveThreeStates() {
+        val follow = savedBlob(wgpu3FontOverrideWrites(null, null, "115"))
+        assertFalse(follow.has(PerGameSettingsStore.F_KR_WGPU3_FONT))
+        assertNull(PerGameSettingsStore.strFrom(follow, PerGameSettingsStore.F_KR_WGPU3_FONT))
+
+        val builtin = savedBlob(wgpu3FontOverrideWrites("60", "", "115"))
+        assertEquals("", PerGameSettingsStore.strFrom(builtin, PerGameSettingsStore.F_KR_WGPU3_FONT))
+
+        val picked = savedBlob(wgpu3FontOverrideWrites("60", "/fonts/game.otf", "115"))
+        assertEquals("/fonts/game.otf", PerGameSettingsStore.strFrom(picked, PerGameSettingsStore.F_KR_WGPU3_FONT))
+    }
+
     private fun savedBlob(writes: List<PerGameOverrideWrite>): JSONObject {
         val blob = JSONObject()
         applyOverrideWrites(blob, writes)

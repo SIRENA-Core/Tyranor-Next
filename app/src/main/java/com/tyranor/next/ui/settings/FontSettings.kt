@@ -5,6 +5,13 @@ import com.tyranor.next.ui.common.motion.ProvideEntrance
 import com.tyranor.next.ui.common.motion.breathing
 import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
 import com.tyranor.next.ui.common.motion.staggeredEntrance
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.tyranor.next.ui.common.AppSectionNote
+import com.tyranor.next.ui.common.notice.AppNotice
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -25,6 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.R
+import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.core.settings.ImmutableFontImport
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -40,12 +48,12 @@ import com.tyranor.next.ui.common.ArrowPreference
  */
 internal object FontImport {
     /** 导入字体文件到 `filesDir/fonts`；扩展名非法或 IO 失败返回 null。 */
-    suspend fun importToPrivate(context: Context, uri: Uri, fnl: Boolean = false): String? {
+    suspend fun importToPrivate(context: Context, uri: Uri, fnl: Boolean = false, singleOutline: Boolean = false): String? {
         val coroutine = currentCoroutineContext()
-        return runInterruptible(Dispatchers.IO) { importBlocking(context, uri, fnl) { coroutine.ensureActive() } }
+        return runInterruptible(Dispatchers.IO) { importBlocking(context, uri, fnl, singleOutline) { coroutine.ensureActive() } }
     }
 
-    private fun importBlocking(context: Context, uri: Uri, fnl: Boolean, checkCancelled: () -> Unit): String? = try {
+    private fun importBlocking(context: Context, uri: Uri, fnl: Boolean, singleOutline: Boolean, checkCancelled: () -> Unit): String? = try {
         val displayName = try {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
@@ -64,7 +72,10 @@ internal object FontImport {
             input = { context.contentResolver.openInputStream(uri) },
             checkCancelled = checkCancelled,
             format = if (fnl) ImmutableFontImport.Format.FNL else ImmutableFontImport.Format.OUTLINE,
-            validate = { fnl || android.graphics.Typeface.createFromFile(it) != null },
+            validate = {
+                (!singleOutline || ImmutableFontImport.isSingleOutline(it)) &&
+                    (fnl || android.graphics.Typeface.Builder(it).build() != null)
+            },
         )
     } catch (cancelled: java.util.concurrent.CancellationException) {
         throw cancelled
@@ -95,6 +106,7 @@ internal fun FontPreference(
     onBuiltIn: (() -> Unit)? = null,
     valueInSummary: Boolean = false,
     enabled: Boolean = true,
+    builtInLabel: String = stringResource(R.string.engine_settings_builtin_font),
 ) {
     var open by remember { mutableStateOf(false) }
     ArrowPreference(
@@ -140,7 +152,7 @@ internal fun FontPreference(
                     if (onBuiltIn != null) {
                         AppNavItem(
                             modifier = Modifier.staggeredEntrance(1),
-                            title = stringResource(R.string.engine_settings_builtin_font),
+                            title = builtInLabel,
                             leadingIcon = R.drawable.ic_font_bookmark,
                             indication = null,
                         ) {
@@ -165,4 +177,58 @@ internal fun FontPreference(
             ),
         )
     }
+}
+
+@Composable
+internal fun rememberWgpu3FontPicker(onChange: (String) -> Unit): Wgpu3FontPicker {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var importing by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && !importing) {
+            importing = true
+            scope.launch {
+                try {
+                    val path = FontImport.importToPrivate(context, uri, singleOutline = true)
+                    if (path != null) onChange(path)
+                    else AppNotice.makeText(context, R.string.wgpu3_font_invalid, android.widget.Toast.LENGTH_SHORT).show()
+                } finally {
+                    importing = false
+                }
+            }
+        }
+    }
+    return Wgpu3FontPicker(importing) { launcher.launch("*/*") }
+}
+
+internal val wgpu3FontScaleOptions = EngineSettingsStore.krWgpu3FontPercents.map { it.toString() to "$it%" }
+
+internal class Wgpu3FontPicker(val importing: Boolean, val pick: () -> Unit)
+
+/** krkrwgpu3 字体卡的共享兼容性提示：说明参数要求与游戏默认字体优先，不猜测内核版本或能力。 */
+@Composable
+internal fun Wgpu3FontCompatibilityNotice() {
+    AppSectionNote(stringResource(R.string.wgpu3_font_compat_notice))
+}
+
+@Composable
+internal fun Wgpu3FontPreference(
+    picker: Wgpu3FontPicker,
+    value: String?,
+    global: String? = null,
+    onChange: (String?) -> Unit,
+) {
+    val reset = stringResource(R.string.wgpu3_font_reset)
+    val shown = (value ?: global).orEmpty().substringAfterLast('/').ifEmpty { reset }
+    FontPreference(
+        label = stringResource(R.string.wgpu3_font_label),
+        value = if (value == null) stringResource(R.string.engine_settings_follow_global_font, shown) else shown,
+        followLabel = if (global == null) reset else stringResource(R.string.engine_settings_follow_global),
+        onFollow = { onChange(if (global == null) "" else null) },
+        builtInLabel = reset,
+        onBuiltIn = if (global == null) null else ({ onChange("") }),
+        onPick = picker.pick,
+        valueInSummary = true,
+        enabled = !picker.importing,
+    )
 }

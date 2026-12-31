@@ -25,6 +25,8 @@ object EngineSettingsStore {
     // 与 CorePreferences 一致的键名（Kr 引擎）
     const val KEY_KR_ENGINE_VERSION = "kr_engine_version"
     const val KEY_KR_ENGINE_KERNEL = "kr_engine_kernel"
+    const val KEY_KR_WGPU3_FONT_PERCENT = "kr_wgpu3_font_percent"
+    const val KEY_KR_WGPU3_FONT = "kr_wgpu3_font"
     const val KEY_KR_DEFAULT_FONT = "kr_default_font"
     const val KEY_KR_FORCE_DEFAULT_FONT = "kr_force_default_font"
     const val KEY_KR_RENDERER = "kr_renderer"
@@ -773,6 +775,31 @@ object EngineSettingsStore {
 
     fun setKrSkipStartupDialogs(c: Context, enabled: Boolean) =
         prefs(c).edit().putBoolean(KEY_KR_SKIP_STARTUP_DIALOGS, enabled).apply()
+
+    val krWgpu3FontPercents = 60..125 step 5
+
+    private fun validKrWgpu3FontPercent(value: String?): String? =
+        value?.trim()?.toIntOrNull()?.takeIf { it in krWgpu3FontPercents }?.toString()
+
+    /** 单游戏字体缩放三级合并：非法覆盖先回退有效全局值，再回退 100。 */
+    fun resolveKrWgpu3FontPercent(override: String?, global: String): String =
+        validKrWgpu3FontPercent(override) ?: validKrWgpu3FontPercent(global) ?: "100"
+
+    /**
+     * 规整单游戏字体缩放覆盖：null 保持「跟随全局」；非 null（含空串）均按档位解析，
+     * 非法值回退有效全局值或 100。设置页回显与保存共用，避免非法档位被写回或忽略非 100% 的全局值。
+     */
+    fun normalizeKrWgpu3FontPercentOverride(override: String?, global: String): String? =
+        override?.let { resolveKrWgpu3FontPercent(it, global) }
+
+    fun getKrWgpu3FontPercent(c: Context): String =
+        resolveKrWgpu3FontPercent(prefs(c).getString(KEY_KR_WGPU3_FONT_PERCENT, null), "100")
+
+    fun setKrWgpu3FontPercent(c: Context, percent: String) =
+        prefs(c).edit().putString(KEY_KR_WGPU3_FONT_PERCENT, resolveKrWgpu3FontPercent(percent, "100")).apply()
+
+    fun getKrWgpu3Font(c: Context): String = prefs(c).getString(KEY_KR_WGPU3_FONT, "").orEmpty()
+    fun setKrWgpu3Font(c: Context, path: String) = prefs(c).edit().putString(KEY_KR_WGPU3_FONT, path).apply()
 
     fun getKrDefaultFont(c: Context): String = prefs(c).getString(KEY_KR_DEFAULT_FONT, "").orEmpty()
     fun setKrDefaultFont(c: Context, p: String) = prefs(c).edit().putString(KEY_KR_DEFAULT_FONT, p.trim()).apply()

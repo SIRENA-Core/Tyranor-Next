@@ -41,6 +41,8 @@ object PerGameSettingsStore {
     const val F_ENGINE_VERSION = "engine_version"
     const val F_ENGINE_KERNEL = "engine_kernel"
     const val F_SCOPED_SAVE_DIR = "scoped_save_dir"
+    const val F_KR_WGPU3_FONT_PERCENT = "kr_wgpu3_font_percent"
+    const val F_KR_WGPU3_FONT = "kr_wgpu3_font"
     const val F_DEFAULT_FONT = "default_font"
     const val F_FORCE_DEFAULT_FONT = "force_default_font"
     const val F_PATCH_OVERLAY_MODE = "patch_overlay_mode"

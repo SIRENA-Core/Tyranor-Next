@@ -639,6 +639,11 @@
     <string name="engine_settings_vcursor_scale">仮想マウスの拡大縮小</string>
     <string name="engine_settings_menu_handler_opa">メニューハンドラの不透明度</string>
     <string name="engine_settings_font">フォント</string>
+    <string name="wgpu3_font_scale">フォントの拡大率</string>
+    <string name="wgpu3_font_label">代替フォント（TTF / OTF）</string>
+    <string name="wgpu3_font_reset">ゲームまたはエンジンの既定フォント</string>
+    <string name="wgpu3_font_invalid">64 MiB 以下の単一フォントの TTF または OTF ファイルを選択してください</string>
+    <string name="wgpu3_font_compat_notice">フォントの拡大率と代替フォントには -font-scale / -default-font に対応したカーネルが必要です。旧版やインポートしたカーネルでは無視される場合があり、ゲームの既定フォントが優先されます。</string>
     <string name="engine_settings_default_font">既定フォント</string>
     <string name="engine_settings_builtin_font">内蔵フォント</string>
     <string name="engine_settings_force_default_font">既定フォントを強制使用</string>

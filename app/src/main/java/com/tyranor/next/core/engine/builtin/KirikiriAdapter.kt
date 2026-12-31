@@ -27,6 +27,7 @@ import com.tyranor.next.core.game.save.KrSaveDirectories
 import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.core.settings.GraphicsCapabilities
 import com.tyranor.next.core.settings.GraphicsFamily
+import com.tyranor.next.core.settings.ImmutableFontImport
 import com.tyranor.next.core.settings.PerGameSettingsStore
 import com.tyranor.next.core.settings.ResolvedEngineSettings
 import java.io.ByteArrayOutputStream
@@ -61,11 +62,19 @@ internal fun buildKrkrWgpu3Args(
     launchEntry: String,
     output: KrWgpu3Output,
     saveDir: File?,
+    filesDir: File? = null,
+    fallbackFont: String = "",
+    fontPercent: String = "100",
 ): ArrayList<String> {
     val args = arrayListOf(launchEntry, "-render=${output.renderer}")
     if (saveDir != null && saveDir.isDirectory) {
         args.add("-savedir=${saveDir.absolutePath}")
     }
+    if (filesDir != null) {
+        ImmutableFontImport.validatedWgpu3Font(filesDir, fallbackFont)?.let { args.add("-default-font=$it") }
+    }
+    val percent = EngineSettingsStore.resolveKrWgpu3FontPercent(fontPercent, "100").toInt()
+    if (percent != 100) args.add("-font-scale=${percent / 100.0}")
     return args
 }
 
@@ -190,7 +199,9 @@ internal class KirikiriAdapter : BuiltinEngineAdapter(
         if (kernel == EngineSettingsStore.KERNEL_KRKRWGPU3) {
             val output = KrWgpu3Output.resolve(settings.krRenderer)
             val saveDir = KrSaveDirectories.location(context, game, path, settings.krScopedSaveDir, safMirror?.mirrorRoot)
-            val args = buildKrkrWgpu3Args(pickedLaunchEntry, output, saveDir)
+            val args = buildKrkrWgpu3Args(
+                pickedLaunchEntry, output, saveDir, context.filesDir, settings.krWgpu3Font, settings.krWgpu3FontPercent,
+            )
             // krkrwgpu3 内核：gameargs 首项为启动文件绝对路径，后续为 TVP 命令行参数
             return Intent(context, KrkrWgpu3Activity::class.java).apply {
                 putGraphicsPolicyExtras(settings.krGraphics, GraphicsCapabilities.forRuntime(GraphicsFamily.KR, kernel, settings.krEngineVersion))

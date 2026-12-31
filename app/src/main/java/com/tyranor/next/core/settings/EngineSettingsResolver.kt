@@ -124,6 +124,14 @@ object EngineSettingsResolver {
                 bool(PerGameSettingsStore.F_SCOPED_SAVE_DIR),
                 EngineSettingsStore.isKrScopedSaveDir(app),
             ),
+            krWgpu3FontPercent = EngineSettingsStore.resolveKrWgpu3FontPercent(
+                str(PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT),
+                EngineSettingsStore.getKrWgpu3FontPercent(app),
+            ),
+            krWgpu3Font = EffectiveEngineSettings.resolve(
+                str(PerGameSettingsStore.F_KR_WGPU3_FONT),
+                EngineSettingsStore.getKrWgpu3Font(app),
+            ),
             krDefaultFont = EffectiveEngineSettings.resolve(
                 krFontOverride,
                 EngineSettingsStore.getKrDefaultFont(app),
@@ -499,6 +507,8 @@ data class ResolvedEngineSettings(
     val krEngineVersion: String,
     val krKernel: String,
     val krScopedSaveDir: Boolean,
+    val krWgpu3FontPercent: String = "100",
+    val krWgpu3Font: String = "",
     val krDefaultFont: String,
     val krForceDefaultFont: Boolean,
     /** 单游戏字体覆盖是否存在：true=落盘游戏目录 XML；false=跟随全局写全局 XML。 */

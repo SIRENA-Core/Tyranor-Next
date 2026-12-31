@@ -68,6 +68,27 @@ internal object ImmutableFontImport {
         }
     }
 
+    fun isSingleOutline(file: File): Boolean =
+        file.extension in setOf("ttf", "otf") && file.length() in 12..MAX_BYTES &&
+            DataInputStream(file.inputStream()).use { input ->
+                input.readInt() in setOf(0x00010000, 0x4f54544f) &&
+                    input.readUnsignedShort() in 1..((file.length() - 12) / 16)
+            }
+
+    fun validatedWgpu3Font(filesDir: File, path: String): String? {
+        if (path.isEmpty()) return null
+        return try {
+            val root = File(filesDir.canonicalFile, "fonts")
+            if (root.canonicalFile != root) return null
+            val file = File(path).canonicalFile
+            file.takeIf { it.parentFile == root && it.isFile && isSingleOutline(it) }?.absolutePath
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
     private fun hasSignature(target: File, format: Format): Boolean = DataInputStream(target.inputStream()).use { source ->
         val headerLength = if (format == Format.FNL) 20 else 4
         if (target.length() < headerLength) return@use false

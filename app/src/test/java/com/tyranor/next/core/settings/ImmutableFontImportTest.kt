@@ -53,6 +53,21 @@ class ImmutableFontImportTest {
         assertEquals(0, dir.listFiles()!!.size)
     }
 
+    @Test fun nonCanonicalFilesDirStillValidatesImportedFont() {
+        val real = temporary.newFolder("real")
+        val fonts = File(real, "fonts").apply { mkdirs() }
+        val header = ByteArray(28).apply { this[1] = 1; this[5] = 1 }
+        val font = File(fonts, "font-1.ttf").apply { writeBytes(header) }
+        val link = File(temporary.root, "link")
+        java.nio.file.Files.createSymbolicLink(link.toPath(), real.toPath())
+        val imported = File(link, "fonts/font-1.ttf").path
+        assertEquals(font.canonicalPath, ImmutableFontImport.validatedWgpu3Font(link, imported))
+        val outside = temporary.newFile("other.ttf").apply { writeBytes(header) }
+        val escape = File(fonts, "escape.ttf")
+        java.nio.file.Files.createSymbolicLink(escape.toPath(), outside.toPath())
+        assertNull(ImmutableFontImport.validatedWgpu3Font(link, File(link, "fonts/escape.ttf").path))
+    }
+
     @Test fun cancellationPropagatesAndRemovesOnlyItsOwnStagingFile() {
         val dir = temporary.newFolder()
         val old = File(dir, "old.ttf").apply { writeBytes(font) }

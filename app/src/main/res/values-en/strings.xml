@@ -639,6 +639,11 @@
     <string name="engine_settings_vcursor_scale">Virtual cursor scale</string>
     <string name="engine_settings_menu_handler_opa">Menu handler opacity</string>
     <string name="engine_settings_font">Font</string>
+    <string name="wgpu3_font_scale">Font scale</string>
+    <string name="wgpu3_font_label">Fallback font (TTF / OTF)</string>
+    <string name="wgpu3_font_reset">Use game or engine default</string>
+    <string name="wgpu3_font_invalid">Choose a single-face TTF or OTF file up to 64 MiB</string>
+    <string name="wgpu3_font_compat_notice">Font scale and fallback font require a kernel that supports -font-scale / -default-font. Older or imported kernels may ignore them; game default fonts take priority.</string>
     <string name="engine_settings_default_font">Default font</string>
     <string name="engine_settings_builtin_font">Built-in font</string>
     <string name="engine_settings_force_default_font">Force default font</string>

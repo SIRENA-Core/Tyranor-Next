@@ -1,6 +1,10 @@
 package com.tyranor.next.core.game.launch
 
 import com.core.engine.LaunchContract
+import com.tyranor.next.core.settings.EffectiveEngineSettings
+import com.tyranor.next.core.settings.EngineSettingsStore
+import com.tyranor.next.core.settings.PerGameSettingsStore
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -84,5 +88,38 @@ class EngineLauncherFontScopeTest {
         assertEquals("/g.ttf", map[LaunchContract.FONT_GLOBAL_DEFAULT])
         assertTrue(map[LaunchContract.FONT_GLOBAL_FORCE] is Boolean)
         assertEquals(true, map[LaunchContract.FONT_GLOBAL_FORCE])
+    }
+
+    @Test
+    fun scaleCanFollowGlobalOverrideOrExplicitlyReset() {
+        val game = JSONObject()
+        val key = PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT
+        fun resolved() = EngineSettingsStore.resolveKrWgpu3FontPercent(PerGameSettingsStore.strFrom(game, key), "60")
+        assertEquals("60", resolved())
+        game.put(key, "115")
+        assertEquals("115", resolved())
+        game.put(key, "100")
+        assertEquals("100", resolved())
+        game.put(key, "55")
+        assertEquals("60", resolved())
+        game.remove(key)
+        assertEquals("60", resolved())
+        assertEquals("100", EngineSettingsStore.resolveKrWgpu3FontPercent(null, "invalid"))
+        assertEquals("100", EngineSettingsStore.resolveKrWgpu3FontPercent("55", "100"))
+        assertEquals("60", EngineSettingsStore.resolveKrWgpu3FontPercent("55", "60"))
+    }
+
+    @Test
+    fun wgpu3InheritsOnlyItsOwnGlobalAndCanReset() {
+        val game = JSONObject().put(PerGameSettingsStore.F_DEFAULT_FONT, "legacy.ttf")
+        fun resolved(global: String) = EffectiveEngineSettings.resolve(
+            PerGameSettingsStore.strFrom(game, PerGameSettingsStore.F_KR_WGPU3_FONT), global,
+        )
+        assertEquals("", resolved(""))
+        assertEquals("global.ttf", resolved("global.ttf"))
+        game.put(PerGameSettingsStore.F_KR_WGPU3_FONT, "")
+        assertEquals("", resolved("global.ttf"))
+        game.put(PerGameSettingsStore.F_KR_WGPU3_FONT, "game.otf")
+        assertEquals("game.otf", resolved("global.ttf"))
     }
 }

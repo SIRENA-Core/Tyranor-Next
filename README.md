@@ -150,6 +150,10 @@ GitHub 单个 ZIP 上限为 90 MiB。存档没有额外加密，仓库协作者�
 
 ## 构建
 
+krkrwgpu3 的全局和单游戏设置支持 60% 至 125% 的字体缩放。英文对白换行过早时，可先为该游戏选择 95% 并重新启动。默认 100%，与界面语言无关，需要支持 `-font-scale` 的内核；单游戏非法档位回退有效全局值，全局非法时回退 100%。
+
+krkrwgpu3 可在全局或单游戏设置中选择备用字体（单字体 TTF / OTF，最大 64 MiB），重新启动游戏后生效。需要支持 `-default-font` 的内核。游戏自带的默认字体优先，旧版或导入的内核可能忽略此选项。设置页会提示这两项功能需要支持 `-font-scale` / `-default-font` 的内核。
+
 Gradle 每次在线构建都会自动从 [krkrwgpu3-android Release](https://github.com/SIRENA-Core/krkrwgpu3-android/releases) 解析最新发布的 Release（标签须为 `native-arm64-*`），下载 arm64-v8a 的 `libkrkrwgpu3.so` 并按该 Release 的 `SHA256SUMS` 校验；解析结果记录在 `build/krkrwgpu3-runtime/runtime.properties`。可提前运行 `./gradlew fetchKrkrWgpu3Runtime`；`--offline` 复用上次校验缓存。详见[离线构建与更新](docs/standards/build-and-release.md#krkrwgpu3-运行库)。
 
 SystemNNN 运行库按固定版本从 [SystemNNN-Emberfall Release](https://github.com/SIRENA-Core/SystemNNN-Emberfall/releases/tag/native-arm64-810a494-3) 下载 arm64-v8a 单库 `libsystemnnn.so`，按[锁定的 SHA-256](gradle/systemnnn.properties) 校验。可提前运行 `./gradlew fetchSystemNnnRuntime`，详见 [SystemNNN 运行库](docs/standards/build-and-release.md#systemnnn-运行库)。

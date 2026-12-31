@@ -289,6 +289,20 @@ private fun PerGameSettingsView(
     var krScoped by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_SCOPED_SAVE_DIR)) }
     var krSkipStartupDialogs by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_SKIP_STARTUP_DIALOGS)) }
     var krPatchOverlayMode by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_PATCH_OVERLAY_MODE)) }
+    val globalKrWgpu3FontPercent = EngineSettingsStore.getKrWgpu3FontPercent(ctx)
+    val globalKrWgpu3Font = EngineSettingsStore.getKrWgpu3Font(ctx)
+    var wgpu3Percent by remember(gid) {
+        mutableStateOf(
+            EngineSettingsStore.normalizeKrWgpu3FontPercentOverride(
+                PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT),
+                globalKrWgpu3FontPercent,
+            ),
+        )
+    }
+    var wgpu3Font by remember(gid) {
+        mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_KR_WGPU3_FONT))
+    }
+    val wgpu3Picker = rememberWgpu3FontPicker { wgpu3Font = it }
     var krFont by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_DEFAULT_FONT)) }
     var krForceFont by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_FORCE_DEFAULT_FONT)) }
     val krRender = PerGameSettingsStore.KR_FIELDS.associateWith { field ->
@@ -1017,6 +1031,9 @@ private fun PerGameSettingsView(
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_SCOPED_SAVE_DIR, krScoped)
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_SKIP_STARTUP_DIALOGS, krSkipStartupDialogs)
         PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_PATCH_OVERLAY_MODE, krPatchOverlayMode)
+        if (game.engine == EngineType.KIRIKIRI) {
+            saveWgpu3FontOverrides(ctx, gid, wgpu3Percent, wgpu3Font, EngineSettingsStore.getKrWgpu3FontPercent(ctx))
+        }
         PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_DEFAULT_FONT, krFont)
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_FORCE_DEFAULT_FONT, krForceFont)
         krRender.forEach { (field, st) ->
@@ -1176,7 +1193,7 @@ private fun PerGameSettingsView(
     }
 
     fun commitPerGameSettings() {
-        if (importingQlieFont || importingQlieSystemData) return
+        if (importingQlieFont || importingQlieSystemData || wgpu3Picker.importing) return
         save()
         saveTick++
         // 存档路径展示与实际生效设置同源：保存后按新值重解一次（磁盘 + DB 读，走 IO）。
@@ -1355,7 +1372,20 @@ private fun PerGameSettingsView(
                                 }
                             }
                         }
-                        if (!isWgpu3) {
+                        if (isWgpu3) {
+                            item(key = if (motionEnhanced) "wgpu3Font" else null) {
+                                SectionCard(stringResource(R.string.engine_settings_font), modifier = listItemMotion(enabled = motionEnhanced)) {
+                                    OverrideChoice(
+                                        stringResource(R.string.wgpu3_font_scale),
+                                        wgpu3FontScaleOptions.toMap(),
+                                        globalKrWgpu3FontPercent,
+                                        wgpu3Percent,
+                                    ) { wgpu3Percent = it }
+                                    Wgpu3FontPreference(wgpu3Picker, wgpu3Font, globalKrWgpu3Font) { wgpu3Font = it }
+                                    Wgpu3FontCompatibilityNotice()
+                                }
+                            }
+                        } else {
                             item(key = if (motionEnhanced) "krFont" else null) {
                                 SectionCard(stringResource(R.string.engine_settings_font), modifier = listItemMotion(enabled = motionEnhanced)) {
                                     // 三态语义：「跟随全局」必须删除覆盖键（null）；「内置字体」
@@ -2632,7 +2662,12 @@ private fun PerGameSettingsView(
             // 书页内弹窗：主操作在前、关闭在后（原两端对齐布局由角色顺序统一）
             actions = listOfNotNull(
                 if (hasOverrides) {
-                    DialogActionButton(stringResource(R.string.common_save), DialogActionRole.Primary, onClick = bookPageSave)
+                    DialogActionButton(
+                        stringResource(R.string.common_save),
+                        DialogActionRole.Primary,
+                        enabled = !wgpu3Picker.importing,
+                        onClick = bookPageSave,
+                    )
                 } else {
                     null
                 },
@@ -2657,6 +2692,7 @@ private fun PerGameSettingsView(
                                     painterResource(R.drawable.ic_save),
                                     stringResource(R.string.common_save),
                                     MiuixTheme.colorScheme.primary,
+                                    enabled = !wgpu3Picker.importing,
                                     onClick = fullscreenSave,
                                 )
                             }

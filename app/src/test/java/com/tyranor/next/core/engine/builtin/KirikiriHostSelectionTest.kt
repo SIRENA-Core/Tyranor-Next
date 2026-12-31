@@ -148,4 +148,38 @@ class KirikiriHostSelectionTest {
         )
         assertTrue(scoped.single { it.first == LaunchContract.FONT_GLOBAL_FORCE }.second is Boolean)
     }
+
+    @Test
+    fun fontScaleIsOptionalAndIndependentOfFallbackFont() {
+        fun args(percent: String) = buildKrkrWgpu3Args(
+            "game", KrWgpu3Output.resolve("software"), null, fontPercent = percent,
+        )
+        val original = listOf("game", "-render=software")
+        for (percent in listOf("100", "0", "55", "59", "74", "126", "91", "NaN", "Infinity", "")) {
+            assertEquals(percent, original, args(percent))
+        }
+        assertEquals(original + "-font-scale=0.6", args("60"))
+        assertEquals(original + "-font-scale=0.75", args("75"))
+        assertEquals(original + "-font-scale=0.9", args("90"))
+        assertEquals(original + "-font-scale=1.25", args("125"))
+    }
+
+    @Test
+    fun fallbackRequiresExplicitPrivateSingleFaceFile() {
+        val root = temporary.root
+        val font = File(temporary.newFolder("fonts"), "font-1.ttf")
+        val header = ByteArray(28).apply { this[1] = 1; this[5] = 1 }
+        font.writeBytes(header)
+        fun args(path: String) = buildKrkrWgpu3Args("game", KrWgpu3Output.resolve("auto"), null, root, path)
+        val original = listOf("game", "-render=wgpu")
+        assertEquals(original, args(""))
+        assertEquals(original + "-default-font=${font.canonicalPath}", args(font.path))
+        val outside = temporary.newFile("other.ttf").apply { writeBytes(header) }
+        assertEquals(original, args(outside.path))
+        assertEquals(original, args(File(font.parentFile, "../other.ttf").path))
+        font.writeBytes("ttcf".toByteArray() + header)
+        assertEquals(original, args(font.path))
+        font.delete()
+        assertEquals(original, args(font.path))
+    }
 }

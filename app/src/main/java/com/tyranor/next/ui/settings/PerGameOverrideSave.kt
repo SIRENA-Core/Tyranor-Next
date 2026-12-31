@@ -233,6 +233,29 @@ internal fun saveRenPy86Overrides(context: Context, gameId: String, state: RenPy
     )
 }
 
+/** krkrwgpu3 字体覆盖保存映射：缩放非法覆盖回退有效全局值/100，null 保持跟随全局；字体保留三态。 */
+internal fun wgpu3FontOverrideWrites(
+    fontPercent: String?,
+    font: String?,
+    globalFontPercent: String,
+): List<PerGameOverrideWrite> = listOf(
+    stringWrite(
+        PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT,
+        EngineSettingsStore.normalizeKrWgpu3FontPercentOverride(fontPercent, globalFontPercent),
+    ),
+    stringWrite(PerGameSettingsStore.F_KR_WGPU3_FONT, font),
+)
+
+internal fun saveWgpu3FontOverrides(
+    context: Context,
+    gameId: String,
+    fontPercent: String?,
+    font: String?,
+    globalFontPercent: String,
+) {
+    writeOverrideFields(context, gameId, wgpu3FontOverrideWrites(fontPercent, font, globalFontPercent))
+}
+
 internal fun saveRpgMakerOverrides(context: Context, gameId: String, state: RpgMakerOverride?) {
     writeOverrideFields(context, gameId, rpgMakerOverrideWrites(state))
 }

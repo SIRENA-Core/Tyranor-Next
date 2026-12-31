@@ -639,6 +639,11 @@
     <string name="engine_settings_vcursor_scale">虚拟鼠标缩放比</string>
     <string name="engine_settings_menu_handler_opa">菜单按钮不透明度</string>
     <string name="engine_settings_font">字体</string>
+    <string name="wgpu3_font_scale">字体缩放</string>
+    <string name="wgpu3_font_label">备用字体（TTF / OTF）</string>
+    <string name="wgpu3_font_reset">使用游戏或引擎默认字体</string>
+    <string name="wgpu3_font_invalid">请选择不超过 64 MiB 的单字体 TTF 或 OTF 文件</string>
+    <string name="wgpu3_font_compat_notice">字体缩放与备用字体需要支持 -font-scale / -default-font 的内核；旧版或导入的内核可能忽略这两项，游戏默认字体优先。</string>
     <string name="engine_settings_default_font">默认字体</string>
     <string name="engine_settings_builtin_font">内置字体</string>
     <string name="engine_settings_force_default_font">强制使用默认字体</string>
