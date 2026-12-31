@@ -74,8 +74,7 @@ final class SiglusEngineThread implements SiglusHost {
                 // Key recovery during create() may legitimately be slow. Do not
                 // time it out or create a second owner while it is still running.
                 NativeSiglus.nativeInitContext(context);
-                if (language != null && !language.trim().isEmpty())
-                    NativeSiglus.nativeSetLanguage(language.trim());
+                NativeSiglus.nativeSetLanguage(language == null ? null : language.trim());
                 handle = NativeSiglus.create(target, width, height, scale, directory);
                 if (handle != 0L) {
                     boundSurface = target;

@@ -653,13 +653,14 @@ public final class SiglusActivity extends AppCompatActivity implements
         // create() may have generated key.toml. Decode only after it succeeds,
         // off the engine/UI thread; the VM keeps its private copy producer meanwhile.
         final File directory = new File(gameRoot);
+        final String language = getIntent().getStringExtra(LaunchContract.SIGLUS_LANGUAGE);
         final SiglusEngineThread engineOwner = filteredEngine;
         final int request = ++stageSizeRequest;
         final Handler main = new Handler(Looper.getMainLooper());
         final WeakReference<SiglusActivity> owner = new WeakReference<>(this);
         stageSizeWorker = new Thread(() -> {
             SiglusStageSize.Size result = null;
-            try { result = SiglusStageSize.read(directory); }
+            try { result = SiglusStageSize.read(directory, language); }
             catch (RuntimeException failure) { Log.w(TAG, "Stage configuration unavailable", failure); }
             if (Thread.currentThread().isInterrupted()) return;
             final SiglusStageSize.Size size = result;

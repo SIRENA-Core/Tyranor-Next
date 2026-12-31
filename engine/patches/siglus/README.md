@@ -3,7 +3,8 @@
 随包的 `libsiglus.so` 由上游 [siglus_rs](https://github.com/xmoezzz/siglus_rs)
 `game_launcher` 构建，同时为 Siglus 和 RealLive、AVG32、UK2 提供宿主接口。Android CI
 与 Beta 发版各在原生构建任务开始时拉取一次上游 `main`，同一次构建使用同一份产物。
-构建记录包括源码提交、Cargo 锁文件、工具链和库 SHA-256。Beta 的构建记录随 APK
+构建时依次应用本目录中的 `*.patch`，补丁不匹配时构建失败。
+构建记录包括源码提交、本地补丁及其摘要、Cargo 锁文件、工具链和库 SHA-256。Beta 的构建记录随 APK
 附在 Release。上游许可证为 MPL-2.0。
 
 本地打包或运行 App lint 前，可从 Android CI 的 `siglus-runtime-*` 产物解压
@@ -23,6 +24,23 @@ RUSTUP_TOOLCHAIN=1.96.0 python3 tools/siglus/build_runtime.py build --ndk /path/
 Gradle 核对暂存 ZIP 中的动态导出和库 SHA-256，CI 再解开最终 APK 中的 `siglus.zip.xz` 核对字节。
 上游头文件将 `siglus_android_set_surface` 声明为 `void`，宿主按 Rust 实际实现使用
 `int32_t` 返回值。普通 JVM 回归无需准备该运行库。
+
+## 简体中文补丁资源
+
+`0001-simplified-chinese-resources.patch` 在 `SIGLUS_LANGUAGE=ZH` 时启用中文资源选择。
+`Gameexe.dat` 和 `Scene.pck` 优先对应到当前目录的 `.chs` 文件，同名 `.g00` 图片优先对应到 `.chg`。
+查找保留 append 顺序及大小写兼容，补丁缺失时回退原文件。图片解码和动画帧缓存接入 `.chg`，
+字体发现接受内容有效的 `font1.chs`。滤镜宿主使用同一启动语言选择配置。
+运行库来源记录的 `patches` 列出参与构建的补丁文件名和 SHA-256。
+
+## 28ab810 中文补丁验证记录
+
+- 本地基于 `siglus_rs@28ab81008e47b00444e2dbbd1b6d2a72fe95d282` 应用本目录补丁并构建。补丁 SHA-256 为 `6fc7dfefc5d936fa3214c96c0156aa23ac72bed282a25e6c26ca58421e49aaa3`，运行库 SHA-256 为 `e29c1a64244090b375e4c0b27f74f051fff57bae01643d4a2c381ad22ae73276`。31 个 C ABI 类型和动态导出、Android API 26 系统依赖、16 KiB ELF 对齐通过校验。
+- `siglus_scene_vm` 的 engine 特性库测试通过 448 项，6 项因专用样本条件跳过。`buildSrc engineIntegrationRegression` 通过 62 项，Python 语法与三语言字符串检查通过。Siglus JVM 定向测试通过 55/56，`rejectsCanonicalSymlinkEscapeWhenPlatformSupportsLinks` 在 Windows 的修改前基线同样失败。
+- `:app:compileDebugKotlin`、`:engine:externalNativeBuildDebug` 与 `:app:assembleDebug` 通过。打包时使用 `--max-workers=2` 完成压缩任务。`verify-apks` 确认 APK 内运行库与上述构建产物字节一致。
+- 隔离测试包为 `com.tyranor.next.siglustest`，应用名为「Tyranor Siglus 测试」，版本 1.90。MuMu 的 DCO-AL00、Android 15/API 35、x86_64 环境通过 `libnb.so` 运行 ARM64 库，设备解压库摘要与 APK 一致。
+- 样本为原始 `GameData` 中的《Summer Pockets Sunnyside Stories》。自动语言启动时实际显示日文，用户随后手动将 Siglus 语言改为「简体中文」，确认成功加载汉化。中文结果来自用户实测确认，自动化截图记录了此前的日文会话。主机原始目录与 MuMu 共享目录的 331 个配置、剧本、字体和图片路径在测试前后摘要一致，其中包含缺省字体别名的缺失状态。
+- 本轮完成上述样本的启动与汉化加载确认。完整流程、滤镜路径、Release APK、其它游戏及真机兼容性仍待验证。`:engine:lintDebug` 报告 24 个错误，均位于既有 `org/libsdl/app32` 的三个文件。Siglus 文件有既有警告，本轮 lint 整体失败。
 
 ## CI 构建迁移验证
 
@@ -48,7 +66,7 @@ Gradle 核对暂存 ZIP 中的动态导出和库 SHA-256，CI 再解开最终 AP
 
 配置尺寸可信后，通过原有 `siglus_android_set_surface/resize` 指定同尺寸离屏 Surface，
 随后由宿主消费完整画面、执行共享滤镜链并适配屏幕。文本、UI 和转场仍属于合成画面。
-宿主不读取 EXE、汉化 `.chs` 或 Scene 包恢复密钥，不向游戏目录写入任何文件。
+宿主仅读取当前语言实际选中的 Gameexe 配置取得尺寸，不从 EXE 或 Scene 包恢复密钥。
 需要游戏密钥的模式缺少 key、现存 key 非法、配置选择有歧义、不支持的解码覆盖或资源不安全时保留私有启动拷贝。明文和固定 mask 模式不强制 key。
 
 这里的输入尺寸来自配置和原有输出接口的尺寸契约；原库没有导出运行时舞台/viewport 查询，

@@ -281,6 +281,9 @@ val bundledEngineRuntimeContainerVerificationTasks = bundledEngineRuntimePacks.m
         }
         if (packId == "siglus") {
             provenanceFile.set(siglusRuntimeDirectory.map { it.file("siglus-provenance.json") })
+            patchFiles.from(fileTree(repositoryDirectory.dir("engine/patches/siglus").asFile) {
+                include("*.patch")
+            })
             // All symbols resolved by siglus_bridge.cpp and games_bridge.cpp.
             requiredDynamicSymbols.set(listOf(
                 "siglus_android_init_context",

@@ -310,11 +310,12 @@ Java_com_core_siglus_NativeSiglus_nativeSetLanguage(JNIEnv* env, jclass, jstring
     auto value = siglus_jni::to_utf8(env, language);
     if (env->ExceptionCheck()) return;
     if (value.empty()) {
-        // Keep upstream default (JP).
+        // A later automatic-language session must restore the upstream default.
+        unsetenv("SIGLUS_LANGUAGE");
         return;
     }
     // The Rust runtime reads SIGLUS_LANGUAGE when the VM boots (siglus_android_create),
-    // so this must be called before create(). Value is a pass-through of GET_LANGUAGE.
+    // so this must be called before create(). It also selects localized resources.
     setenv("SIGLUS_LANGUAGE", value.c_str(), 1);
     LOGI("SIGLUS_LANGUAGE=%s", value.c_str());
 }

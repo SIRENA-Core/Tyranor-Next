@@ -60,7 +60,7 @@ public final class NativeSiglus {
     public static native void nativeInitContext(Context appContext);
 
     /**
-     * 设置 {@code SIGLUS_LANGUAGE} 环境变量（必须在 create 之前）。传 null/空串保持引擎默认（JP）。
+     * 设置 {@code SIGLUS_LANGUAGE} 环境变量（必须在 create 之前）。传 null/空串恢复引擎默认（JP）。
      */
     public static native void nativeSetLanguage(String language);
 
