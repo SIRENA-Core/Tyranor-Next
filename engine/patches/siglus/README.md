@@ -19,11 +19,29 @@ RUSTUP_TOOLCHAIN=1.96.0 python3 tools/siglus/build_runtime.py build --ndk /path/
 ./gradlew assembleDebug --no-daemon
 ```
 
-构建脚本在临时源码目录加入 Rust 类型断言，检查两个 JNI 桥依赖的 31 个 C ABI 函数类型。
+构建脚本在临时源码目录加入 Rust 类型断言，检查两个 JNI 桥依赖的 33 个 C ABI 函数类型。
 它同时检查动态导出、AArch64、Android API 26 强导入与系统库依赖，以及 16 KiB ELF LOAD 对齐。
 Gradle 核对暂存 ZIP 中的动态导出和库 SHA-256，CI 再解开最终 APK 中的 `siglus.zip.xz` 核对字节。
 上游头文件将 `siglus_android_set_surface` 声明为 `void`，宿主按 Rust 实际实现使用
 `int32_t` 返回值。普通 JVM 回归无需准备该运行库。
+
+## 触摸输入
+
+Siglus 的 SurfaceView 直出和 TextureView 滤镜宿主共用 `SiglusTouchInput`，
+复用 `MultiTouchWheelTracker` 判定多指轻点和滚轮。单指左键延迟 50 毫秒，
+多指加入时取消待发左键并释放已按下的左键，最后一指抬起时按滚轮使用情况决定是否发送右键。
+滚轮使用现有 `siglus_android_mouse_wheel`，每格为 120 单位；右键经
+`siglus_android_mouse_button` 发送，按下和松开共用一次宿主操作，滤镜队列按整体接收。
+暂停、失焦、Surface 尺寸变化和视口失效时取消手势及延迟回调。
+这两个 API 已由上述运行库导出，宿主通过必需符号加载和构建期动态导出检查核对。
+
+本地 #334 修复验证记录如下。
+
+- `:engine:testDebugUnitTest` 定向执行触摸手势、多指滚轮、按键、输入队列、视口、引擎准入、窗口控制和准备门禁，共 46 项通过，包含 14 项新增手势回归。
+- `:engine:externalNativeBuildDebug`、`:app:assembleDebug`、`:app:verifySiglusRuntimePackContainer` 和 `verify-apks` 通过。隔离包为 `com.tyranor.next.siglusgesturetest`，显示名「Tyranor Siglus 手势测试」，版本 1.90。
+- 现有运行库的 33 个必需动态导出、API 26 系统依赖和 16 KiB ELF 对齐通过检查。三语言字符串检查和动效边界检查通过。
+- 两名独立 Agent 分别审核手势与生命周期、JNI 与队列及构建契约。审核发现的 Gradle 必需导出清单缺项已补齐。
+- 本轮 ADB 仅枚举到 offline 模拟器，双指呼出游戏菜单、滚轮、直出与滤镜模式的设备效果待实测。Release、完整流程、全量 JVM 与 lint 本轮未执行。
 
 ## 简体中文补丁资源
 

@@ -123,10 +123,14 @@ public final class SiglusActivity extends AppCompatActivity implements
 
     private long lastBackMs = 0L;
     private boolean resumed, destroying, faulted, proxyPreparing, proxyAttached, proxyFailed;
-    private boolean pointerActive;
-    private double lastTouchX, lastTouchY;
+    private SiglusTouchInput touchInput;
     private SiglusGraphicsProxy graphicsProxy;
     private SiglusGraphicsProxy pendingGraphicsProxy;
+    private final Runnable sendLeftPress = () -> {
+        if (canStep() && (graphicsProxy == null || graphicsProxy.viewport() != null)) {
+            if (touchInput != null) touchInput.pressPending();
+        } else cancelPointer();
+    };
     private ArtemisPerformanceOverlay graphicsOverlay;
     private final Set<Long> messageboxRequests = new HashSet<>();
     private Thread stageSizeWorker;
@@ -251,6 +255,7 @@ public final class SiglusActivity extends AppCompatActivity implements
                 directEngine = new SiglusDirectHost(this, listener);
                 engine = directEngine;
             }
+            touchInput = new SiglusTouchInput(engine);
         } catch (RuntimeException failure) {
             EngineHostDiagnostic.ENGINE_NATIVE_INITIALIZATION_FAILED.record(this, DiagnosticDetails.fromException(failure));
             Log.e(TAG, "Engine owner unavailable", failure);
@@ -373,6 +378,7 @@ public final class SiglusActivity extends AppCompatActivity implements
         if (hasFocus) {
             applyImmersive();
         } else if (engineReady) {
+            cancelPointer();
             engine.releaseKeys();
         }
     }
@@ -424,6 +430,7 @@ public final class SiglusActivity extends AppCompatActivity implements
 
     @Override public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int width, int height) {
         if (filterMode || destroying || directEngine == null) return;
+        cancelPointer();
         if (!engineReady) ensureDirectEngine(holder);
         else directEngine.resize(Math.max(1, width), Math.max(1, height));
     }
@@ -703,11 +710,13 @@ public final class SiglusActivity extends AppCompatActivity implements
     }
 
     private void cancelPointer() {
-        if (pointerActive && engineReady && engine != null) engine.touch(3, lastTouchX, lastTouchY);
-        pointerActive = false;
+        main.removeCallbacks(sendLeftPress);
+        if (touchInput != null) touchInput.cancel();
     }
 
     private void destroyEngine() {
+        cancelPointer();
+        touchInput = null;
         SiglusGraphicsProxy producerOwner = graphicsProxy;
         SiglusGraphicsProxy candidateOwner = pendingGraphicsProxy;
         graphicsProxy = pendingGraphicsProxy = null;
@@ -791,46 +800,62 @@ public final class SiglusActivity extends AppCompatActivity implements
 
     @Override
     public boolean onTouch(View view, MotionEvent event) {
-        if (!engineReady || event == null) {
+        if (!engineReady || touchInput == null || event == null) {
             return false;
         }
-        int phase;
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                phase = 0;
-                break;
-            case MotionEvent.ACTION_MOVE:
-                phase = 1;
-                break;
-            case MotionEvent.ACTION_UP:
-                phase = 2;
-                break;
-            case MotionEvent.ACTION_CANCEL:
-                phase = 3;
-                break;
-            default:
-                return false;
-        }
-        if (!canStep()) {
-            if (phase == 2 || phase == 3) cancelPointer();
+        int action = event.getActionMasked();
+        if (!canStep() || action == MotionEvent.ACTION_CANCEL) {
+            cancelPointer();
             return true;
         }
         double x = event.getX(), y = event.getY();
         if (graphicsProxy != null) {
             SiglusViewport v = graphicsProxy.viewport();
-            if (v == null) return true;
+            if (v == null) { cancelPointer(); return true; }
             x *= (double) v.surfaceWidth / Math.max(1, surfaceView.getWidth());
             y *= (double) v.surfaceHeight / Math.max(1, surfaceView.getHeight());
-            if (phase == 0 && !v.contains(x, y)) { pointerActive = false; return true; }
+            if (action == MotionEvent.ACTION_DOWN && !v.contains(x, y)) {
+                cancelPointer();
+                return true;
+            }
             x = v.sourceX(x); y = v.sourceY(y);
         }
-        if (phase == 0) pointerActive = true;
-        else if (!pointerActive) return true;
         hideIme();
-        lastTouchX = x; lastTouchY = y;
-        engine.touch(phase, x, y);
-        if (phase == 2 || phase == 3) pointerActive = false;
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+                main.removeCallbacks(sendLeftPress);
+                touchInput.down(x, y);
+                main.postDelayed(sendLeftPress, SiglusTouchInput.LEFT_PRESS_DELAY_MS);
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                main.removeCallbacks(sendLeftPress);
+                touchInput.pointerDown(event.getPointerCount(), averageY(event, -1));
+                break;
+            case MotionEvent.ACTION_MOVE:
+                touchInput.move(x, y, averageY(event, -1));
+                break;
+            case MotionEvent.ACTION_POINTER_UP:
+                touchInput.pointerUp(event.getPointerCount() - 1, averageY(event, event.getActionIndex()));
+                break;
+            case MotionEvent.ACTION_UP:
+                main.removeCallbacks(sendLeftPress);
+                touchInput.up(x, y);
+                break;
+            default:
+                return false;
+        }
         return true;
+    }
+
+    private static float averageY(MotionEvent event, int excludedIndex) {
+        double sum = 0;
+        int count = 0;
+        for (int i = 0; i < event.getPointerCount(); i++) {
+            if (i == excludedIndex) continue;
+            sum += event.getY(i);
+            count++;
+        }
+        return count == 0 ? Float.NaN : (float) (sum / count);
     }
 
     @Override

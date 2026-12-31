@@ -12,6 +12,9 @@ interface SiglusHost {
     boolean matchesHandle(long value);
     boolean step(int dtMs);
     void touch(int phase, double x, double y);
+    void rightClick(double x, double y);
+    /** Positive-up WHEEL_DELTA units, 120 per notch. */
+    void mouseWheel(int deltaY);
     void keyEvent(int keyCode, String text, boolean repeat);
     void keyUp(int keyCode);
     void releaseKeys();

@@ -171,6 +171,17 @@ final class SiglusEngineThread implements SiglusHost {
         lastPointerX = x; lastPointerY = y;
         postInput(() -> NativeSiglus.touch(handle, phase, x, y));
     }
+    @Override public void rightClick(double x, double y) {
+        lastPointerX = x; lastPointerY = y;
+        // Admit the whole click together so saturation cannot discard its UP.
+        postInput(() -> {
+            NativeSiglus.mouseButton(handle, NativeSiglus.BUTTON_RIGHT, true, x, y);
+            NativeSiglus.mouseButton(handle, NativeSiglus.BUTTON_RIGHT, false, x, y);
+        });
+    }
+    @Override public void mouseWheel(int deltaY) {
+        postInput(() -> NativeSiglus.mouseWheel(handle, deltaY));
+    }
     @Override public void keyEvent(int keyCode, String text, boolean repeat) {
         postInput(() -> {
             if (pressedKeys.shouldPress(keyCode, repeat)

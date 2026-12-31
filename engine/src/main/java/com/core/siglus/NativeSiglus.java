@@ -14,6 +14,8 @@ import com.core.nativeplugin.NativeRuntimePack;
  */
 public final class NativeSiglus {
 
+    public static final int BUTTON_RIGHT = 1;
+
     static {
         System.loadLibrary("siglus_bridge");
     }
@@ -79,6 +81,12 @@ public final class NativeSiglus {
     public static native boolean setSurface(long handle, Surface surface, int widthPx, int heightPx);
 
     public static native void touch(long handle, int phase, double xPx, double yPx);
+
+    /** 鼠标按钮坐标使用宿主 Surface 像素，由运行库转换为游戏坐标。 */
+    public static native void mouseButton(long handle, int button, boolean down, double xPx, double yPx);
+
+    /** WHEEL_DELTA 单位：+120 向上一个刻度，-120 向下一个刻度。 */
+    public static native void mouseWheel(long handle, int deltaY);
 
     /** 按下键（keyCode 为 Windows VK；0 表示未映射键）。返回事件是否已转发给引擎。 */
     public static native boolean keyEvent(long handle, int keyCode, String text, boolean isRepeat);
