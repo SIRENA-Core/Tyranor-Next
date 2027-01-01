@@ -13,25 +13,57 @@ public final class SiglusTouchInputTest {
     private final RecordingHost host = new RecordingHost();
     private final SiglusTouchInput input = new SiglusTouchInput(host);
 
-    @Test public void shortTapEmitsOneLeftClickAtReleasePosition() {
+    @Test public void shortTapPressesAtOriginalPositionAndReleasesAtLatestPosition() {
         input.down(10, 20);
         assertTrue(host.events.isEmpty());
         input.up(30, 40);
-        expect("touch 0 30.0 40.0", "touch 2 30.0 40.0");
+        input.pressPending();
+        input.up(30, 40);
+        expect("touch 0 10.0 20.0", "touch 1 30.0 40.0", "touch 2 30.0 40.0");
     }
 
-    @Test public void delayedPressUsesLatestPositionAndRetainsDrag() {
+    @Test public void stationaryShortTapEmitsOneLeftClickWithoutMove() {
         input.down(10, 20);
-        input.move(30, 40, 40);
+        input.up(10, 20);
+        input.pressPending();
+        expect("touch 0 10.0 20.0", "touch 2 10.0 20.0");
+    }
+
+    @Test public void shortTapWithMoveBeforeReleaseStartsAtOriginalPosition() {
+        input.down(10, 20);
+        input.move(10, 200, 200);
+        assertTrue(host.events.isEmpty());
+        input.up(10, 240);
+        expect("touch 0 10.0 20.0", "touch 1 10.0 240.0", "touch 2 10.0 240.0");
+    }
+
+    @Test public void fastMovementBeforeDelayStartsDragAtOriginalPosition() {
+        input.down(10, 20);
+        input.move(100, 20, 20);
+        input.move(300, 20, 20);
+        assertTrue(host.events.isEmpty());
         input.pressPending();
         input.pressPending();
+        expect("touch 0 10.0 20.0", "touch 1 300.0 20.0");
         input.move(50, 60, 60);
         input.up(70, 80);
-        expect("touch 0 30.0 40.0", "touch 1 50.0 60.0", "touch 2 70.0 80.0");
+        expect("touch 0 10.0 20.0", "touch 1 300.0 20.0",
+                "touch 1 50.0 60.0", "touch 2 70.0 80.0");
+    }
+
+    @Test public void delayedPressAtOriginalPositionDoesNotEmitMove() {
+        input.down(10, 20);
+        input.move(30, 40, 40);
+        input.move(10, 20, 20);
+        input.pressPending();
+        input.pressPending();
+        input.up(10, 20);
+        expect("touch 0 10.0 20.0", "touch 2 10.0 20.0");
     }
 
     @Test public void twoFingerTapEmitsOnlyRightClick() {
         input.down(10, 20);
+        input.move(30, 40, 40);
         input.pointerDown(2, 100);
         input.pressPending();
         input.pointerUp(1, 120);
@@ -59,6 +91,18 @@ public final class SiglusTouchInputTest {
         input.move(10, 500, 500);
         input.up(10, 500);
         expect("wheel 120", "wheel -240");
+    }
+
+    @Test public void lateSecondFingerCancelsHeldLeftBeforeWheel() {
+        input.down(10, 20);
+        input.move(30, 40, 40);
+        input.pressPending();
+        input.pointerDown(2, 100);
+        input.move(30, 100, 148);
+        input.pointerUp(1, 100);
+        input.up(30, 100);
+        expect("touch 0 10.0 20.0", "touch 1 30.0 40.0",
+                "touch 3 30.0 40.0", "wheel 120");
     }
 
     @Test public void subNotchMovementStillCountsAsTwoFingerTap() {
@@ -97,10 +141,24 @@ public final class SiglusTouchInputTest {
 
     @Test public void cancelBeforeDelayCannotProduceClickLater() {
         input.down(10, 20);
+        input.move(30, 40, 40);
         input.cancel();
         input.pressPending();
+        input.move(50, 60, 60);
         input.up(10, 20);
         assertTrue(host.events.isEmpty());
+    }
+
+    @Test public void cancelBeforeDelayResetsOriginalPositionForNextGesture() {
+        input.down(10, 20);
+        input.move(30, 40, 40);
+        input.cancel();
+        input.pressPending();
+        input.down(50, 60);
+        input.move(70, 80, 80);
+        input.pressPending();
+        input.up(90, 100);
+        expect("touch 0 50.0 60.0", "touch 1 70.0 80.0", "touch 2 90.0 100.0");
     }
 
     @Test public void cancelAfterDelayReleasesLeftOnlyOnce() {
@@ -125,10 +183,22 @@ public final class SiglusTouchInputTest {
     @Test public void newDownCancelsStaleDragAndStartsCleanGesture() {
         input.down(10, 20);
         input.pressPending();
+        input.move(20, 30, 30);
         input.down(30, 40);
-        input.up(30, 40);
-        expect("touch 0 10.0 20.0", "touch 3 10.0 20.0",
-                "touch 0 30.0 40.0", "touch 2 30.0 40.0");
+        input.move(50, 60, 60);
+        input.up(70, 80);
+        expect("touch 0 10.0 20.0", "touch 1 20.0 30.0", "touch 3 20.0 30.0",
+                "touch 0 30.0 40.0", "touch 1 70.0 80.0", "touch 2 70.0 80.0");
+    }
+
+    @Test public void newDownBeforeDelayReplacesOriginalPosition() {
+        input.down(10, 20);
+        input.move(30, 40, 40);
+        input.down(50, 60);
+        input.move(70, 80, 80);
+        input.pressPending();
+        input.up(90, 100);
+        expect("touch 0 50.0 60.0", "touch 1 70.0 80.0", "touch 2 90.0 100.0");
     }
 
     @Test public void eventsWithoutAcceptedDownCannotProduceInput() {

@@ -12,6 +12,7 @@ final class SiglusTouchInput {
     private boolean active;
     private boolean leftPressPending;
     private boolean leftPressed;
+    private double downX, downY;
     private double x, y;
 
     SiglusTouchInput(SiglusHost host) {
@@ -22,6 +23,8 @@ final class SiglusTouchInput {
         cancel();
         active = true;
         leftPressPending = true;
+        downX = x;
+        downY = y;
         this.x = x;
         this.y = y;
     }
@@ -30,7 +33,8 @@ final class SiglusTouchInput {
         if (!active || !leftPressPending) return;
         leftPressPending = false;
         leftPressed = true;
-        host.touch(0, x, y);
+        host.touch(0, downX, downY);
+        if (x != downX || y != downY) host.touch(1, x, y);
     }
 
     void pointerDown(int count, float averageY) {

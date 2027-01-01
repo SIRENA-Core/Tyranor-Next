@@ -29,11 +29,16 @@ Gradle 核对暂存 ZIP 中的动态导出和库 SHA-256，CI 再解开最终 AP
 
 Siglus 的 SurfaceView 直出和 TextureView 滤镜宿主共用 `SiglusTouchInput`，
 复用 `MultiTouchWheelTracker` 判定多指轻点和滚轮。单指左键延迟 50 毫秒，
-多指加入时取消待发左键并释放已按下的左键，最后一指抬起时按滚轮使用情况决定是否发送右键。
+发送时先使用最初落点，再按需补发到最新位置的移动。多指加入时取消待发或已按下的左键，
+最后一指抬起时按滚轮使用情况决定是否发送右键。
 滚轮使用现有 `siglus_android_mouse_wheel`，每格为 120 单位；右键经
 `siglus_android_mouse_button` 发送，按下和松开共用一次宿主操作，滤镜队列按整体接收。
 暂停、失焦、Surface 尺寸变化和视口失效时取消手势及延迟回调。
 这两个 API 已由上述运行库导出，宿主通过必需符号加载和构建期动态导出检查核对。
+
+`0002-touch-cancellation.patch` 将触摸 phase 3 接入独立取消路径，清理左键及其边沿、
+脚本输入快照、按钮捕获、文本选择和拖动状态。取消坐标在清理前保持原有位置，
+原生消息框打断触摸时也执行清理。该补丁随共用运行库构建应用。
 
 本地 #334 修复验证记录如下。
 
@@ -42,6 +47,14 @@ Siglus 的 SurfaceView 直出和 TextureView 滤镜宿主共用 `SiglusTouchInpu
 - 现有运行库的 33 个必需动态导出、API 26 系统依赖和 16 KiB ELF 对齐通过检查。三语言字符串检查和动效边界检查通过。
 - 两名独立 Agent 分别审核手势与生命周期、JNI 与队列及构建契约。审核发现的 Gradle 必需导出清单缺项已补齐。
 - 本轮 ADB 仅枚举到 offline 模拟器，双指呼出游戏菜单、滚轮、直出与滤镜模式的设备效果待实测。Release、完整流程、全量 JVM 与 lint 本轮未执行。
+
+## 2027-01-01 触摸审核修复验证
+
+- `SiglusTouchInput` 保存原始落点，延迟结束先发送原位按下，再按需发送最新位置。`0002-touch-cancellation.patch` 增加原生取消路径，并在下次按下前丢弃已取消手势的移动和松开。
+- `:engine:testDebugUnitTest` 定向执行触摸、多指滚轮、按键、输入队列、视口、引擎准入、窗口控制和准备门禁，共 52 项通过，其中手势测试 20 项。Rust 的 `runtime::` 测试 203 项通过，2 项因专用游戏样本及音频条件跳过。11 项新增原生回归覆盖取消后的对白等待、右键与滚轮分发、按钮捕获、消息窗对象、选择、编辑框、历史拖动及旧松开事件。
+- 固定源码为 `28ab81008e47b00444e2dbbd1b6d2a72fe95d282`，依次应用 `0001` 与 `0002`。`0002` SHA-256 为 `4d6f97136f84e3cb97afb94108d22a8cecf8e0097244a0b5ee2db2a964826f52`，运行库 SHA-256 为 `d5e39d781c69f9769a68dc3488785a7bbd600e649cd8ed403778763f11449b4d`。33 项 ABI 类型与动态导出、API 26 系统依赖和 16 KiB ELF 对齐校验通过。
+- `:app:assembleDebug`、`:app:verifySiglusRuntimePackContainer` 及 `verify-apks` 通过，三语言字符串和动效边界检查通过。`:engine:lintDebug` 报告既有 `org/libsdl/app32` 三文件的 24 个错误，Siglus 文件无 lint 错误。两名独立 Agent 完成代码逻辑、架构、健壮性及回归风险复核，发现的消息窗按钮残留和旧松开事件问题已修复并补回归。
+- 隔离测试包为 `com.tyranor.next.siglusgesturetest`，显示名「Tyranor Siglus 手势测试」，版本 1.90，APK SHA-256 为 `e76c73167ecf2dae0ef55d34652b49e06a58548f700d3edac3c106cad0031ebd`。已在 MuMu 的 DCO-AL00、Android 15/API 35、x86_64 实例覆盖安装并核对设备 APK 摘要。当前实例下载目录缺少此前游戏样本，直出与滤镜模式的游戏内手势效果待实测。设备审查 Skill 本机会话未提供。Release、全量 JVM、其它引擎真实游戏及长时间游玩本轮未执行。
 
 ## 简体中文补丁资源
 

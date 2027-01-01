@@ -80,6 +80,7 @@ public final class NativeSiglus {
     /** 后台恢复时重挂 ANativeWindow；失败返回 false。 */
     public static native boolean setSurface(long handle, Surface surface, int widthPx, int heightPx);
 
+    /** 触摸阶段：0 按下、1 移动、2 松开、3 取消。取消清理按压和拖动状态。 */
     public static native void touch(long handle, int phase, double xPx, double yPx);
 
     /** 鼠标按钮坐标使用宿主 Surface 像素，由运行库转换为游戏坐标。 */
