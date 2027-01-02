@@ -60,6 +60,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -977,7 +978,7 @@ class GameSaveManager(private val context: Context) {
             val count = writeZipContents(
                 source, source, zip, entries, excludeFor(game), rename,
                 location.mirrorForced, strictPaths, encodePayload, standardNameOnly,
-                markTyranorSaveRoot = game.engine == EngineType.QLIE,
+                markTyranorSaveRoot = marksTyranorSaveRoot(game.engine),
             )
             if (count == 0) throw GameSaveException(SaveErrorCode.NO_EXPORTABLE_FILES)
             return count
@@ -1762,6 +1763,10 @@ class GameSaveManager(private val context: Context) {
             }
         }
 
+        /** 自有导出带根标记，避免导入时误剥保存根内的同名包装目录。 */
+        internal fun marksTyranorSaveRoot(engine: EngineType): Boolean =
+            engine == EngineType.QLIE || engine == EngineType.CMVS
+
         internal fun supportsFileSaves(engine: EngineType, sdkInt: Int = Build.VERSION.SDK_INT): Boolean = when (engine) {
             EngineType.RENPY -> sdkInt >= Build.VERSION_CODES.R
             EngineType.KIRIKIRI, EngineType.ONS, EngineType.TYRANO, EngineType.RPG_MV, EngineType.RPG_MZ,
@@ -2466,6 +2471,8 @@ class GameSaveManager(private val context: Context) {
          * 从 `savedata/` 起的各级目录，[launchTarget] 为 MAGES. 的 profile；
          * 对 QLIE 仅在非自有导出且最多 [MAX_UNWRAP_DEPTH] 层单目录链中命中不区分大小写的 `SaveData` 包装目录时
          * 剥除到首个 `SaveData` 目录为止，不含 `SaveData` 包装的单子目录（如应用自身导出的 `profile/slot.dat`）保留原相对路径。
+         * CMVS 仅在非根标记导出且唯一顶层目录为不区分大小写的 `save/`、其内直接包含且仅包含已识别的普通 CMVS
+         * 存档文件时剥除该层；平铺、混合或含未识别内容的目录保留原结构。
          * 其它引擎的顶层目录（如 `system/`、插件数据目录）可能带语义，剥离会改变文件结构；
          * 其余引擎原样返回 [extracted]。
          */
@@ -2477,6 +2484,9 @@ class GameSaveManager(private val context: Context) {
         ): File {
             if (engine == EngineType.QLIE) {
                 return if (preserveRoot) extracted else unwrapNamedOuterDir(extracted, "SaveData")
+            }
+            if (engine == EngineType.CMVS) {
+                return if (preserveRoot) extracted else unwrapCmvsSaveWrapper(extracted)
             }
             if (engine == EngineType.MAJIRO) {
                 fun onlyDirectory(parent: File): File? = parent.listFiles()?.singleOrNull()
@@ -2559,6 +2569,35 @@ class GameSaveManager(private val context: Context) {
             return root
         }
 
+        private fun unwrapCmvsSaveWrapper(extracted: File): File {
+            val wrapper = extracted.listFiles()?.singleOrNull() ?: return extracted
+            if (Files.isSymbolicLink(wrapper.toPath()) || !wrapper.isDirectory ||
+                !wrapper.name.equals("save", ignoreCase = true)) return extracted
+            val children = wrapper.listFiles() ?: return extracted
+            val names = children.mapTo(mutableSetOf()) { it.name }
+            // Android 按原文件名查找槽位，缺少主文件的备份会导致运行库拒绝打开存档。
+            if (names.none { it == "system.dat" || CMVS_SLOT_NAME.matches(it) }) return extracted
+            for (child in children) {
+                if (!Files.isRegularFile(child.toPath(), LinkOption.NOFOLLOW_LINKS)) return extracted
+                val name = child.name
+                val primary = CMVS_BACKUP_TARGETS[name]
+                if (primary != null) {
+                    if (primary !in names) return extracted
+                } else if (name !in CMVS_BACKUP_TARGETS.values && !CMVS_SLOT_NAME.matches(name)) {
+                    return extracted
+                }
+            }
+            return wrapper
+        }
+
+        private val CMVS_SLOT_NAME = Regex("""save[0-9]{3}\.dat""")
+        private val CMVS_BACKUP_TARGETS = mapOf(
+            "system.bak" to "system.dat",
+            "save000.bak" to "save000.dat",
+            "cmvs.cfg.bak" to "cmvs.cfg",
+            "cvns.cfg.bak" to "cvns.cfg",
+        )
+
         private fun unwrapNamedOuterDir(extracted: File, wrapperName: String): File {
             var current = extracted
             var depth = 0
@@ -2580,7 +2619,7 @@ class GameSaveManager(private val context: Context) {
         private const val MAX_UNWRAP_DEPTH = 3
 
         // 私有 ZIP Extra Field（Header ID 0x5954，载荷 "TYNROOT1"）：标记本应用从存档根直接导出的
-        // 条目，不改变条目路径与 SaveContentHash，用于往返导入时避免误剥存档内同名 SaveData 子目录。
+        // 条目，不改变条目路径与 SaveContentHash，用于往返导入时避免误剥存档内同名 SaveData 或 CMVS save/ 子目录。
         private const val TYRANOR_SAVE_ROOT_EXTRA_ID = 0x5954
         private val TYRANOR_SAVE_ROOT_EXTRA_PAYLOAD = "TYNROOT1".toByteArray(Charsets.US_ASCII)
         private val TYRANOR_SAVE_ROOT_EXTRA = ByteArray(4 + TYRANOR_SAVE_ROOT_EXTRA_PAYLOAD.size).apply {
