@@ -664,6 +664,7 @@
     <string name="engine_settings_artemis_patch_running">Patching…</string>
     <string name="engine_settings_artemis_patch_success">Patch applied</string>
     <string name="engine_settings_artemis_patch_failed">Patch failed: make sure the game folder is writable and contains PFS archives</string>
+    <string name="engine_settings_artemis_patch_journal_blocked">Patch blocked: found an incomplete or invalid normalization journal (.tyranor-artemis-pfs-normalize.journal). Keep the journal, fix folder permissions or file conflicts, and retry first; if you must delete it manually, back up first, verify all .pfs volumes are present (restoring any missing volumes from the original archive first), and ensure they are uniformly named as either the original family or root.pfs(.NNN) before deleting and retrying.</string>
     <string name="engine_settings_artemis_patch_dir_unresolved">Cannot resolve the game folder path</string>
     <string name="engine_settings_artemis_patch_permission_required">All-files access is required; the settings page was opened</string>
     <string name="engine_settings_artemis_clean_hint">The clean-room kernel reads resources and config directly from the game pack; official version/patch/display options do not apply.</string>

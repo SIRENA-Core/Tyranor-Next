@@ -1438,8 +1438,11 @@ private fun PerGameSettingsView(
                                         {
                                             artPatchRunning = true
                                             scope.launch {
-                                                artPatchResult = EngineLauncher.applyArtemisBasePatchManually(ctx, game)
-                                                artPatchRunning = false
+                                                try {
+                                                    artPatchResult = EngineLauncher.applyArtemisBasePatchManually(ctx, game)
+                                                } finally {
+                                                    artPatchRunning = false
+                                                }
                                             }
                                         }
                                     },
@@ -1456,8 +1459,11 @@ private fun PerGameSettingsView(
                                         {
                                             artPatchRunning = true
                                             scope.launch {
-                                                artPatchResult = EngineLauncher.applyArtemisWindowsEnvPatchManually(ctx, game)
-                                                artPatchRunning = false
+                                                try {
+                                                    artPatchResult = EngineLauncher.applyArtemisWindowsEnvPatchManually(ctx, game)
+                                                } finally {
+                                                    artPatchRunning = false
+                                                }
                                             }
                                         }
                                     },
@@ -2681,6 +2687,8 @@ private fun PerGameSettingsView(
                 stringResource(R.string.engine_settings_artemis_patch_success)
             EngineLauncher.ArtemisManualPatchResult.FAILED ->
                 stringResource(R.string.engine_settings_artemis_patch_failed)
+            EngineLauncher.ArtemisManualPatchResult.NORMALIZATION_RECOVERY_BLOCKED ->
+                stringResource(R.string.engine_settings_artemis_patch_journal_blocked)
             EngineLauncher.ArtemisManualPatchResult.GAME_DIR_UNRESOLVED ->
                 stringResource(R.string.engine_settings_artemis_patch_dir_unresolved)
             EngineLauncher.ArtemisManualPatchResult.PERMISSION_REQUIRED ->

@@ -49,7 +49,7 @@ internal val artemisAdapter = ArtemisAdapter()
 
 /**
  * Artemis 宿主：官方内核在运行库包准备之后、Intent 构建之前执行基础补丁、Android 设置与
- * 自动版本/回退链选择；自研 clean 内核固定走独立宿主且不触碰游戏目录。
+ * 自动版本/回退链选择；自研 clean 内核固定走独立宿主，仅检查归一化日志状态。
  * 所有选择状态只存在于本次调用返回值中，失败以类型化结果返回。
  */
 internal class ArtemisAdapter : BuiltinEngineAdapter(
@@ -89,6 +89,9 @@ internal class ArtemisAdapter : BuiltinEngineAdapter(
         prepare: Boolean,
     ): BuiltinDispatchIntent {
         if (isArtemisCleanKernel(settings.artKernel)) {
+            if (artemisCleanKernelNormalizationBlocked(path, prepare)) {
+                return BuiltinDispatchIntent(failure = LaunchResult.Failure.ArtemisNormalizationBlocked)
+            }
             return BuiltinDispatchIntent(intent = buildArtemisCleanIntent(context, path, game))
         }
         // 版本/补丁策略的覆盖值已在解析器内走白名单，非法持久化值回退全局。
@@ -108,9 +111,17 @@ internal class ArtemisAdapter : BuiltinEngineAdapter(
             null -> Unit
         }
         if (prepare) {
-            applyArtemisBasePatchIfNeeded(path, autoPatch)
-            if (!ArtemisPfsUnpacker.applyAndroidSettings(path, androidSettings)) {
-                return BuiltinDispatchIntent(failure = LaunchResult.Failure.ArtemisSettingsUnavailable)
+            if (!applyArtemisBasePatchIfNeeded(path, autoPatch)) {
+                return BuiltinDispatchIntent(failure = LaunchResult.Failure.ArtemisNormalizationBlocked)
+            }
+            when (ArtemisPfsUnpacker.applyAndroidSettings(path, androidSettings)) {
+                ArtemisPfsUnpacker.AndroidSettingsResult.APPLIED -> Unit
+                ArtemisPfsUnpacker.AndroidSettingsResult.NORMALIZATION_BLOCKED -> {
+                    return BuiltinDispatchIntent(failure = LaunchResult.Failure.ArtemisNormalizationBlocked)
+                }
+                ArtemisPfsUnpacker.AndroidSettingsResult.UNAVAILABLE -> {
+                    return BuiltinDispatchIntent(failure = LaunchResult.Failure.ArtemisSettingsUnavailable)
+                }
             }
         }
         // 自动补丁=off 时禁用自动回退；否则 auto 版本启用兼容回退
@@ -212,15 +223,20 @@ private fun Intent.putArtemisGraphicsSettings(settings: ResolvedEngineSettings, 
  * “启动时询问”策略已由 UI 层弹窗确认（needsArtemisPatchConfirm），到达这里时
  * ask 已按弹窗结果改写为 auto/off：auto（含 ask 遗留路径）幂等自动补丁，off 跳过。
  */
-private fun applyArtemisBasePatchIfNeeded(path: String, strategy: String) {
-    if (strategy == EngineSettingsStore.AUTO_PATCH_OFF) return
-    if (!ArtemisPfsUnpacker.needsBasePatch(path)) return
-    ArtemisPfsUnpacker.applyBasePatch(path)
+internal fun applyArtemisBasePatchIfNeeded(path: String, strategy: String): Boolean {
+    val pendingJournal = ArtemisPfsUnpacker.hasPendingNormalizationJournal(path)
+    if (strategy == EngineSettingsStore.AUTO_PATCH_OFF) return !pendingJournal
+    if (!ArtemisPfsUnpacker.needsBasePatch(path)) return true
+    if (ArtemisPfsUnpacker.applyBasePatch(path)) return true
+    return !ArtemisPfsUnpacker.hasPendingNormalizationJournal(path)
 }
 
 /** 自研 clean-room 内核开关：只读取已解析的生效内核值。 */
 internal fun isArtemisCleanKernel(kernel: String): Boolean =
     kernel == EngineSettingsStore.ART_KERNEL_CLEAN
+
+internal fun artemisCleanKernelNormalizationBlocked(path: String, prepare: Boolean): Boolean =
+    prepare && ArtemisPfsUnpacker.hasPendingNormalizationJournal(path)
 
 /** 自动补丁=off 时禁用自动回退；否则 auto 版本启用兼容回退。 */
 internal fun artemisAutoFallbackEnabled(version: String, autoPatch: String): Boolean =

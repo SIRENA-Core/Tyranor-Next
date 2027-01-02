@@ -22,6 +22,24 @@ class GameSaveManagerMirrorFilterTest {
     val temporaryFolder = TemporaryFolder(File(System.getProperty("java.io.tmpdir")).canonicalFile)
 
     @Test
+    fun artemisResourceFilterCoversPfsVolumesAndNormalizationArtifacts() {
+        listOf(
+            "game.pfs",
+            "game.pfs.000",
+            "root.pfs",
+            "root.pfs.123",
+            ".tyranor-artemis-pfs-normalize.journal",
+            ".tyranor-pfs-journal-12345.tmp",
+            ".tyranor-write-12345.tmp",
+            ".tyranor-extract-12345.tmp",
+        ).forEach { name ->
+            assertTrue(name, GameSaveManager.isArtemisResourceName(name))
+        }
+        assertFalse(GameSaveManager.isArtemisResourceName("saveg.dat"))
+        assertFalse(GameSaveManager.isArtemisResourceName("system.dat"))
+    }
+
+    @Test
     fun softpalUsesGameLocalSaveDirectoryAndSupportsFileSaves() {
         // SoftPAL has no save-root ABI: upstream always writes <game root>/save.
         // The context-free helper mirrors easyRpgSaveLocation/renpySaveLocation so the

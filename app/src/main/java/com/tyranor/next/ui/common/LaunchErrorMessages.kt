@@ -33,6 +33,9 @@ private fun LaunchResult.Failure.toUserMessage(context: Context): String {
         LaunchResult.Failure.ArtemisSettingsUnavailable ->
             localized.getString(R.string.launch_artemis_settings_unavailable)
 
+        LaunchResult.Failure.ArtemisNormalizationBlocked ->
+            localized.getString(R.string.engine_settings_artemis_patch_journal_blocked)
+
         is LaunchResult.Failure.SavePreparationFailed -> localized.getString(error.syncErrorResource())
 
         is LaunchResult.Failure.SystemNnnResourcesFailed -> localized.getString(when (error) {

@@ -36,5 +36,6 @@ class LaunchDiagnosticsTest {
         val failure = LaunchResult.Failure.KrkrSaveDirUnavailable("/fictional/private/path", true)
         assertFalse(failure.isExpectedBlock())
         assertEquals("SAVE_DIRECTORY_UNAVAILABLE", failure.diagnosticCode())
+        assertEquals("ARTEMIS_NORMALIZATION_BLOCKED", LaunchResult.Failure.ArtemisNormalizationBlocked.diagnosticCode())
     }
 }

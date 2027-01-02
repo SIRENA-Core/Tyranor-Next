@@ -1576,7 +1576,13 @@ object EngineLauncher {
     }
 
     /** 单游戏手动补丁结果（UI 层映射本地化文案）。 */
-    enum class ArtemisManualPatchResult { SUCCESS, FAILED, GAME_DIR_UNRESOLVED, PERMISSION_REQUIRED }
+    enum class ArtemisManualPatchResult {
+        SUCCESS,
+        FAILED,
+        NORMALIZATION_RECOVERY_BLOCKED,
+        GAME_DIR_UNRESOLVED,
+        PERMISSION_REQUIRED,
+    }
 
     /** 手动「添加基础补丁」：强制重新解出 system.ini 等启动文件并应用 Android 化改写。 */
     suspend fun applyArtemisBasePatchManually(context: Context, game: ScanGame): ArtemisManualPatchResult =
@@ -1601,7 +1607,13 @@ object EngineLauncher {
             return@withContext ArtemisManualPatchResult.PERMISSION_REQUIRED
         }
         if (path == null) return@withContext ArtemisManualPatchResult.GAME_DIR_UNRESOLVED
-        if (action(path)) ArtemisManualPatchResult.SUCCESS else ArtemisManualPatchResult.FAILED
+        if (action(path)) {
+            ArtemisManualPatchResult.SUCCESS
+        } else if (ArtemisPfsUnpacker.hasPendingNormalizationJournal(path)) {
+            ArtemisManualPatchResult.NORMALIZATION_RECOVERY_BLOCKED
+        } else {
+            ArtemisManualPatchResult.FAILED
+        }
     }
 
     internal fun hasMeaningfulPatchContent(bytes: ByteArray): Boolean =

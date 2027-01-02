@@ -664,6 +664,7 @@
     <string name="engine_settings_artemis_patch_running">パッチ適用中…</string>
     <string name="engine_settings_artemis_patch_success">パッチを適用しました</string>
     <string name="engine_settings_artemis_patch_failed">パッチに失敗：ゲームフォルダーが書き込み可能で PFS を含むか確認してください</string>
+    <string name="engine_settings_artemis_patch_journal_blocked">パッチを中止しました：未完了または破損した正規化ログ（.tyranor-artemis-pfs-normalize.journal）が検出されました。まずログを残したまま書き込み権限や競合を解消して再試行してください。手動で削除する必要がある場合は、事前にバックアップし、すべての .pfs 分割ファイルが揃っているか確認して（不足分は元のアーカイブから復元し）、元のファイル名族または root.pfs(.NNN) に統一してから削除して再試行してください。</string>
     <string name="engine_settings_artemis_patch_dir_unresolved">ゲームフォルダーのパスを解決できません</string>
     <string name="engine_settings_artemis_patch_permission_required">「すべてのファイルへのアクセス」権限が必要です。設定画面を開きました</string>
     <string name="engine_settings_artemis_clean_hint">自研カーネルはゲームパックから直接読み込むため、公式のバージョン/パッチ/表示設定は適用されません。</string>

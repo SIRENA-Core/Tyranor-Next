@@ -251,9 +251,9 @@ TyranorNext 现有对应实现：`app/src/main/java/com/tyranor/next/core/unpack
 | 基础补丁提取集合 | `system.ini` / `list_windows*` / `movie*`（6 种视频扩展） | `system.ini` / `system/*`（iet/lua/asb/tbl/glsl/ini/json/txt）/ `movie*`（同 6 种扩展） | 保留现状（`system/*` 对免封包更完整），可选对齐原版语义 |
 | `system.ini` 处理 | **整体覆盖**为单个 `[ANDROID]` 段（丢弃原文件其余内容） | 在 `[ANDROID]` 段内**写入托管块**（`; TYRANOR_NEXT_ARTEMIS_SETTINGS_BEGIN/END`），保留文件其它内容并可还原 | 保留现状（可回滚、支持引擎设置覆盖） |
 | `list_windows` 改名 | 有（`list_android*` + `.tbl` 翻转） | 有（`renameListWindows` + `flipListAndroidTblConfig`） | 已对齐 |
-| PFS 归档改名 `root.pfs` | **有**（`I()`，含 `x.pfs.001` → `root.pfs.001`） | **无**（按原文件名读取，不重命名） | 按需：若遇到 "只有非 root 命名的 pfs 才可启动" 的机型/内核，再补；注意多家族冲突风险 |
+| PFS 归档改名 `root.pfs` | **有**（`I()`，含 `x.pfs.001` → `root.pfs.001`） | **已实现（安全单家族归一 + 持久化恢复日志）**：`applyBasePatch` / `applyWindowsEnvPatch` 共用 `planRootPfsNormalization`，仅在唯一非 `root` 家族（含多点前缀，排除 `.pfs.bak`、双 `.pfs` 后缀与符号链接）且无目标冲突（含悬空符号链接）时先预检并写入 `.tyranor-artemis-pfs-normalize.journal`，再逐项重命名为 `root.pfs(.NNN)`；全部完成或完整回滚后清除日志，中断或回滚未完成时保留日志供后续续做/失败闭合；`needsBasePatch` 同步判定 | 无日志的已有 `root` 家族、多家族并存或目标已存在时跳过、不覆盖 |
 | 数据 XOR 条件 | `归档版本号 >= 8` | `数据长度 >= 8` | 用真实样本核对两种条件是否等价；若发现旧版本归档（'0'~'7'）未加密，应改为版本号判断 |
-| Windows 环境补丁 | 有（`system.lua`/`init.lua`，`game.os = "windows"`） | **无** | 建议实现（单游戏菜单/设置项 + 幂等改写） |
+| Windows 环境补丁 | 有（`system.lua`/`init.lua`，`game.os = "windows"`） | **已实现**（`applyWindowsEnvPatch`，单游戏菜单入口 + 幂等改写 + 安全单家族 `root.pfs` 归一） | 保持手动触发，不默认自动开启 |
 | 自动补丁 | 启动时按 `artemisAutoPatch` = ask/true/false，仅基础补丁 | 已有等价策略（ask 弹窗 → auto/off；含 clean 内核跳过），仅基础补丁；**默认 off（上游默认 ask，差异见 §6）** | 若要"自动补 Windows 环境补丁"需新增独立开关，不建议默认开 |
 | 失败语义 | 魔数不符/越界 → `false`；无 PFS → `true` | 校验更严（表长/条目数/名字长度/边界/总量上限），单项失败跳过继续 | 保留现状（更安全） |
 

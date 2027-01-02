@@ -186,6 +186,10 @@ _Avoid_: 补丁、Hook
 Artemis 启动前对必要文件（system.ini、list_windows、movie 等）进行幂等修补的决策策略：「启动时询问 / 自动 / 关闭」，由共享确认弹窗承载；**默认关闭**（`ART_PATCH_DEFAULT`，避免无弹窗路径下等价于自动补丁）。
 _Avoid_: 自动补丁、提问开关
 
+**Artemis 归一日志（Artemis PFS Normalization Journal）**:
+Artemis 把游戏目录内单一非 `root` 的 `.pfs` 家族改名为 `root.pfs` / `root.pfs.NNN` 前写入的恢复记录；全部完成或完整回滚后才删除，中断、损坏或目录分卷与记录不一致时保留并阻止后续补丁/启动，等待按记录续做或用户人工恢复。
+_Avoid_: 补丁进度日志（那是 System35/System4 游戏目录补丁）、存档事务日志
+
 **标题回写（Title Feedback）**:
 引擎宿主在引擎进程内解析游戏标题并写入共享 prefs（`<engine>_title.<pathHash>`），主 App 在库加载时条件导入为游戏标题；仅当标题仍等于启动前登记的目录名（未被用户改名）时覆盖；Siglus 与 System35 均使用该协议；System4 不使用该协议，标题在扫描期解析 ini 的 `GameName`。
 _Avoid_: 自动改名、元数据抓取

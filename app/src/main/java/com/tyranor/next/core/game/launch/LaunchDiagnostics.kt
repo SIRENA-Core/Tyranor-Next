@@ -91,6 +91,7 @@ internal suspend fun withLaunchDiagnostics(
 internal fun LaunchResult.Failure.diagnosticCode(): String = when (this) {
     LaunchResult.Failure.GameDirUnresolved -> "GAME_DIRECTORY_UNAVAILABLE"
     LaunchResult.Failure.ArtemisSettingsUnavailable -> "ARTEMIS_SETTINGS_UNAVAILABLE"
+    LaunchResult.Failure.ArtemisNormalizationBlocked -> "ARTEMIS_NORMALIZATION_BLOCKED"
     is LaunchResult.Failure.EthornellPrepareFailed -> "ETHORNELL_${error.name}"
     is LaunchResult.Failure.SystemNnnResourcesFailed -> "SYSTEMNNN_${error.name}"
     is LaunchResult.Failure.SavePreparationFailed -> "SAVE_${error.name}"
