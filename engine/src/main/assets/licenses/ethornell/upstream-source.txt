@@ -4,9 +4,10 @@ Source baseline: https://github.com/Weiss-UltimateSavior/ethornell-rs/tree/1bb06
 The ethornell-rs source and the local modifications are available under the
 Mozilla Public License, v. 2.0. A copy is provided in MPL-2.0.txt.
 
-Apply patches 0001, 0002, 0003, 0007, 0008, 0009, 0010, 0011, 0012 and 0013 in order to the source baseline.
+Apply patches 0001, 0002, 0003, 0007, 0008, 0009, 0010, 0011, 0012, 0013 and 0014 in order to the source baseline.
 Patch sources and build instructions:
-https://github.com/Weiss-UltimateSavior/Tyranor-Next/tree/main/tools/ethornell/patches
+https://github.com/SIRENA-Core/Tyranor-Next/tree/main/tools/ethornell/patches
+(includes 0014-loose-resource-override-search.patch; see tools/ethornell/patches/README.md)
 
 The MP4 playback path uses the following components:
   rff-core, rff-format, rff-format-mp4 0.4.7 (Apache-2.0)

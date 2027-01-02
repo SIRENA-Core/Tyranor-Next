@@ -14,6 +14,7 @@
 8. `0011-scenario-entry-and-bcs-extensions.patch`：BCS 的 F7 标签解析接受普通标识符名称（保留 `__` 形式），解析 BGI 1.678 的 `0x400`–`0x40F` 零内联操作数扩展指令以避免截断后续指令；在原生 UTF-8 文本模式下，对引用字符串池全部为有效 UTF-8 的非 ASCII 文本的 BCS 自动按 UTF-8 解码并记录一致的 guest 字符串编码，并让 `Sys81:21` 对已记录的 UTF-8 guest 字符串保持 UTF-8 转换（其余按上游 CP932 兼容语义）。保留 BP 局部帧扩展时复用的字节。BCS 函数表由上游 BP 驱动注册，载入脚本不改写函数描述符。
 9. `0012-transition-bitmap-size-compat.patch`：mode-1 精灵过渡允许源位图尺寸不一致时按最小公共范围交叉淡化；Graph90:58 的不等尺寸处理已由上游 `1cb8996` 按原生语义提供（Modern 配置忽略该过渡，旧配置仍报错），本补丁不再覆盖该分支。
 10. `0013-android-scenario-encoding.patch`：Android ABI v2 支持剧情编码自动识别和手动指定，图像和音频参数中的 BCS 原始资源名沿用系统编码，BP 直接载入字面量时按操作数槽位保留资源名，动态字符串保留自身编码，修复混排人名、回看和缺字显示。识别规则见 [SPEC 第 10 节](../../../SPEC.md#10-实验能力与证据边界)。
+11. `0014-loose-resource-override-search.patch`：在资源读取、存在性/解码大小查询、图像（含合成图像子元素与 `DCCache` 预载）、BP 模块、BCS 脚本、音频与视频加载路径中，优先查找并解码资源根下的松散覆盖文件（含 `DSC FORMAT 1.00` 透明解压，与 Windows BGI `sub_465E30` 一致在 `Sys80:36` 关闭时仍检查资源根直属松散文件，开启时继续按 `Sys80:37` 注册的搜索目录如 `Script\CVTD`、`Graphic\CVTD`、`Sound\CVTD`、`Voice\CVTD` 逆序查找），未命中再回退到归档；音频探测仅读取有界前缀，未压缩松散 MP4 直接经 `MovieBytes::LooseFile` 流式打开，存在性校验统一复用 `loose_resource_override_decoded_size`，非 DSC 大小查询强制执行 256 MiB 上限，所有超限分支经 `warn_loose_override_too_large` 记录警告并一致回退，损坏或截断 DSC（严格校验实际解码完整长度）在大小查询、读取及 `read_loose_resource_override_raw` 预载路径一致回退，空归档参数下合法 `bgi-` 前缀松散覆盖同步支持存在性与 `cached_file_size` 大小查询且遇资源根同名目录冲突时继续查找搜索目录，`Graph90:C6`/`Graph91:04` 注册 BG 数据时清除同键 `Graph92:14` 预加载标记，`Sys80:36`/`Sys80:37` 变更时仅失效可重建的预载缓存（仅删除 DCCache 文件预载条目，保留内存注册 BG 与脚本内存数据）并标记已加载图像键待重载；Android `FilePolicy` 下严格限定在只读资源根，拒绝路径逃逸、`bgi-user/`、`bgi-resource/`（含 `./` 与大小写变体）与 `.ethornell-*` 保留文件。
 
 历史补丁 `0004-virtual-user-file-reads.patch`、`0005-amachoco-graph-startup-compat.patch` 和 `0006-graph-text-integer-arguments.patch` 仅用于旧基线。当前基线自带虚拟根、存档读取映射、Graph91:00 强制呈现、图形文本整数地址处理与 Graph90:58 现代不等尺寸忽略实现。
 
@@ -30,6 +31,7 @@ git apply /path/to/TyranorNext/tools/ethornell/patches/0010-directory-name-cache
 git apply /path/to/TyranorNext/tools/ethornell/patches/0011-scenario-entry-and-bcs-extensions.patch
 git apply /path/to/TyranorNext/tools/ethornell/patches/0012-transition-bitmap-size-compat.patch
 git apply /path/to/TyranorNext/tools/ethornell/patches/0013-android-scenario-encoding.patch
+git apply /path/to/TyranorNext/tools/ethornell/patches/0014-loose-resource-override-search.patch
 cargo test --locked -p ethornell-vm --features mobile --lib
 ```
 

@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- Ethornell / BGI 新增本地补丁 0014：在资源读取、存在性/解码大小查询、图像（含合成图像子元素与 `DCCache` 预载）、BP 模块、BCS 脚本、音频与视频加载路径中优先查找资源根直属松散文件，并在 `Sys80:36` 开启时按 `Sys80:37` 注册的搜索目录逆序查找，透明解压 `DSC FORMAT 1.00`，未命中回退归档。音频探测改为有界前缀读取，未压缩松散 MP4 直接经 `MovieBytes::LooseFile` 流式打开，超限文件与损坏或截断 DSC（校验实际解码完整长度）在大小查询、读取及原始覆盖 `DCCache` 预载路径保持一致回退并记录警告；空归档参数下的合法 `bgi-` 前缀松散覆盖同步支持存在性与大小查询，资源根同名目录冲突时继续查找 `Sys80:37` 搜索目录；`Graph90:C6`/`Graph91:04` 成功注册 BG 数据时清除同键预加载标记；搜索开关或目录变更时仅失效可重建的预载缓存（保留已注册内存 BG 与 DCCache 脚本内存条目）并标记已加载图像键为待重载；Android `FilePolicy` 下限定只读资源根并拒绝路径逃逸、`bgi-user/`、`bgi-resource/` 与 `.ethornell-*` 保留文件。
+
 - 修复游戏页搜索框收起键盘、点击搜索框以外的区域或切换页面后仍保持选中，以及由此导致关闭游戏抽屉时键盘自动弹出、画面抽动的问题。藏书阁与「游戏档案」页的搜索框同步修复。
 
 - 修复部分 Artemis 汉化游戏在官方内核下角色名和对话乱码的问题。启动时为缺少 `CHARSET` 的 `[ANDROID]` 段补入 `[SYSTEM]` 声明的脚本字符集，保留已有设置。
@@ -38,8 +40,7 @@
 
 - 恢复 PC 游戏的 Winlator 外置启动、启动文件选择和全局及单游戏设置。改由目录扫描入库，仅在其他引擎均未命中且当前目录含 `.exe` 文件时添加。旧版手动条目需重新扫描，其他引擎的启动路径保持不变。
 
-- Ethornell / BGI 运行库同步至 `1bb0673`，更新早期 BGI 调用识别、旧版对白显示和 CompressedBG v1 解码。迁移 10 份本地补丁，保留 Android ABI v2、手动剧情编码和清缓存后的字体编号，修复 `./savedata` 可被当作普通资源读取的问题。
-
+- Ethornell / BGI 运行库同步至 `1bb0673`，更新早期 BGI 调用识别、旧版对白显示和 CompressedBG v1 解码。迁移 10 份本地补丁（并保留补丁 0014），保留 Android ABI v2、手动剧情编码和清缓存后的字体编号，修复 `./savedata` 可被当作普通资源读取的问题。
 - 游戏页「添加游戏」新增「添加 CatSystem2 镜像」：选择文件夹后查找 ISO / MDF 封盘镜像，确认是 CatSystem2 游戏才把资源与主程序提取到该文件夹下，完成后可直接扫描添加；不是 CatSystem2 或镜像不完整时逐个报错。扫描不再把 CatSystem2 的 `.iso` 镜像当作 PSP 游戏入库。
 - CatSystem2 单游戏「引擎设置」新增封包密钥管理，可创建、修改和删除游戏目录的 `game-key.json`，用于主程序加壳、OCS2 无法自动取得密钥的游戏。
 - 支持 CMVS 国际版散装脚本布局（`data/code/start.ps3` + `data/code/main.ps3`，与 `data/pack/` 合计仅允许一个启动脚本；`ps.cpz` 不替代 `script.cpz`）：同步更新扫描器（精确小写 `data`/`pack`/`code`）、`CmvsPaths.resolveLayout`、启动预检及三语言错误提示。更新构建补丁 `tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch` 并重建 `libcmvs_android.so`（新增 `amatsutsumi_en` → `cmvs-20190405`，菜单共 28 项；全局支持 `\"` 字面引号转义；为 `cmvs-20190405` 补齐 `0x20f0`/`0x20f2` 字符串拷贝/拼接指令），`build_android.sh` 支持按顺序应用多个补丁并自动选择 Linux/Darwin `llvm-strip`。指定 `CMVS_WORK` 时，每次构建在其下新建独立目录，保留已有文件。

@@ -20,12 +20,14 @@ removing a library entry retains game-local saves.
 Upstream runtime implements hosted virtual roots and user-data read aliases, including
 Sys81 generic Header loading, integer graph-text arguments, and the
 modern Graph90:58 mismatched-bitmap transition handling. Local patches 0001–0003 and
-0007–0013 retain the game-local save policy, shared-storage writer lock, BP frame
+0007–0014 retain the game-local save policy, shared-storage writer lock, BP frame
 reuse, numeric host failure diagnostics, draw-time font-id fallback,
 cached descriptor-scoped directory lookups, BCS label/extension parsing, UTF-8
-translated BCS string pools (kept through the legacy Sys81:21 conversion), and
-differing-extent mode-1 sprite transitions, and store BP API profile caches as
-reserved metadata. The upstream Graph91:00
+translated BCS string pools (kept through the legacy Sys81:21 conversion),
+differing-extent mode-1 sprite transitions, loose patch resource overrides
+(bounded audio probing, streaming uncompressed `LooseFile` movies, consistent
+corrupt-DSC fallback, and cache invalidation on `Sys80:36`/`Sys80:37` changes),
+and store BP API profile caches as reserved metadata. The upstream Graph91:00
 implementation sets the forced presentation flag for the Amachoco ABI.
 Commercial-game slot save/readback and format compatibility require separate
 acceptance.
@@ -68,6 +70,60 @@ temporary diagnostics, a human tap on the game's own load-confirmation modal com
 the load without a crash; the clean rebuilt library repeated the load-screen smoke run
 only. Injected adb taps are not delivered to that game-drawn modal, so the automated
 pass stops at the modal.
+
+On 2026-12-30, the rebuilt arm64-v8a library including patches 0001–0003 and
+0007–0014 (`libethornell.so`, 27,747,680 bytes, SHA-256
+`a07c72162c5ff6e09194b9e79c3cac6d68878cac7940971e606557a4bb7f34fe`) adds strict
+DSC completeness validation across all loose-override entry points, keeps
+empty-archive loose lookup past resource-root directory collisions on both
+FilePolicy and desktop paths while retaining `bgi-user/`/`bgi-resource/`
+isolation, clears `Graph92:14` preload markers when `Graph90:C6`/`Graph91:04`
+successfully registers the same BG key, routes desktop and FilePolicy empty-archive loose resources
+through the same strict DSC validation and fallback path while preserving
+user-root directory collisions, injected resource-provider fallbacks,
+container aliases, directory arguments, and stale bitmap/window-icon layer
+identities across loose-override reloads, and invalidates only
+file-preloaded DCCache entries while preserving script memory entries. `cargo test --locked
+-p ethornell-vm --features mobile --lib` passed 1,275 tests (18 ignored), the
+11-patch detached replay matched all 9 target source files, and
+`verify_provenance.py --local-static` plus `--local-static --apk` passed for
+the current `com.tyranor.next.debug` APK (`d7f4ee3e...`). The same APK was verified on the
+Samsung `SM-S908B` (`284d692526047ece`, Android 16/API 36) with the
+English-patched sample: disclaimer, title screen, and prologue dialogue
+rendered with no crash or error logs.
+
+On 2026-12-29, the rebuilt arm64-v8a library including patches 0001–0003 and
+0006–0014 (`libethornell.so`, 27,866,152 bytes, SHA-256
+`8c0b3396fd3e4cff21dcba74653c38df8ddb3dd72f62db97a0b23bfeccf8bab0`, covering
+`bgi-`-prefixed loose-override existence/`cached_file_size` consistency,
+`preloaded_graph_blob_keys` preservation of `Graph90:C6` registered BG blobs,
+DSC validation in `read_loose_resource_override_raw`, unified existence checks
+via `loose_resource_override_decoded_size`, and `warn_loose_override_too_large`
+logging on oversized fallbacks) was verified statically with
+`verify_provenance.py --local-static --apk` and exercised on a Samsung
+`SM-S908B` (`284d692526047ece`, Android 16/API 36) using
+`com.tyranor.next.debug` (APK SHA-256
+`d13cf1686ede6f63ce2824847b09735872bbaaef4ab35665f439f764381cd150`, verified
+on-device `base.apk` match; `run-as` is blocked by Samsung API 36
+`setegid(AID_PACKAGE_INFO)`): launching `/sdcard/Download/yoink/krkr/素晴らしき日々15th/`
+(English patch, `Script/CVTD/` + `Graphic/CVTD/`) rendered the title screen and
+the English prologue dialogue with no crash or error in `logcat`. Earlier on
+the same day, the earlier build
+(`64a54475f806ceaa44087338ed3daef4a02ae17b44af2c3f72156fcebe53388c`, prior to
+the `bgi-`, outside-diff, and oversized-warning tweaks) passed synthetic
+instrumentation using isolated package `com.tyranor.next.ethornelltest`:
+- `EthornellDeviceTest`: 6 passed, 5 assumption-skipped, 0 failed in 9.066 s
+  (skipped: `suppliedGameDirectRuntime` without `game_path`, and the 4
+  shared-storage/Sys80/OFD cases restricted to `com.tyranor.next.startuptest`).
+- `EthornellPauseDeviceTest`: 3 passed, 0 skipped, 0 failed in 4.613 s.
+- `EthornellPrivateActivityTest`: 1 passed
+  (`closeFixtureNormallyAndReenterAfterAcknowledgedExit`), 1 assumption-skipped
+  (`suppliedGamePrivateActivityLaunch` without `game_path`), 0 failed in 10.004 s.
+Skips are not passes. `Sound/CVTD`, `Voice/CVTD`, `Stream/CVTD` real samples,
+device-side runtime `Sys80:36`/`Sys80:37` toggle image reload, commercial saves,
+full playthrough, and rerunning the synthetic suite on `8c0b3396...` remain
+unverified. See
+[Ethornell 测试验收记录](../../../../../../../docs/Ethornell测试验收记录.md).
 
 `LaunchContract.ETHORNELL_DISPATCH_TOKEN` is a required one-shot random launch token.
 `EthornellDispatchRegistry` persists ISSUED/CLAIMED/TERMINAL/REVOKED under the same JVM

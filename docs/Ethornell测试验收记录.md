@@ -1,5 +1,18 @@
 # Ethornell 测试验收记录
 
+## 2026-12-30（UTC）· 0014 严格 DSC、目录冲突回退与注册标记修正
+
+- 以 `1bb067313b1d9b2460221fac26c205f69b6ee948` 为基线按序重放 11 份本地补丁（`0001–0003`、`0007–0014`）。`0014-loose-resource-override-search.patch` 为 129,287 字节，LF 行尾，SHA-256 `d18d8455410bfeb2f019db5891cb39c8cf94e758471992c56d0ba642a42191ef`：新增严格 DSC 完整性解码（拒绝截断/零符号计数等未产出全部声明字节的载荷，覆盖 decoded、raw、大小、存在性、音频与电影入口）、空归档资源根同名目录冲突时继续查找 `Sys80:37` 搜索目录（对 FilePolicy 与桌面入口均跳过非普通文件，保留 `bgi-user/`/`bgi-resource/` 隔离，FilePolicy 普通名称先只读用户根（区分目录与超限文件）未命中再统一经严格 DSC 解码与归档回退，并保留注入式/非 FD 后端的受限资源回退；桌面空归档资源统一经严格 DSC 解码与归档回退，存在性/大小查询与读取有效性一致，并保留容器别名与目录参数解析）、`Graph90:C6`/`Graph91:04` 成功注册 BG 数据时清除同键的 `Graph92:14` 预加载标记，并让 DCCache 失效仅删除文件预载条目、保留脚本内存数据同时更新 `used`；重载被标记陈旧的资源图像前将旧图像迁移至独立键并重绑旧位图、节点源与窗口图标层引用，保证未重新加载的位图和窗口图标保留原像素与尺寸。独立 detached worktree 重放 11 份补丁后，9 个目标源文件与构建树逐字节一致。
+- 构建工具链：Linux `x86_64`，`rustc 1.99.0 (b940084d7 2026-09-28)`，NDK `28.0.13004108`，API 26，arm64-v8a，ABI v2（15 个导出、16 KB `LOAD` 对齐、RELRO、NOW、`--no-undefined`）。剥离后 `engine/src/main/jniLibs/arm64-v8a/libethornell.so` 为 27,747,680 字节，SHA-256 `a07c72162c5ff6e09194b9e79c3cac6d68878cac7940971e606557a4bb7f34fe`；438 项 `source_file_sha256` 逐项核对一致，`source_inventory_sha256` 为 `5a797f98f11eac3e958eebca17bf76f5ae6893ec064cfe143b0589c0002ff7af`。来源含本地补丁，`dirty=true`、`release_ready=false`。
+- 静态与单元测试：
+  - `cargo test --locked -p ethornell-vm --features mobile --lib`：1,275 passed / 0 failed / 18 ignored（2.17 s，含严格 DSC、目录冲突公开/桌面入口、桌面有效/损坏 DSC、FilePolicy 空归档解码与用户根同名目录/超限文件回归、注入式存储资源提供者回退、桌面大小查询与容器别名/目录参数回归、旧位图与窗口图标层身份保留、注册标记与 DCCache 来源断言）。
+  - `tools/ethornell/tests`：80 项通过。
+  - `verify_provenance.py --local-static --ndk ... --host-tag linux-x86_64` 与 `--local-static --apk`（核对并行调试包 `com.tyranor.next.debug` APK `d7f4ee3e7882b730ec928bede28d1787f28a2ae8bee7328f53c22e52437b2675`）均通过（`ok: true`、`errors: []`）；`zipalign -c -P 16 4 app/build/outputs/apk/debug/app-debug.apk` 通过。
+- 设备验收：`Samsung SM-S908B`（`284d692526047ece`，Android 16 / API 36，arm64-v8a，物理分辨率 `1440×2960` / 覆盖 `1080×2220`）。未使用 Android CLI，直接使用 ADB：
+  - 已安装 `com.tyranor.next.debug` 的 `base.apk` SHA-256 与本地 APK `d7f4ee3e7882b730ec928bede28d1787f28a2ae8bee7328f53c22e52437b2675` 一致（该设备 `run-as` 受限，以 `--local-static --apk` 与已安装 `base.apk` 摘要确认随包运行库身份）。
+  - 真实补丁样本 `/sdcard/Download/yoink/krkr/素晴らしき日々15th/`（英文补丁，`Script/CVTD/` + `Graphic/CVTD/`）：扫描入库后经游戏抽屉启动进入 `EthornellActivity`，首帧正常揭示；英文免责声明图片（`Graphic/CVTD`）正常显示，标题画面（`START / LOAD / EXTRA / CONFIG / EXIT`）正常渲染，点击 `START` 后序章（`Script/CVTD/1-1_0710_dream`）正常显示英文对白（*"Oh! We have our pockets full."*）。`com.tyranor.next.debug:ethornell` 持续存活，`logcat -d -s AndroidRuntime:E libc:F DEBUG:F Ethornell*:E EthornellDialog:W` 无报错。
+- 未验证范围：`Sound/CVTD`、`Voice/CVTD`、`Stream/CVTD` 真实商业样本回放、运行期动态切换 `Sys80:36`/`Sys80:37` 后的真机图像重载、商业存档槽位读写与完整通关、Release/R8 APK、本轮新库 `a07c7216...` 上未重跑 `com.tyranor.next.ethornelltest` / `com.tyranor.next.startuptest` 合成仪器套、API 26 设备与 4 KiB 页设备。
+
 ## 2026-12-29（UTC）· 主线 1bb0673 与 Android 运行库
 
 - 以 `1bb067313b1d9b2460221fac26c205f69b6ee948` 为基线。指定仓库的 `main`、`origin/main` 和 `upstream/main` 一致。上游已合并移动端、渲染和宿主模块，并提供原补丁 0006 的图形文本整数地址处理。独立检出后按序重放 0001–0003、0007–0013，逐个核对补丁、阶段目标文件和最终 438 个来源文件。Android 目标的非 Ethornell 普通依赖名称和版本集合未变，MPL-2.0 许可不变。
@@ -12,6 +25,18 @@
 - 启动用例最初在等待四色图块时超时。API 37 的 `UiAutomation.takeScreenshot()` 在游戏画面上读到透明像素，同一显示屏的 `screencap -p` 可以捕获四个色块。仅测试端在截图为空或中心完全透明时改读合成画面。720×1280 和原始 1080×2424 两种模拟显示尺寸下复测通过，核对了原有的四色像素、遮罩退场、前台宿主、正常关闭和进程退出。
 - 原始分辨率下复跑时，分离 Surface 后曾在固定 50 ms 等待期之后收到额外一帧。GPU 测试与暂停测试改为共用缓冲排空检查，帧数稳定 200 ms 后再执行分离状态下的 5 次 step，3 秒未稳定则失败。最终专用包在原始尺寸复测，设备、暂停、启动三组共 14 项通过，仅跳过真实样本 1 项。
 - 本轮仅使用原创夹具，未使用实体设备或真实游戏，未验证商业游戏兼容性、Release/R8、4 KiB 页及 API 26 设备。构建目标 API 26 和静态检查不替代相应设备验收。
+
+## 2026-12-29 · 0014 松散补丁覆盖与真机复测（历史基线 28c5294）
+
+- 基于 `28c5294b80d554e6c7e6d49f6d16d9994b6bc66d` 按顺序重放 12 份本地补丁（`0001–0003`、`0006–0014`；`0014-loose-resource-override-search.patch` SHA-256 `363fa65edd19d3d4bd14b0ceb4b147fb68503c433745128764b41b7ecfa4b12c`，LF 行尾，已修复空归档参数下合法 `bgi-` 前缀松散覆盖的存在性查询与 `RuntimeTraceApi::cached_file_size` 大小查询一致性、区分 `Graph90:C6` 内存注册 BG 数据与 `Graph92:14` 文件预载条目以防止 `Sys80:36`/`Sys80:37` 变更误清不可重建数据、在 `read_loose_resource_override_raw` 中对 `DSC FORMAT 1.00` 校验解码以与普通加载保持一致回退，并统一用 `loose_resource_override_decoded_size` 执行存在性校验、在所有超限分支通过 `warn_loose_override_too_large` 记录 `tracing::warn!` 后回退归档）。NDK `28.0.13004108`，API 26，arm64-v8a，ABI v2（保留 15 个导出、16 KB `LOAD` 对齐、RELRO、NOW、`--no-undefined`）。剥离后 `engine/src/main/jniLibs/arm64-v8a/libethornell.so` 为 27,866,152 字节，SHA-256 `8c0b3396fd3e4cff21dcba74653c38df8ddb3dd72f62db97a0b23bfeccf8bab0`；`source_inventory_sha256` 为 `8a638df0f9143de2cec78f079c54d4f8cd1c1612c355e6a82b4f794ad0193840`。来源含本地补丁，`dirty=true`、`release_ready=false`；依赖与许可证未变化，`engine/src/main/assets/licenses/ethornell/upstream-source.txt`、`ARCHITECTURE.md`、`SPEC.md`、`CHANGELOG.md` 已同步补丁 `0014` 说明。
+- 静态与单元测试：
+  - 当前最终库 `8c0b3396...`：`verify_provenance.py --local-static` 与 `--local-static --apk`（核对 `com.tyranor.next.debug` APK `d13cf1686ede6f63ce2824847b09735872bbaaef4ab35665f439f764381cd150`）均通过（`ok: true`、`errors: []`），`zipalign -c -P 16 4 app/build/outputs/apk/debug/app-debug.apk` 通过。
+  - 424 项 `source_file_sha256` 逐项核对一致；Rust（`cargo test --locked -p ethornell-app --lib user_files::tests`）：16 passed / 0 failed（含非归档路径超限文件与损坏 DSC 存在性回归）；`tools/ethornell/tests`：80 项通过。
+  - 上一轮库 `b8e517c2...`（统一存在性校验与超限警告微调之前）：`cargo test --locked -p ethornell-vm -p ethornell-app -p ethornell-render -p ethornell-mobile --lib` 合计 `618 + 8 + 34 + 385 = 1,045 passed / 0 failed`。
+- 设备验收：`Samsung SM-S908B`（`284d692526047ece`，Android 16 / API 36，arm64-v8a）。本机未使用 Android CLI，直接使用 ADB 与 `AndroidJUnitRunner`：
+  - **真实补丁样本复测（当前最终库 `8c0b3396...`）**（并行调试包 `com.tyranor.next.debug`，APK SHA-256 `d13cf1686ede6f63ce2824847b09735872bbaaef4ab35665f439f764381cd150`，设备上 `pm path` 对应 `base.apk` 的 SHA-256 核对一致；该 Samsung API 36 设备对 `run-as` 报 `setegid(AID_PACKAGE_INFO) failed: Operation not permitted`，故通过 `--local-static --apk` 与已安装 `base.apk` 摘要确认随包运行库身份）：样本 `/sdcard/Download/yoink/krkr/素晴らしき日々15th/`（英文补丁，`Script/CVTD/` + `Graphic/CVTD/`）。启动 `EthornellActivity` 成功，首帧正常揭示，标题画面正常渲染；点击 `START` 后序章（`Script/CVTD/1-1_0710_dream`）正常显示英文对白（*"Oh! We have our pockets full."*）。`com.tyranor.next.debug:ethornell` 进程持续存活，`logcat` 无 `AndroidRuntime:E` / `libc:F` / `DEBUG:F` / `Ethornell*:E` / `EthornellDialog:W` 报错。
+  - **合成仪器回归（更早一轮库 `64a54475...`，在 `bgi-`、outside-diff 与超限警告微调之前执行）**（隔离包 `com.tyranor.next.ethornelltest`，APK SHA-256 `9a8a285f0e242f8424d68c176cb003839050c9db303564ec5e8d1803f880750d`）：`EthornellDeviceTest` 6 passed / 5 assumption-skipped / 0 failed（9.066 s），`EthornellPauseDeviceTest` 3 passed / 0 failed（4.613 s），`EthornellPrivateActivityTest` 1 passed / 1 assumption-skipped / 0 failed（10.004 s）。跳过项为未传 `game_path` 的 2 个可选用例与仅限 `com.tyranor.next.startuptest` 的 4 个共享存储/Sys80/OFD 用例，跳过不计为通过。
+- 未验证范围：`Sound/CVTD`、`Voice/CVTD`、`Stream/CVTD` 真实商业样本回放、运行期动态切换 `Sys80:36`/`Sys80:37` 后的真机图像重载、商业存档槽位读写与完整通关、Release APK、上述 4 项 `com.tyranor.next.startuptest` 专属共享存储/Sys80/OFD 用例，以及本轮最终库 `8c0b3396...` 上未重跑的全量 Rust 四 crate 套件（仅跑 `user_files::tests`）与 `com.tyranor.next.ethornelltest` 合成仪器套；根目录 `archive == ""` 的存在性查询在 `FilePolicy` 下仍先经过上游 `FilePolicy::user_metadata` 的 `resource_dir` 回退。
 
 ## 2026-12-25（UTC）· 0013 资源名与模拟器回归
 
