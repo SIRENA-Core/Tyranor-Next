@@ -25,7 +25,7 @@ index cc11ccb..6bbe0ca 100644
 +    std::mem::swap(&mut owner.display_locals, &mut child.display_locals);
      if owner.parked_local.is_some() && child.parked_local.is_some() {
 diff --git a/crates/ethornell-vm/src/lib.rs b/crates/ethornell-vm/src/lib.rs
-index 7b49cac..cd27c90 100644
+index 7b49cac..ea9bbd8 100644
 --- a/crates/ethornell-vm/src/lib.rs
 +++ b/crates/ethornell-vm/src/lib.rs
 @@ -2593,2 +2593,9 @@ pub struct Vm {
@@ -42,8 +42,8 @@ index 7b49cac..cd27c90 100644
      pub fn set_scenario_mode(&mut self, mode: ScenarioMode) {
 +        if self.scenario_mode != mode {
 +            self.legacy_speakers.clear();
-+            self.shared_repairs.clear();
-+            self.local_repairs.clear();
++            self.shared_repairs = Default::default();
++            self.local_repairs = Default::default();
 +            self.display_messages.clear();
 +            self.display_locals.clear();
 +            self.pending_message = None;
@@ -445,7 +445,7 @@ index 7b49cac..cd27c90 100644
 +        Ok(value)
      }
 diff --git a/crates/ethornell-vm/src/records.rs b/crates/ethornell-vm/src/records.rs
-index 8e0e444..310ce01 100644
+index 8e0e444..8961b5c 100644
 --- a/crates/ethornell-vm/src/records.rs
 +++ b/crates/ethornell-vm/src/records.rs
 @@ -13,2 +13,4 @@ pub(crate) struct RecordTableState {
@@ -457,15 +457,12 @@ index 8e0e444..310ce01 100644
      pub(crate) bytes: Bytes,
 +    messages: RecordedMessages,
      pub(crate) shadow_values: std::collections::BTreeMap<u32, Value>,
-@@ -110,2 +113,19 @@ impl Vm {
+@@ -110,2 +113,16 @@ impl Vm {
 
 +    pub(super) fn clear_display_messages(&mut self, start: u32, end: u32) {
 +        if start >= end { return; }
-+        for records in [&mut self.shared_repairs, &mut self.local_repairs] {
-+            if !records.is_empty() {
-+                records.retain(|(_, (addr, raw, ..))| *addr >= end || addr.saturating_add(raw.len() as u32) < start);
-+            }
-+        }
++        self.shared_repairs.clear_range(start, end);
++        self.local_repairs.clear_range(start, end);
 +        // Overlapping operands may share a terminator. Invalidate every affected string.
 +        for hints in [&mut self.display_messages, &mut self.display_locals] {
 +            if hints.is_empty() { continue; }
@@ -477,11 +474,11 @@ index 8e0e444..310ce01 100644
 +    }
 +
      pub(crate) fn clear_guest_strings(&mut self, ptr: u32, size: usize) {
-@@ -113,2 +133,3 @@ impl Vm {
+@@ -113,2 +130,3 @@ impl Vm {
          let end = start.saturating_add(size as u32);
 +        self.clear_display_messages(start, end);
          if let Some((&previous, &(previous_end, _, _))) = self.guest_strings.range(..start).next_back()
-@@ -124,2 +145,45 @@ impl Vm {
+@@ -124,2 +142,46 @@ impl Vm {
 
 +    // Use physical keys throughout. After memmove, only the destination
 +    // still holds the original bytes for every overlapping operand.
@@ -496,18 +493,19 @@ index 8e0e444..310ce01 100644
 +
 +    pub(super) fn source_repair(&self, ptr: u32) -> Option<crate::scenario::DisplayHint> {
 +        let start = self.value_key(ptr);
-+        let (_, repair) = self.shared_repairs.iter().chain(&self.local_repairs).find(|(_, r)| r.0 == start)?;
-+        self.repair_hint(repair, start)
++        self.repair_hint(self.repair_at(start)?, start)
 +    }
 +
 +    // Offsets are relative to the copied bytes. A partial string (even just
 +    // missing its NUL) must not inherit a previous message's display text.
 +    pub(super) fn capture_messages(&self, start: u32, end: u32, bytes_at: u32) -> RecordedMessages {
-+        let repairs = self.shared_repairs.iter().chain(&self.local_repairs).filter_map(|(_, r)| {
-+            if !(start..end).contains(&r.0) || r.1.len() >= (end - r.0) as usize { return None; }
-+            let offset = r.0 - start;
-+            Some((offset, self.repair_hint(r, bytes_at.checked_add(offset)?)?))
-+        });
++        let repairs = self.shared_repairs.by_addr.range(start..end)
++            .chain(self.local_repairs.by_addr.range(start..end))
++            .filter_map(|(_, (_, r))| {
++                if r.1.len() >= (end - r.0) as usize { return None; }
++                let offset = r.0 - start;
++                Some((offset, self.repair_hint(r, bytes_at.checked_add(offset)?)?))
++            });
 +        let stored = self.display_messages.range(start..end)
 +            .chain(self.display_locals.range(start..end))
 +            .filter(|(addr, (s, _))| s.bytes.len() < (end - **addr) as usize)
@@ -527,24 +525,24 @@ index 8e0e444..310ce01 100644
 +    }
 +
      pub(crate) fn copy_shadow_values(&mut self, src: u32, dst: u32, size: usize) {
-@@ -154,2 +218,3 @@ impl Vm {
+@@ -154,2 +216,3 @@ impl Vm {
          }
 +        let messages = self.capture_messages(src_start, end, dst_start);
          // Capture first: memcpy to the same address (or an overlapping
-@@ -158,2 +223,3 @@ impl Vm {
+@@ -158,2 +221,3 @@ impl Vm {
          self.mem_values.extend(copied);
 +        self.restore_messages(dst_start, messages);
          for (start, (end, encoding, literal)) in strings {
-@@ -486,2 +552,3 @@ impl Vm {
+@@ -486,2 +550,3 @@ impl Vm {
              bytes: self.memory[range].to_vec(),
 +            messages: self.capture_messages(start, end, start),
              shadow_values: self
-@@ -495,3 +562,3 @@ impl Vm {
+@@ -495,3 +560,3 @@ impl Vm {
      /// memcpy back into VM memory with the record's shadow values.
 -    fn restore_record(&mut self, dst: u32, entry: &RecordEntry<Vec<u8>>) -> VmResult<()> {
 +    fn restore_record(&mut self, dst: u32, entry: RecordEntry<Vec<u8>>) -> VmResult<()> {
          let range = self.resolve_write_range(dst, entry.bytes.len())?;
-@@ -500,7 +567,5 @@ impl Vm {
+@@ -500,7 +565,5 @@ impl Vm {
          let start = self.value_key(dst);
 +        self.restore_messages(start, entry.messages);
          self.mem_values.extend(
@@ -554,16 +552,16 @@ index 8e0e444..310ce01 100644
 -                .map(|(offset, value)| (start.saturating_add(*offset), value.clone())),
 +            entry.shadow_values.into_iter().map(|(offset, value)| (start.saturating_add(offset), value)),
          );
-@@ -637,3 +702,3 @@ impl Vm {
+@@ -637,3 +700,3 @@ impl Vm {
          };
 -        self.restore_record(dst, &entry)?;
 +        self.restore_record(dst, entry)?;
          Ok(Value::Int(0))
-@@ -816,2 +881,3 @@ impl Vm {
+@@ -816,2 +879,3 @@ impl Vm {
          let entry = RecordEntry {
 +            messages: self.capture_messages(src_start, src_end, src_start),
              bytes: if compressed {
-@@ -872,14 +938,9 @@ impl Vm {
+@@ -872,14 +936,9 @@ impl Vm {
          };
 -        let shadow_values = entry.shadow_values.clone();
          let record_size = state.record_size;
@@ -584,15 +582,18 @@ index 8e0e444..310ce01 100644
 +        })?;
 
 diff --git a/crates/ethornell-vm/src/scenario.rs b/crates/ethornell-vm/src/scenario.rs
-index c72659d..459864f 100644
+index c72659d..e83e383 100644
 --- a/crates/ethornell-vm/src/scenario.rs
 +++ b/crates/ethornell-vm/src/scenario.rs
-@@ -21,3 +21,3 @@ use encoding_rs::{BIG5, GBK, SHIFT_JIS, UTF_8};
+@@ -19,5 +19,6 @@ pub(crate) struct LoadedBcsRange {
+ use encoding_rs::{BIG5, GBK, SHIFT_JIS, UTF_8};
++use std::collections::{BTreeMap, BTreeSet, HashMap};
+
  // Match both ends before decoding. Adjacent dialogue is never a speaker name.
 -fn quoted_codec(raw: &[u8]) -> Option<&'static Encoding> {
 +pub(super) fn quoted_codec(raw: &[u8]) -> Option<&'static Encoding> {
      Some(match raw {
-@@ -35,3 +35,30 @@ fn quoted_codec(raw: &[u8]) -> Option<&'static Encoding> {
+@@ -35,3 +36,30 @@ fn quoted_codec(raw: &[u8]) -> Option<&'static Encoding> {
 
 +// A legacy history template can surround the copied name with a different code page.
 +pub(super) fn history_label(raw: &[u8]) -> Option<(&'static Encoding, &[u8])> {
@@ -623,7 +624,7 @@ index c72659d..459864f 100644
  const MAX_LITERAL: usize = 8192;
 +pub(super) const MAX_SPEAKER: usize = 256;
 
-@@ -43,7 +70,25 @@ pub(super) fn literal(bytes: &[u8], offset: u32) -> Option<&[u8]> {
+@@ -43,7 +71,25 @@ pub(super) fn literal(bytes: &[u8], offset: u32) -> Option<&[u8]> {
 
 -// Session hints shared by child VMs. Only a name right before dialogue qualifies.
 +// Session hints shared by child VMs. The speaker may precede or follow the line.
@@ -652,7 +653,7 @@ index c72659d..459864f 100644
 +    codec: Option<&'static Encoding>,
 +    fields: std::collections::BTreeMap<u32, &'static Encoding>,
  }
-@@ -58,13 +103,11 @@ impl Vm {
+@@ -58,13 +104,11 @@ impl Vm {
          if raw.len() > MAX_LITERAL || raw.is_ascii() { return None; }
 -        // Ignore resource suffixes before guessing.
 -        let ext = raw.iter().rposition(|&b| b == b'.').map(|i| &raw[i + 1..]);
@@ -674,11 +675,11 @@ index c72659d..459864f 100644
 +        let line = if self.scenario_mode == ScenarioMode::Auto { raw.strip_suffix(b"<").unwrap_or(raw) } else { raw };
 +        if let Some(codec) = quoted_codec(line) {
              return if utf8.is_some() { None } else { decode(codec, raw) };
-@@ -77,2 +120,3 @@ impl Vm {
+@@ -77,2 +121,3 @@ impl Vm {
          {
 +            if script == Some(SHIFT_JIS) && let Some(line) = decode(SHIFT_JIS, raw) { return Some(line); }
              return decode(GBK, raw);
-@@ -124,8 +168,15 @@ impl Vm {
+@@ -124,8 +169,15 @@ impl Vm {
 
 -    // History may wrap a speaker in ASCII styling commands.
      pub(super) fn speaker_codec(&self, raw: &[u8]) -> Option<&'static Encoding> {
@@ -698,12 +699,12 @@ index c72659d..459864f 100644
 +        let hints = &self.names;
 +        if let Some(&codec) = hints.get(raw) { return codec; }
          if raw.iter().any(|b| matches!(b, b'/' | b'.')) || raw[..start].contains(&b'\\') { return None; }
-@@ -135,3 +186,3 @@ impl Vm {
+@@ -135,3 +187,3 @@ impl Vm {
          [end, end + 1].into_iter().find_map(|i| {
 -            let codec = hints.get(raw.get(start..i)?)?;
 +            let codec = hints.get(raw.get(start..i)?)?.as_ref()?;
              (!raw[i..].contains(&b'\\')).then_some(*codec)
-@@ -140,5 +191,177 @@ impl Vm {
+@@ -140,5 +192,180 @@ impl Vm {
 
 -    fn learn_dialogue(&self, bytes: &[u8], commands: &[BcsCommand]) -> Option<&'static Encoding> {
 -        let mut previous: Option<&[u8]> = None;
@@ -875,16 +876,19 @@ index c72659d..459864f 100644
 +        let records = if (crate::LOCAL_MEMORY_BASE..crate::HEAP_MEMORY_BASE as u32).contains(&repair.0) {
 +            &mut self.local_repairs
 +        } else { &mut self.shared_repairs };
-+        if records.len() < 32 { records.push((base, repair)); }
++        if let std::collections::btree_map::Entry::Vacant(slot) = records.by_addr.entry(repair.0) {
++            records.by_raw.entry(repair.1.clone()).or_default().insert(repair.0);
++            slot.insert((base, repair));
++        }
 +    }
 +
 +    fn learn_dialogue(
 +        &mut self, base: u32, bytes: &[u8], commands: &[BcsCommand], fallback: &'static Encoding,
 +    ) -> ScriptDialogue {
-+        let mut damaged = Vec::new();
++        let mut damaged = HashMap::new();
 +        let mut pool_start = u32::MAX;
          let mut lines = std::collections::HashSet::new();
-@@ -146,27 +369,229 @@ impl Vm {
+@@ -146,27 +373,239 @@ impl Vm {
          for item in commands.iter().flat_map(|cmd| &cmd.string_refs) {
 -            let name = previous.take();
              let Some(raw) = literal(bytes, item.offset) else { continue };
@@ -899,9 +903,10 @@ index c72659d..459864f 100644
 -                    names.entry(name).or_insert(codec);
 +            pool_start = pool_start.min(item.offset);
 +            // Include non-speakers as counterexamples to a repair from another script.
-+            if self.scenario_mode == ScenarioMode::Auto && damaged.len() < 4 && raw.len() <= MAX_SPEAKER
-+                && raw.contains(&0xef) && raw.windows(3).any(|w| w == b"\xef\xbf\xbd")
-+                && !damaged.iter().any(|&(off, _)| off == item.offset) { damaged.push((item.offset, raw)); }
++            if self.scenario_mode == ScenarioMode::Auto && raw.len() <= MAX_SPEAKER
++                && raw.contains(&0xef) && let Ok(text) = std::str::from_utf8(raw)
++                && text.contains(char::REPLACEMENT_CHARACTER)
++            { damaged.insert(item.offset, text); }
 +            if let Some(codec) = confirmed_quote(raw)
 +                && lines.insert(raw) && let Some(vote) = votes.iter_mut().find(|v| v.0 == codec)
 +            {
@@ -946,17 +951,9 @@ index c72659d..459864f 100644
 +                if self.legacy_speakers.len() >= 512 { break; }
 +                if !self.legacy_speakers.contains(name) && native_label(name, body) {
 +                    self.legacy_speakers.insert(name.to_vec());
-                 }
--            } else if raw.len() <= 64 && !raw.is_ascii() && !raw.iter().any(|b| matches!(b, b'/' | b'.' | 0..=31)) {
--                previous = Some(raw);
-             }
-         }
--        let script = votes.into_iter().find(|&(_, n)| n >= 8 && n * 5 > lines.len() * 4).map(|v| v.0);
--        if self.scenario_mode == ScenarioMode::Auto || script.is_some() {
--            let mut hints = self.scenario_hints.lock().ok()?;
--            for (name, codec) in names {
--                if hints.names.len() >= 512 { break; }
--                hints.names.entry(name.to_vec()).or_insert(codec);
++                }
++            }
++        }
 +        // Two plain kana also fit two GBK ideographs. Look for the same Japanese name
 +        // or two distinct supporting speakers once, independent of instruction order.
 +        let mut japanese = None;
@@ -1027,9 +1024,8 @@ index c72659d..459864f 100644
 +                    && s.iter().all(|b| b.is_ascii_punctuation() && !matches!(b, b'/' | b'\\' | b'.'))))
 +            {
 +                result.fields.insert(body.offset, codec);
-             }
-         }
--        script
++            }
++        }
 +        // Fixed-width translations can omit quotes. Only tag literal say operands, including
 +        // those after an unknown instruction, without changing the executable command stream.
 +        if padded.len() >= 8 {
@@ -1065,9 +1061,17 @@ index c72659d..459864f 100644
 +                    result.fields.insert(off, GBK);
 +                    self.tag_guest_string(base.saturating_add(off), raw.len() + 1, GBK, true);
 +                    if off == n && speakers.len() < 512 && seen.insert((name, GBK)) { speakers.push((name, GBK)); }
-+                }
-+            }
-+        }
+                 }
+-            } else if raw.len() <= 64 && !raw.is_ascii() && !raw.iter().any(|b| matches!(b, b'/' | b'.' | 0..=31)) {
+-                previous = Some(raw);
+             }
+         }
+-        let script = votes.into_iter().find(|&(_, n)| n >= 8 && n * 5 > lines.len() * 4).map(|v| v.0);
+-        if self.scenario_mode == ScenarioMode::Auto || script.is_some() {
+-            let mut hints = self.scenario_hints.lock().ok()?;
+-            for (name, codec) in names {
+-                if hints.names.len() >= 512 { break; }
+-                hints.names.entry(name.to_vec()).or_insert(codec);
 +        let mut repairs = Vec::new();
 +        if auto {
 +            // A zero speaker marks narration. Restrict punctuation and damaged
@@ -1075,39 +1079,49 @@ index c72659d..459864f 100644
 +            let gbk = votes.iter().any(|&(c, n)| c == GBK && n > 0);
 +            let big5 = fallback == BIG5 || votes.iter().any(|&(c, n)| c == BIG5 && n > 0);
 +            for [zero, line, call] in commands.array_windows::<3>() {
-+                if result.fields.len() >= limit { break; }
 +                if call.opcode != 0x140 || line.opcode != 3 || zero.opcode != 0 || zero.args != [BcsValue::Int(0)]
 +                    || zero.file_offset + 16 != call.file_offset || line.file_offset + 8 != call.file_offset { continue; }
 +                let [item] = line.string_refs.as_slice() else { continue };
 +                let Some(raw) = literal(bytes, item.offset) else { continue };
 +                if raw.len() > 512 || raw.is_ascii() || result.fields.contains_key(&item.offset) { continue; }
 +                if let Some(codec) = narration_codec(raw, result.codec.or(big5.then_some(BIG5)), gbk) {
++                    if result.fields.len() >= limit { continue; }
 +                    // Untagged copies can lose native glyphs or inherit a previous script's correction.
 +                    if codec == SHIFT_JIS && fallback == codec && let Ok(mut hints) = self.scenario_hints.lock() {
 +                        hints.remember_copy(raw, codec);
 +                    }
 +                    result.fields.insert(item.offset, codec);
-+                } else if result.codec == Some(GBK) && repairs.len() < 4 && let Some(text) = truncated_gbk(raw) {
++                } else if result.codec == Some(GBK) && let Some(text) = truncated_gbk(raw) {
 +                    self.tag_guest_string(base.saturating_add(item.offset), raw.len() + 1, GBK, true);
 +                    repairs.push((item.offset, raw.to_vec(), GBK, Some(text)));
 +                }
-+            }
-+            for (offset, raw) in damaged {
-+                let text = intact_speaker(bytes, commands, raw).map(str::to_owned);
-+                repairs.push((offset, raw.to_vec(), UTF_8, text));
+             }
++            if !damaged.is_empty() {
++                let mut speakers = intact_speakers(bytes, commands, &damaged);
++                for (offset, text) in damaged {
++                    repairs.push((offset, text.as_bytes().to_vec(), UTF_8, speakers.remove(&offset).map(str::to_owned)));
++                }
 +            }
 +            if let Some(pair) = aligned_tail(bytes, commands) { repairs.extend(pair); }
-+            for (_, raw, _, text) in &mut repairs {
-+                if commands.iter().flat_map(|c| &c.string_refs).filter(|r| literal(bytes, r.offset) == Some(raw))
-+                    .nth(1).is_some() { *text = None; }
++            if !repairs.is_empty() {
++                // Count references once. Even a non-speaker use can make a repair ambiguous.
++                let mut counts: HashMap<_, _> = repairs.iter()
++                    .filter_map(|r| literal(bytes, r.0).map(|raw| (raw, 0usize))).collect();
++                for raw in commands.iter().flat_map(|c| &c.string_refs).filter_map(|r| literal(bytes, r.offset)) {
++                    if let Some(count) = counts.get_mut(raw) { *count += 1; }
++                }
++                for (_, raw, _, text) in &mut repairs {
++                    if counts.get(raw.as_slice()).is_some_and(|&n| n > 1) { *text = None; }
++                }
 +            }
 +        }
 +        // A shorter replacement may leave the old tail byte-for-byte intact.
 +        let base = self.value_key(base);
 +        for records in [&mut self.shared_repairs, &mut self.local_repairs] {
-+            records.retain(|(owner, (addr, raw, ..))| *owner != base
-+                && addr.wrapping_sub(base) as usize >= bytes.len() && literal(&self.memory, *addr) == Some(raw));
-+        }
++            records.remove_if(.., |owner, (addr, raw, ..)| owner == base
++                || (addr.wrapping_sub(base) as usize) < bytes.len() || literal(&self.memory, *addr) != Some(raw));
+         }
+-        script
 +        for (offset, raw, codec, text) in repairs {
 +            if let Some(addr) = base.checked_add(offset) {
 +                self.remember_repair(base, (addr, raw, codec, text));
@@ -1133,7 +1147,7 @@ index c72659d..459864f 100644
 +        }
 +        result
      }
-@@ -302,7 +727,8 @@ impl Vm {
+@@ -302,7 +741,8 @@ impl Vm {
          let program = parse_bcs_with_encoding(bytes, self.system_encoding(), configured)?;
 -        if matches!(self.scenario_mode, ScenarioMode::Declared | ScenarioMode::Manual)
 -            || configured == encoding_rs::UTF_8
@@ -1147,7 +1161,7 @@ index c72659d..459864f 100644
 +        let legacy = (self.scenario_mode == ScenarioMode::Auto && !explicit).then_some(configured);
 +        if !enabled || !bcs_string_pool_is_utf8(bytes, &program.commands, legacy) {
              return Some((program, configured));
-@@ -320,9 +746,25 @@ impl Vm {
+@@ -320,9 +760,25 @@ impl Vm {
      ) -> usize {
 -        let script = match self.scenario_mode {
 -            ScenarioMode::Auto | ScenarioMode::Declared => self.learn_dialogue(bytes, commands),
@@ -1178,7 +1192,7 @@ index c72659d..459864f 100644
 +            let say = sjis && command.opcode == 3 && (rest.first().is_some_and(|next|
 +                next.opcode == 0x140 && next.file_offset == command.file_offset + 8) || five_arg_say(command, rest));
              for string_ref in &mut command.string_refs {
-@@ -333,11 +775,23 @@ impl Vm {
+@@ -333,11 +789,23 @@ impl Vm {
                      let bytes = raw.to_bytes();
 -                    // Match the parser's fallback for pointers into the middle of a string.
 -                    let (_, mut codec) = crate::text_codec::decode_game_text(bytes, encoding);
@@ -1210,7 +1224,7 @@ index c72659d..459864f 100644
 +                                hints.remember_copy(bytes, codec);
 +                            }
                          }
-@@ -345,4 +799,20 @@ impl Vm {
+@@ -345,4 +813,20 @@ impl Vm {
                          string_ref.text = text;
 -                    }
 +                        codec
@@ -1232,7 +1246,7 @@ index c72659d..459864f 100644
 +                        self.remember_repair(self.value_key(bcs_base), (self.value_key(addr), bytes.to_vec(), codec, Some(text)));
 +                    }
                  }
-@@ -355,2 +825,11 @@ impl Vm {
+@@ -355,2 +839,11 @@ impl Vm {
          }
 +        // Refresh only existing copies. A conflicting name remains ambiguous for history.
 +        if !defaults.is_empty() && let Ok(mut hints) = self.scenario_hints.lock() {
@@ -1244,7 +1258,7 @@ index c72659d..459864f 100644
 +            }
 +        }
          written
-@@ -400,4 +879,341 @@ impl Vm {
+@@ -400,4 +893,376 @@ impl Vm {
 
 -fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
 -    let mut saw_non_ascii = false;
@@ -1336,20 +1350,22 @@ index c72659d..459864f 100644
 +        }
 +    }
 +
++    pub(super) fn repair_at(&self, addr: u32) -> Option<&DisplayRepair> {
++        self.shared_repairs.by_addr.get(&addr).or_else(|| self.local_repairs.by_addr.get(&addr)).map(|(_, r)| r)
++    }
++
 +    pub(super) fn repaired_text(
 +        &self, raw: &[u8], tag: Option<&'static Encoding>, source: Option<u32>,
 +    ) -> Option<(&'static Encoding, String)> {
 +        if self.scenario_mode != ScenarioMode::Auto || raw.len() > MAX_LITERAL || raw.is_ascii() { return None; }
-+        let hints = self.scenario_hints.lock().ok()?;
-+        // An original address wins. Copies can only use evidence still present
-+        // in guest memory, and an unresolved occurrence also vetoes a guess.
-+        let repairs = self.shared_repairs.iter().chain(&self.local_repairs).map(|(_, r)| r);
-+        let mut found = repairs.clone().filter(|(ptr, key, c, _)| key == raw
-+            && tag.is_none_or(|t| t == *c) && literal(&self.memory, *ptr) == Some(raw)
-+            && self.repair_tag(*ptr, c, tag.is_none() && Some(*ptr) == source).is_some());
-+        if let Some((_, _, codec, text)) = found.clone().find(|r| Some(r.0) == source) {
++        // Copies need unanimous live evidence. The original address always wins.
++        let valid = |(ptr, _, c, _): &DisplayRepair| tag.is_none_or(|t| t == *c)
++            && literal(&self.memory, *ptr) == Some(raw)
++            && self.repair_tag(*ptr, c, tag.is_none() && Some(*ptr) == source).is_some();
++        if let Some((_, _, codec, text)) = source.and_then(|p| self.repair_at(p)).filter(|r| r.1 == raw && valid(r)) {
 +            return Some((*codec, text.clone()?));
 +        }
++        let mut found = self.shared_repairs.matching(raw).chain(self.local_repairs.matching(raw)).filter(|r| valid(r));
 +        if let Some((_, _, codec, text)) = found.next() {
 +            let text = text.as_ref()?;
 +            if !found.all(|(_, _, c, t)| c == codec && t.as_ref() == Some(text)) { return None; }
@@ -1358,12 +1374,13 @@ index c72659d..459864f 100644
 +            if self.guest_strings.iter().any(|(&ptr, &(end, c, bcs))|
 +                bcs && c == *codec && (end - ptr) as usize == raw.len() + 1
 +                    && literal(&self.memory, ptr) == Some(raw)
-+                    && !repairs.clone().any(|r| r.0 == ptr && r.1 == raw)
++                    && self.repair_at(ptr).is_none_or(|r| r.1 != raw)
 +                    && self.loaded_bcs_ranges.iter().any(|r| ptr.wrapping_sub(r.base) < r.total_len))
 +            { return None; }
 +            return Some((*codec, text.clone()));
 +        }
 +        if tag.is_some_and(|t| t != SHIFT_JIS) { return None; }
++        let hints = self.scenario_hints.lock().ok()?;
 +        let table = hints.sjis.as_deref().filter(|t| !t.is_empty())?;
 +        let text = decode_slots(raw, Some(table))?;
 +        if text.contains(char::REPLACEMENT_CHARACTER) {
@@ -1378,10 +1395,10 @@ index c72659d..459864f 100644
 +
 +// Use a script-local PrintMessage identity only when two independent, intact
 +// speaker literals agree and all surviving text matches. Never edit guest data.
-+fn intact_speaker<'a>(bytes: &'a [u8], cmds: &[BcsCommand], bad: &[u8]) -> Option<&'a str> {
-+    let (prefix, tail) = std::str::from_utf8(bad).ok()?.split_once('\u{fffd}')?;
-+    let suffix = tail.trim_start_matches('\u{fffd}');
-+    if suffix.contains('\u{fffd}') || ![prefix, suffix].iter().any(|s| Vm::has_cjk_text(s)) { return None; }
++fn intact_speakers<'a>(
++    bytes: &'a [u8], cmds: &[BcsCommand], damaged: &HashMap<u32, &str>,
++) -> HashMap<u32, &'a str> {
++    let mut groups = HashMap::<_, Vec<_>>::new();
 +    let rows = cmds.split_inclusive(|c| matches!(c.opcode, BCS_RET_OPCODE | 0x140)).filter_map(|row| {
 +        let [before @ .., n, b, say] = row else { return None };
 +        if (n.opcode, b.opcode, say.opcode) != (3, 3, 0x140)
@@ -1393,28 +1410,60 @@ index c72659d..459864f 100644
 +            let ptr = w[0].string_refs.first()?.offset;
 +            (!literal(bytes, ptr)?.strip_prefix(b"PrintMessage ")?.is_empty()).then_some(ptr)
 +        });
-+        let label = labels.next().filter(|_| labels.next().is_none());
++        let label = labels.next().filter(|_| labels.next().is_none())?;
 +        Some((label, name, literal(bytes, name)?))
 +    });
-+    let mut tags = rows.clone().filter_map(|(label, _, raw)| (raw == bad).then_some(label));
-+    let target = tags.next()??;
-+    if tags.any(|t| t != Some(target)) { return None; }
-+    let mut peers = rows.filter(|(tag, _, raw)| *tag == Some(target) && *raw != bad);
-+    let (_, first, good) = peers.next()?;
-+    let value = std::str::from_utf8(good).ok()?;
-+    if good.len() > MAX_SPEAKER || value.contains(['/', '\\', '.', '\u{fffd}']) || value.contains(char::is_control)
-+        || !value.strip_prefix(prefix)?.strip_suffix(suffix)?.chars().any(char::is_alphabetic) { return None; }
-+    let mut repeated = false;
-+    for (_, ptr, name) in peers {
-+        if name != good { return None; }
-+        repeated |= ptr != first;
-+    }
-+    repeated.then_some(value)
++    for (label, ptr, raw) in rows { groups.entry(label).or_default().push((ptr, raw)); }
++    groups.into_values().filter_map(|rows| {
++        let (addr, bad) = rows.iter().find_map(|(ptr, _)| damaged.get(ptr).map(|s| (*ptr, s)))?;
++        let (prefix, tail) = bad.split_once('\u{fffd}')?;
++        let suffix = tail.trim_start_matches('\u{fffd}');
++        if suffix.contains('\u{fffd}') || ![prefix, suffix].iter().any(|s| Vm::has_cjk_text(s)) { return None; }
++        let mut peers = rows.into_iter().filter(|&(ptr, _)| ptr != addr);
++        let (first, good) = peers.next()?;
++        let value = std::str::from_utf8(good).ok()?;
++        if good.len() > MAX_SPEAKER || value.contains(['/', '\\', '.', '\u{fffd}']) || value.contains(char::is_control)
++            || !value.strip_prefix(prefix)?.strip_suffix(suffix)?.chars().any(char::is_alphabetic) { return None; }
++        let mut repeated = false;
++        for (ptr, name) in peers {
++            if name != good { return None; }
++            repeated |= ptr != first;
++        }
++        repeated.then_some((addr, value))
++    }).collect()
 +}
 +
-+// The script base identifies an old tail even when its bytes remain intact.
-+pub(super) type Repairs = Vec<(u32, DisplayRepair)>;
 +pub(super) type DisplayRepair = (u32, Vec<u8>, &'static Encoding, Option<String>);
++
++// Repairs live as long as their literals. The script base also identifies a
++// leftover tail after a shorter reload. Only anonymous copies need the byte index.
++#[derive(Debug, Default)]
++pub(super) struct Repairs {
++    pub(super) by_addr: BTreeMap<u32, (u32, DisplayRepair)>,
++    by_raw: HashMap<Vec<u8>, BTreeSet<u32>>,
++}
++
++impl Repairs {
++    fn matching(&self, raw: &[u8]) -> impl Iterator<Item = &DisplayRepair> {
++        self.by_raw.get(raw).into_iter().flatten().filter_map(|addr| self.by_addr.get(addr).map(|(_, r)| r))
++    }
++
++    fn remove_if(&mut self, range: impl std::ops::RangeBounds<u32>, remove: impl Fn(u32, &DisplayRepair) -> bool) {
++        for (addr, (_, (_, raw, ..))) in self.by_addr.extract_if(range, |_, (owner, r)| remove(*owner, r)) {
++            if let Some(addrs) = self.by_raw.get_mut(&raw) {
++                addrs.remove(&addr);
++                if addrs.is_empty() { self.by_raw.remove(&raw); }
++            }
++        }
++    }
++
++    pub(super) fn clear_range(&mut self, start: u32, end: u32) {
++        if self.by_addr.is_empty() { return; }
++        // Include the NUL and every nested literal sharing it.
++        self.remove_if(start.saturating_sub(MAX_LITERAL as u32)..end,
++            |_, (addr, raw, ..)| addr.saturating_add(raw.len() as u32) >= start);
++    }
++}
 +
 +// A shortened string pool can leave a duplicated tail and both terminal
 +// operands inside one string. Require the same shift to restore adjacent slots.
@@ -1588,7 +1637,7 @@ index c72659d..459864f 100644
 +    let mut evidence = false;
 +    let mut first = None;
      for command in commands {
-@@ -414,5 +1230,10 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
+@@ -414,5 +1279,10 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
              }
 -            saw_non_ascii = true;
 -            if std::str::from_utf8(raw).is_err() {
@@ -1602,26 +1651,26 @@ index c72659d..459864f 100644
 +                    codec.decode_without_bom_handling_and_without_replacement(raw).is_none()
 +                });
              }
-@@ -420,3 +1241,3 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
+@@ -420,3 +1290,3 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
      }
 -    saw_non_ascii
 +    evidence
  }
-@@ -454,3 +1275,3 @@ mod tests {
+@@ -454,3 +1324,3 @@ mod tests {
 
 -    fn dialogue_fixture(lines: &[(&str, &'static Encoding)]) -> Vec<u8> {
 +    fn dialogue_fixture(lines: &[(&str, &'static Encoding)], tail: &[u32]) -> Vec<u8> {
          let mut bytes = b"BurikoCompiledScriptVer1.00\0".to_vec();
-@@ -460,3 +1281,3 @@ mod tests {
+@@ -460,3 +1330,3 @@ mod tests {
              bytes.extend_from_slice(&3u32.to_le_bytes());
 -            let offset = lines.len() * 8 + 4 + pool.len();
 +            let offset = lines.len() * 8 + tail.len() * 4 + 4 + pool.len();
              bytes.extend_from_slice(&(offset as u32).to_le_bytes());
-@@ -465,2 +1286,3 @@ mod tests {
+@@ -465,2 +1335,3 @@ mod tests {
          }
 +        for word in tail { bytes.extend_from_slice(&word.to_le_bytes()); }
          bytes.extend_from_slice(&BCS_RET_OPCODE.to_le_bytes());
-@@ -471,4 +1293,10 @@ mod tests {
+@@ -471,4 +1342,10 @@ mod tests {
      fn load_dialogue(vm: &mut Vm, lines: &[(&str, &'static Encoding)]) -> BcsProgram {
 -        let bytes = dialogue_fixture(lines);
 +        load_call(vm, lines, &[])
@@ -1633,7 +1682,7 @@ index c72659d..459864f 100644
          let (mut program, fallback) = vm.parse_scenario(&bytes).unwrap();
 +        vm.clear_shadow_values(0x1000, bytes.len());
          vm.memory[0x1000..0x1000 + bytes.len()].copy_from_slice(&bytes);
-@@ -478,2 +1306,790 @@ mod tests {
+@@ -478,2 +1355,811 @@ mod tests {
 
 +    #[test]
 +    fn auto_uses_say_layout_for_speaker_hints() {
@@ -2300,6 +2349,26 @@ index c72659d..459864f 100644
 +        let mut vm = Vm::new();
 +        vm.set_scenario_mode(ScenarioMode::Auto);
 +        vm.set_native_abi_profile(crate::NativeAbiProfile::ModernFused);
++        // Live missing-glyph slots must not evict one another or a later speaker.
++        let mut words = Vec::new();
++        let mut pool = Vec::new();
++        for i in 0..40 {
++            words.extend([0, 0, 3, 40 * 20 + 4 + pool.len() as u32, 0x140]);
++            pool.extend_from_slice(b"\x81\x75\x8c\x8e");
++            // Valid CP932 can contain EF BF BD without being damaged UTF-8.
++            if i == 39 { pool.extend_from_slice(b"\x82\xef\xbf\xbd"); }
++            else { pool.extend_from_slice(format!("{i:02}").as_bytes()); }
++            pool.extend_from_slice(b"\x81\x01\x81\x76\0");
++        }
++        let mut bytes = dialogue_fixture(&[], &words);
++        let first = 0x9000 + bytes.len() as u32;
++        bytes.extend(pool);
++        vm.memory[0x9000..0x9000 + bytes.len()].copy_from_slice(&bytes);
++        vm.scenario_loaded_file_preprocess("slots", 0x9000, &bytes).unwrap();
++        for i in [0, 31, 32, 38] {
++            assert_eq!(vm.android_display_text(first + i * 11), Some((SHIFT_JIS, format!("「月{i:02}�」"))));
++        }
++        assert_eq!(vm.android_display_text(first + 39 * 11), Some((SHIFT_JIS, "「月ゑｿｽ�」".into())));
 +        let install = |vm: &mut Vm, base: u32, other: &str| {
 +            let mut words = Vec::new();
 +            let mut pool = b"PrintMessage A\0".to_vec();
@@ -2320,6 +2389,7 @@ index c72659d..459864f 100644
 +            ptr
 +        };
 +        let src = install(&mut vm, 0x7000, "春甲");
++        assert_eq!(vm.android_display_text(src), Some((UTF_8, "春甲".into())));
 +        let record = vm.read_structured_history_record(src - 224).unwrap();
 +        vm.write_raw_c_string_bytes(src, b"").unwrap();
 +        vm.write_structured_history_record(0x5000, &record, false).unwrap();
@@ -2424,7 +2494,7 @@ index c72659d..459864f 100644
 +    }
 +
      fn check_gbk_narration(text: &str) {
-@@ -788,2 +2404,82 @@ mod tests {
+@@ -788,2 +2474,82 @@ mod tests {
 
 +    #[test]
 +    fn ambiguous_byte_pairs_do_not_override_the_game_encoding() {
