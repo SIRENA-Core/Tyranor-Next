@@ -25,7 +25,7 @@ index cc11ccb..6bbe0ca 100644
 +    std::mem::swap(&mut owner.display_locals, &mut child.display_locals);
      if owner.parked_local.is_some() && child.parked_local.is_some() {
 diff --git a/crates/ethornell-vm/src/lib.rs b/crates/ethornell-vm/src/lib.rs
-index 7b49cac..547aa6f 100644
+index 7b49cac..35cf130 100644
 --- a/crates/ethornell-vm/src/lib.rs
 +++ b/crates/ethornell-vm/src/lib.rs
 @@ -2593,2 +2593,9 @@ pub struct Vm {
@@ -253,7 +253,19 @@ index 7b49cac..547aa6f 100644
          }
 +        if let Some(text) = scenario::utf8_pause(raw) { return Some((encoding_rs::UTF_8, text.into())); }
          self.decode_line(raw, None)
-@@ -13188,6 +13299,12 @@ impl Vm {
+@@ -13180,2 +13291,11 @@ impl Vm {
+
++    fn display_argument(text: &str, formatted: bool) -> bool {
++        // Existing messages can carry engine indents or one history line ending.
++        let body = if formatted {
++            let s = text.trim_start_matches(|c: char| c.is_ascii() && Self::MESSAGE_INDENT.contains(&(c as u8)));
++            s.strip_suffix("\r\n").or_else(|| s.strip_suffix('\n')).unwrap_or(s)
++        } else { text };
++        Self::has_cjk_text(body) && !body.contains(['/', '\\', '.']) && !body.contains(char::is_control)
++    }
++
+     /// sub_474720 passes byte strings and the original field format to the
+@@ -13188,6 +13308,12 @@ impl Vm {
          let wide = matches!(self.native_abi.bp, NativeAbiProfile::Modern | NativeAbiProfile::ModernFused);
 +        self.pending_message = None;
          let mut encoding = format.encoding;
@@ -267,12 +279,14 @@ index 7b49cac..547aa6f 100644
 -            decoded_format = format.decode(6, self.system_encoding());
 +            decoded_format = format.decode(6, history.unwrap_or_else(|| self.system_encoding()));
              decoded_format.as_bytes()
-@@ -13195,2 +13312,4 @@ impl Vm {
+@@ -13195,2 +13321,6 @@ impl Vm {
          let mut byte_characters = VecDeque::new();
 +        let mut speaker = None;
 +        let mut display_text_override = None;
++        // Nested display text must not change how wide sprintf encodes the guest result.
++        let mut wrapped_display = None;
          let mut output = Vec::new();
-@@ -13288,3 +13407,7 @@ impl Vm {
+@@ -13288,3 +13418,7 @@ impl Vm {
                  b's' => {
 -                    let mut string = self.pop_guest_string()?;
 +                    let value = self.pop_value()?;
@@ -281,28 +295,13 @@ index 7b49cac..547aa6f 100644
 +                        && matches!(value, Value::Ptr(_) | Value::Int(_) | Value::Func { .. });
 +                    let mut string = self.guest_string_value(value)?;
                      encoding = encoding.or(string.encoding);
-@@ -13292,2 +13415,40 @@ impl Vm {
+@@ -13292,2 +13426,43 @@ impl Vm {
                      string.bytes.truncate(length);
 +                    // Preserve annotated copies and bound repeated indent formatting by the original size limit.
 +                    if auto_buffer {
 +                        let code = if wide { byte_characters.front() } else { output.first() };
 +                        let indent = code.copied().filter(|n| format.bytes == b"%c%s" && Self::MESSAGE_INDENT.contains(n));
 +                        let hint = self.display_hint(ptr);
-+                        if width == 0 && precision.is_none() && string.bytes.len() <= scenario::MAX_SPEAKER
-+                            && format.bytes.len() <= Self::MAX_MESSAGE_FORMAT
-+                            && let Some((value, None)) = hint
-+                            && value != &string && value.bytes.len() <= scenario::MAX_SPEAKER
-+                            && let Some((_, name)) = value.encoding.and_then(|codec| scenario::decode(codec, &value.bytes))
-+                            && Self::has_cjk_text(&name) && !name.contains(['/', '\\', '.']) && !name.contains(char::is_control)
-+                        {
-+                            let quoted = scenario::quoted_codec(&format.bytes);
-+                            let template = history.or(format.encoding).or(quoted).unwrap_or(encoding_rs::UTF_8);
-+                            if let Some(code) = indent {
-+                                display_text_override = Some((encoding_rs::UTF_8, format!("{}{name}", char::from(code))));
-+                            } else if let Some(s) = template.decode_without_bom_handling_and_without_replacement(&format.bytes)
-+                                && (s == "%s" || history.is_some() || scenario::dialogue_template(&s, quoted == Some(template)))
-+                            { display_text_override = Some((encoding_rs::UTF_8, s.replace("%s", &name))); }
-+                        }
 +                        if (format.bytes == b"%s" || indent.is_some()
 +                            && string.bytes.len() < Self::MAX_MESSAGE_FORMAT + scenario::MAX_SPEAKER)
 +                            && let Some((_, Some((codec, text)))) = hint
@@ -310,6 +309,24 @@ index 7b49cac..547aa6f 100644
 +                            let mut copy = text.to_owned();
 +                            if let Some(code) = indent { copy.insert(0, char::from(code)); }
 +                            display_text_override = Some((*codec, copy));
++                        } else if width == 0 && precision.is_none() && string.bytes.len() <= scenario::MAX_SPEAKER
++                            && format.bytes.len() <= Self::MAX_MESSAGE_FORMAT
++                            && let Some((value, display)) = hint
++                            && value.bytes.len() <= scenario::MAX_SPEAKER
++                            && let Some((_, name)) = display.clone().or_else(|| value.encoding
++                                .filter(|_| value != &string).and_then(|codec| scenario::decode(codec, &value.bytes)))
++                            && Self::display_argument(&name, display.is_some())
++                        {
++                            let quoted = scenario::quoted_codec(&format.bytes);
++                            let template = history.or(format.encoding).or(quoted).unwrap_or(encoding_rs::UTF_8);
++                            if let Some(code) = indent {
++                                display_text_override = Some((encoding_rs::UTF_8, format!("{}{name}", char::from(code))));
++                            } else if let Some(s) = template.decode_without_bom_handling_and_without_replacement(&format.bytes)
++                                && (s == "%s" || history.is_some() || scenario::dialogue_template(&s, quoted == Some(template)))
++                            {
++                                let text = Some((encoding_rs::UTF_8, s.replace("%s", &name)));
++                                if display.is_some() { wrapped_display = text; } else { display_text_override = text; }
++                            }
 +                        }
 +                        if (indent.is_some() || format.bytes == b"%s" && (string.bytes.contains(&0xff)
 +                            || string.bytes.first().is_some_and(|b| Self::MESSAGE_INDENT.contains(b))))
@@ -322,7 +339,7 @@ index 7b49cac..547aa6f 100644
 +                        }
 +                    }
                      if wide {
-@@ -13296,3 +13457,47 @@ impl Vm {
+@@ -13296,3 +13471,46 @@ impl Vm {
                          field = String::from_utf16_lossy(&units).into_bytes();
 +                        if auto_buffer
 +                            && width == 0 && precision.is_none() && !string.bytes.is_empty()
@@ -363,17 +380,17 @@ index 7b49cac..547aa6f 100644
 +                                .or_else(|| string.encoding.is_none_or(|c| c == encoding_rs::GBK)
 +                                    .then(|| self.joined_speaker(&string.bytes)).flatten())
 +                                .or_else(|| match string.encoding {
-+                                    Some(codec) => scenario::decode(codec, &string.bytes).filter(|(_, s)|
-+                                        Self::has_cjk_text(s) && !s.contains(['/', '\\', '.']) && !s.contains(char::is_control)),
++                                    Some(codec) => scenario::decode(codec, &string.bytes).filter(|(_, s)| Self::display_argument(s, false)),
 +                                    None => self.copied_speaker(&string.bytes, true),
 +                                })
 +                            && name.as_bytes() != string.bytes
 +                        { display_text_override = Some((encoding_rs::UTF_8, fmt.replace("%s", &name))); }
                          // Legacy precision counts stored bytes, even if a
-@@ -13318,3 +13523,28 @@ impl Vm {
+@@ -13318,3 +13536,29 @@ impl Vm {
          }
 -        if wide {
-+        let value = if wide {
++        let value = 'rendered: {
++            if !wide { break 'rendered version_system::GuestStringBytes { bytes: output, encoding }; }
 +            // Only a lone name (possibly padded by empty fields) or a dialogue with one %s.
 +            if display_text_override.is_none() && let Some((len, string, mut joined)) = speaker {
 +                let raw = string.bytes;
@@ -396,21 +413,20 @@ index 7b49cac..547aa6f 100644
 +                    && (history == Some(template) || scenario::dialogue_template(&text, quoted == Some(template)))
 +                    && let Some((_, name)) = joined.or_else(|| self.copied_speaker(&raw, true))
 +                {
-+                    return Ok(self.format_guest_text(&text.replace("%s", &name), Some(template)));
++                    break 'rendered self.format_guest_text(&text.replace("%s", &name), Some(template));
 +                }
 +            }
              let text = String::from_utf8(output).expect("wide format and fields are UTF-8");
-@@ -13326,6 +13556,9 @@ impl Vm {
+@@ -13326,6 +13570,7 @@ impl Vm {
              }
 -            Ok(encoded)
-+            encoded
-         } else {
+-        } else {
 -            Ok(version_system::GuestStringBytes { bytes: output, encoding })
 -        }
-+            version_system::GuestStringBytes { bytes: output, encoding }
++            encoded
 +        };
 +        // Preserve native output. Only graph text can consume the override.
-+        self.pending_message = display_text_override.map(|text| (value.clone(), text));
++        self.pending_message = wrapped_display.or(display_text_override).map(|text| (value.clone(), text));
 +        Ok(value)
      }
 diff --git a/crates/ethornell-vm/src/records.rs b/crates/ethornell-vm/src/records.rs
@@ -531,7 +547,7 @@ index 8e0e444..f60afa9 100644
 +        })?;
 
 diff --git a/crates/ethornell-vm/src/scenario.rs b/crates/ethornell-vm/src/scenario.rs
-index c72659d..b4c08e1 100644
+index c72659d..6095b5e 100644
 --- a/crates/ethornell-vm/src/scenario.rs
 +++ b/crates/ethornell-vm/src/scenario.rs
 @@ -21,3 +21,3 @@ use encoding_rs::{BIG5, GBK, SHIFT_JIS, UTF_8};
@@ -1576,7 +1592,7 @@ index c72659d..b4c08e1 100644
          let (mut program, fallback) = vm.parse_scenario(&bytes).unwrap();
 +        vm.clear_shadow_values(0x1000, bytes.len());
          vm.memory[0x1000..0x1000 + bytes.len()].copy_from_slice(&bytes);
-@@ -478,2 +1302,765 @@ mod tests {
+@@ -478,2 +1302,774 @@ mod tests {
 
 +    #[test]
 +    fn auto_uses_say_layout_for_speaker_hints() {
@@ -1933,6 +1949,15 @@ index c72659d..b4c08e1 100644
 +        }
 +        vm.copy_c_string_value(4000, Value::Ptr(2000)).unwrap();
 +        assert_eq!(vm.android_display_text(4000), Some((UTF_8, "「日」".into())));
++        for (pattern, text) in [("【%s】\n", "【「日」】\n"), ("『%s』", "『「日」』")] {
++            vm.push_value(Value::Ptr(2000));
++            let fmt = GuestStringBytes { bytes: pattern.as_bytes().to_vec(), encoding: Some(UTF_8) };
++            let wrapped = vm.render_sprintf(&fmt).unwrap();
++            let (left, right) = pattern.split_once("%s").unwrap();
++            assert_eq!(wrapped.bytes, [left.as_bytes(), &jp.bytes, right.as_bytes()].concat());
++            vm.write_guest_string(4000, &wrapped).unwrap();
++            assert_eq!(vm.android_display_text(4000), Some((UTF_8, text.into())));
++        }
 +        let cn = render(&mut vm, GBK);
 +        assert_eq!(jp, cn);
 +        assert_eq!(jp.bytes, ["「".as_bytes(), b"\x93\xfa", "」".as_bytes()].concat());
@@ -2342,7 +2367,7 @@ index c72659d..b4c08e1 100644
 +    }
 +
      fn check_gbk_narration(text: &str) {
-@@ -788,2 +2375,82 @@ mod tests {
+@@ -788,2 +2384,82 @@ mod tests {
 
 +    #[test]
 +    fn ambiguous_byte_pairs_do_not_override_the_game_encoding() {
