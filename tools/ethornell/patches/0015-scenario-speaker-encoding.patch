@@ -414,10 +414,19 @@ index 7b49cac..547aa6f 100644
 +        Ok(value)
      }
 diff --git a/crates/ethornell-vm/src/records.rs b/crates/ethornell-vm/src/records.rs
-index 8e0e444..00f2228 100644
+index 8e0e444..f60afa9 100644
 --- a/crates/ethornell-vm/src/records.rs
 +++ b/crates/ethornell-vm/src/records.rs
-@@ -110,2 +110,19 @@ impl Vm {
+@@ -13,2 +13,4 @@ pub(crate) struct RecordTableState {
+
++type RecordedMessages = Box<[(u32, crate::scenario::DisplayHint)]>;
++
+ #[derive(Debug, Clone)]
+@@ -16,2 +18,3 @@ pub(crate) struct RecordEntry<Bytes> {
+     pub(crate) bytes: Bytes,
++    messages: RecordedMessages,
+     pub(crate) shadow_values: std::collections::BTreeMap<u32, Value>,
+@@ -110,2 +113,19 @@ impl Vm {
 
 +    pub(super) fn clear_display_messages(&mut self, start: u32, end: u32) {
 +        if start >= end { return; }
@@ -437,24 +446,92 @@ index 8e0e444..00f2228 100644
 +    }
 +
      pub(crate) fn clear_guest_strings(&mut self, ptr: u32, size: usize) {
-@@ -113,2 +130,3 @@ impl Vm {
+@@ -113,2 +133,3 @@ impl Vm {
          let end = start.saturating_add(size as u32);
 +        self.clear_display_messages(start, end);
          if let Some((&previous, &(previous_end, _, _))) = self.guest_strings.range(..start).next_back()
-@@ -154,2 +172,7 @@ impl Vm {
-         }
-+        let messages: Vec<_> = self.display_messages.range(src_start..end)
-+            .chain(self.display_locals.range(src_start..end))
+@@ -124,2 +145,23 @@ impl Vm {
+
++    // Offsets are relative to the copied bytes. A partial string (even just
++    // missing its NUL) must not inherit a previous message's display text.
++    fn capture_messages(&self, start: u32, end: u32) -> RecordedMessages {
++        self.display_messages.range(start..end)
++            .chain(self.display_locals.range(start..end))
 +            .filter(|(addr, (s, _))| s.bytes.len() < (end - **addr) as usize)
-+            .map(|(addr, message)| (dst_start.saturating_add(*addr - src_start), message.clone()))
-+            .collect();
++            .map(|(addr, message)| (*addr - start, message.clone()))
++            .collect()
++    }
++
++    fn restore_messages(&mut self, start: u32, messages: RecordedMessages) {
++        if self.scenario_mode != crate::ScenarioMode::Auto { return; }
++        for (offset, message) in messages {
++            let addr = start.saturating_add(offset);
++            // Indexed tables can change compression mode between push and load.
++            if crate::scenario::literal(&self.memory, addr) == Some(&message.0.bytes) {
++                self.remember_display_hint(addr, message);
++            }
++        }
++    }
++
+     pub(crate) fn copy_shadow_values(&mut self, src: u32, dst: u32, size: usize) {
+@@ -154,2 +196,3 @@ impl Vm {
+         }
++        let messages = self.capture_messages(src_start, end);
          // Capture first: memcpy to the same address (or an overlapping
-@@ -158,2 +181,3 @@ impl Vm {
+@@ -158,2 +201,3 @@ impl Vm {
          self.mem_values.extend(copied);
-+        for (addr, message) in messages { self.remember_display_hint(addr, message); }
++        self.restore_messages(dst_start, messages);
          for (start, (end, encoding, literal)) in strings {
+@@ -486,2 +530,3 @@ impl Vm {
+             bytes: self.memory[range].to_vec(),
++            messages: self.capture_messages(start, end),
+             shadow_values: self
+@@ -495,3 +540,3 @@ impl Vm {
+     /// memcpy back into VM memory with the record's shadow values.
+-    fn restore_record(&mut self, dst: u32, entry: &RecordEntry<Vec<u8>>) -> VmResult<()> {
++    fn restore_record(&mut self, dst: u32, entry: RecordEntry<Vec<u8>>) -> VmResult<()> {
+         let range = self.resolve_write_range(dst, entry.bytes.len())?;
+@@ -500,7 +545,5 @@ impl Vm {
+         let start = self.value_key(dst);
++        self.restore_messages(start, entry.messages);
+         self.mem_values.extend(
+-            entry
+-                .shadow_values
+-                .iter()
+-                .map(|(offset, value)| (start.saturating_add(*offset), value.clone())),
++            entry.shadow_values.into_iter().map(|(offset, value)| (start.saturating_add(offset), value)),
+         );
+@@ -637,3 +680,3 @@ impl Vm {
+         };
+-        self.restore_record(dst, &entry)?;
++        self.restore_record(dst, entry)?;
+         Ok(Value::Int(0))
+@@ -816,2 +859,3 @@ impl Vm {
+         let entry = RecordEntry {
++            messages: self.capture_messages(src_start, src_end),
+             bytes: if compressed {
+@@ -872,14 +916,9 @@ impl Vm {
+         };
+-        let shadow_values = entry.shadow_values.clone();
+         let record_size = state.record_size;
+         let capacity = state.capacity;
+-        let range = self.resolve_write_range(dst, size)?;
+-        self.memory[range].copy_from_slice(&bytes);
+-        self.clear_shadow_values(dst, size);
+-        let dst_start = self.value_key(dst);
+-        self.mem_values.extend(
+-            shadow_values
+-                .into_iter()
+-                .map(|(offset, value)| (dst_start.saturating_add(offset), value)),
+-        );
++        self.restore_record(dst, RecordEntry {
++            bytes,
++            messages: entry.messages.clone(),
++            shadow_values: entry.shadow_values.clone(),
++        })?;
+
 diff --git a/crates/ethornell-vm/src/scenario.rs b/crates/ethornell-vm/src/scenario.rs
-index c72659d..65a75bc 100644
+index c72659d..b4c08e1 100644
 --- a/crates/ethornell-vm/src/scenario.rs
 +++ b/crates/ethornell-vm/src/scenario.rs
 @@ -21,3 +21,3 @@ use encoding_rs::{BIG5, GBK, SHIFT_JIS, UTF_8};
@@ -816,9 +893,17 @@ index c72659d..65a75bc 100644
 +                if self.legacy_speakers.len() >= 512 { break; }
 +                if !self.legacy_speakers.contains(name) && native_label(name, body) {
 +                    self.legacy_speakers.insert(name.to_vec());
-+                }
-+            }
-+        }
+                 }
+-            } else if raw.len() <= 64 && !raw.is_ascii() && !raw.iter().any(|b| matches!(b, b'/' | b'.' | 0..=31)) {
+-                previous = Some(raw);
+             }
+         }
+-        let script = votes.into_iter().find(|&(_, n)| n >= 8 && n * 5 > lines.len() * 4).map(|v| v.0);
+-        if self.scenario_mode == ScenarioMode::Auto || script.is_some() {
+-            let mut hints = self.scenario_hints.lock().ok()?;
+-            for (name, codec) in names {
+-                if hints.names.len() >= 512 { break; }
+-                hints.names.entry(name.to_vec()).or_insert(codec);
 +        // Two plain kana also fit two GBK ideographs. Look for the same Japanese name
 +        // or two distinct supporting speakers once, independent of instruction order.
 +        let mut japanese = None;
@@ -951,10 +1036,8 @@ index c72659d..65a75bc 100644
 +                } else if result.codec == Some(GBK) && repairs.len() < 4 && let Some(text) = truncated_gbk(raw) {
 +                    self.tag_guest_string(base.saturating_add(item.offset), raw.len() + 1, GBK, true);
 +                    repairs.push((item.offset, raw.to_vec(), GBK, Some(text)));
-                 }
--            } else if raw.len() <= 64 && !raw.is_ascii() && !raw.iter().any(|b| matches!(b, b'/' | b'.' | 0..=31)) {
--                previous = Some(raw);
-             }
++                }
++            }
 +            for (offset, raw) in damaged {
 +                let text = intact_speaker(bytes, commands, raw).map(str::to_owned);
 +                repairs.push((offset, raw.to_vec(), UTF_8, text));
@@ -970,19 +1053,12 @@ index c72659d..65a75bc 100644
 +        for records in [&mut self.shared_repairs, &mut self.local_repairs] {
 +            records.retain(|(owner, (addr, raw, ..))| *owner != base
 +                && addr.wrapping_sub(base) as usize >= bytes.len() && literal(&self.memory, *addr) == Some(raw));
-         }
--        let script = votes.into_iter().find(|&(_, n)| n >= 8 && n * 5 > lines.len() * 4).map(|v| v.0);
--        if self.scenario_mode == ScenarioMode::Auto || script.is_some() {
--            let mut hints = self.scenario_hints.lock().ok()?;
--            for (name, codec) in names {
--                if hints.names.len() >= 512 { break; }
--                hints.names.entry(name.to_vec()).or_insert(codec);
++        }
 +        for (offset, raw, codec, text) in repairs {
 +            if let Some(addr) = base.checked_add(offset) {
 +                self.remember_repair(base, (addr, raw, codec, text));
-             }
-         }
--        script
++            }
++        }
 +        if let Ok(mut hints) = self.scenario_hints.lock() {
 +            for (name, codec) in speakers {
 +                if matches!(name, [b'/', 0x80..=0xff, ..]) && !seen.contains(&(&name[1..], codec)) { continue; }
@@ -999,8 +1075,9 @@ index c72659d..65a75bc 100644
 +                utf8_copies.retain(|raw| !seen.contains(&(raw.as_slice(), fallback)));
 +                copies.retain(|(raw, _)| !seen.contains(&(raw.as_slice(), fallback))
 +                    || names.get(raw) != Some(&Some(fallback)));
-+            }
-+        }
+             }
+         }
+-        script
 +        result
      }
 @@ -302,7 +727,8 @@ impl Vm {
@@ -1499,7 +1576,7 @@ index c72659d..65a75bc 100644
          let (mut program, fallback) = vm.parse_scenario(&bytes).unwrap();
 +        vm.clear_shadow_values(0x1000, bytes.len());
          vm.memory[0x1000..0x1000 + bytes.len()].copy_from_slice(&bytes);
-@@ -478,2 +1302,720 @@ mod tests {
+@@ -478,2 +1302,765 @@ mod tests {
 
 +    #[test]
 +    fn auto_uses_say_layout_for_speaker_hints() {
@@ -1787,6 +1864,51 @@ index c72659d..65a75bc 100644
 +            vm.write_guest_string(2000, &label).unwrap();
 +            assert_eq!(vm.android_display_text(2000).unwrap().1, wanted);
 +        }
++    }
++
++    fn check_mixed_record(mode: Option<u32>) {
++        use crate::version_system::GuestStringBytes;
++        let mut vm = Vm::new();
++        vm.set_native_abi_profile(crate::NativeAbiProfile::Tayutama);
++        vm.set_scenario_mode(ScenarioMode::Auto);
++        let local = crate::FRAME_SEGMENT + 0x1040;
++        let (src, dst) = if mode.is_some() { (local, 2000) } else { (2000, local) };
++        let name = GuestStringBytes { bytes: vec![0x93, 0xfa], encoding: Some(SHIFT_JIS) };
++        let fmt = GuestStringBytes { bytes: "「%s」".as_bytes().to_vec(), encoding: Some(UTF_8) };
++        vm.write_guest_string(1000, &name).unwrap();
++        for nul in [1, 0] {
++            vm.push_value(Value::Ptr(1000));
++            let msg = vm.render_sprintf(&fmt).unwrap();
++            vm.write_guest_string(src + 4, &msg).unwrap();
++            let size = 4 + msg.bytes.len() as u32 + nul;
++            vm.copy_buffer(3000, src, size as usize).unwrap();
++            if let Some(mode) = mode {
++                assert_eq!(vm.sys_indexed_record_open(256, 1, size).unwrap(), 0);
++                let handle = vm.read_int(256, 2).unwrap();
++                assert_eq!(vm.sys_indexed_record_mode(handle, mode), 0);
++                assert_eq!(vm.sys_indexed_record_push(handle, src).unwrap(), 0);
++                vm.write_raw_c_string_bytes(src + 4, b"").unwrap();
++                assert_eq!(vm.sys_indexed_record_load(dst, handle, 0).unwrap(), 0);
++            } else {
++                assert_eq!(vm.sys_record_table_open(256, size).unwrap(), 0);
++                let handle = vm.read_int(256, 2).unwrap();
++                assert_eq!(vm.sys_record_table_copy(handle, Value::None, src).unwrap(), 0);
++                vm.write_raw_c_string_bytes(src + 4, b"").unwrap();
++                assert_eq!(vm.sys_record_table_fetch(dst, handle, Value::None, 0).unwrap(), Value::Int(0));
++            }
++            assert_eq!(vm.read_c_string_bytes(dst + 4).unwrap(), msg.bytes);
++            let expected = (nul == 1).then(|| (UTF_8, "「日」".into()));
++            assert_eq!(vm.android_display_text(3004), expected);
++            assert_eq!(vm.android_display_text(dst + 4), expected);
++        }
++    }
++
++    #[test]
++    fn keyed_records_keep_complete_mixed_messages() { check_mixed_record(None); }
++
++    #[test]
++    fn indexed_records_keep_complete_mixed_messages() {
++        for mode in [0, 1] { check_mixed_record(Some(mode)); }
 +    }
 +
 +    #[test]
@@ -2220,7 +2342,7 @@ index c72659d..65a75bc 100644
 +    }
 +
      fn check_gbk_narration(text: &str) {
-@@ -788,2 +2330,82 @@ mod tests {
+@@ -788,2 +2375,82 @@ mod tests {
 
 +    #[test]
 +    fn ambiguous_byte_pairs_do_not_override_the_game_encoding() {
