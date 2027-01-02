@@ -31,10 +31,17 @@ internal class DossierData(context: Context) {
 
     /** 应用保管的存档，按来源目录分组：档案保管处的各份，以及仍在原位置的一份。 */
     fun saveFiles(row: GameDossierEntity): List<Pair<File, List<File>>> {
-        val inPlace = row.savesUri?.let { saves.directory(row.toModel(uri = it)) }
-        return (saves.vault.saves(row.dossierId).map { it.slot } + listOfNotNull(inPlace))
-            .map { it to DossierSaveVault.files(it) }
+        val inPlaceGame = row.savesUri?.let { row.toModel(uri = it) }
+        val inPlace = inPlaceGame?.let { saves.directory(it) }
+        val inPlaceFiles = when {
+            inPlaceGame == null || inPlace == null -> emptyList()
+            isMkxpEngine(inPlaceGame.engine) -> saves.currentSaveFiles(inPlaceGame)
+            else -> DossierSaveVault.files(inPlace)
+        }
+        val held = saves.vault.saves(row.dossierId).map { it.slot to DossierSaveVault.files(it.slot) }
             .filter { it.second.isNotEmpty() }
+        val current = if (inPlace != null && inPlaceFiles.isNotEmpty()) listOf(inPlace to inPlaceFiles) else emptyList()
+        return held + current
     }
 
     fun versionFiles(row: GameDossierEntity): List<File> {
@@ -56,10 +63,16 @@ internal class DossierData(context: Context) {
         val inPlace = dossier.savesUri?.let { saves.directory(dossier.toModel(uri = it)) }
         val engineMatches = dossier.engine == game.engine.name
         // 引擎相同时只看能放回的那种存档；引擎不同时任何一份都要提示用户仍留在档案里。
+        val inPlaceGame = rowGameForInPlace(dossier, game)
+        val inPlaceFiles = when {
+            inPlace == null || inPlace == directory -> emptyList()
+            inPlaceGame != null && isMkxpEngine(inPlaceGame.engine) -> saves.currentSaveFiles(inPlaceGame)
+            else -> DossierSaveVault.files(inPlace)
+        }
         val held = saves.vault.saves(dossier.dossierId).any { !engineMatches || it.engine == dossier.engine } ||
-            (inPlace != null && inPlace != directory && DossierSaveVault.holdsFiles(inPlace))
+            inPlaceFiles.isNotEmpty()
         // 目录里没有存档时，离线档案没有可被影响的数据，不妨碍恢复。
-        val occupied = directory != null && DossierSaveVault.holdsFiles(directory)
+        val occupied = directory != null && saves.hasSaves(game)
         val shared = directory != null &&
             saves.sharedWithOthers(directory, saves.claimants(includeDetached = occupied), setOfNotNull(game.uri, dossier.savesUri))
         val savesHeld = held && (!engineMatches || directory == null || shared)
@@ -77,12 +90,17 @@ internal class DossierData(context: Context) {
             ) { saved, live -> saved.fileName == live.fileName && saved.importedAt == live.importedAt && saved.page == live.page },
             DossierField.SAVES to when {
                 !held || savesHeld -> DossierPresence.NEITHER
-                directory != null && DossierSaveVault.holdsFiles(directory) -> DossierPresence.CONFLICT
+                directory != null && occupied -> DossierPresence.CONFLICT
                 else -> DossierPresence.DOSSIER_ONLY
             },
         )
         return Comparison(presence, savesHeld, sameSaveDirectory = inPlace != null && inPlace == directory)
     }
+
+    private fun rowGameForInPlace(dossier: GameDossierEntity, game: ScanGame): ScanGame? =
+        dossier.savesUri?.let { uri ->
+            if (uri == game.uri) game else dossier.toModel(uri = uri)
+        }
 
     private fun launchSettings(key: String, launchFile: String?): LaunchSettings? {
         val overrides = settings(key)

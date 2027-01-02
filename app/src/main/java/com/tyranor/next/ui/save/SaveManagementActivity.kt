@@ -95,6 +95,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.tyranor.next.ui.common.notice.AppNotice
 import java.io.Serializable
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 class SaveManagementActivity : AppScreenActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -432,7 +433,7 @@ private fun SaveManagementContent(
                                 val noteInk = if (inBook) com.tyranor.next.theme.CurrentBookPaperPalette.inkSecondary else SecondaryTextColor
                                 if (loadedLocation != null) Column {
                                     Text(
-                                        loadedLocation.description(game.engine.displayName),
+                                        loadedLocation.description(gameEngineDisplayName(game)),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = noteInk,
                                         modifier = Modifier.padding(top = 8.dp),

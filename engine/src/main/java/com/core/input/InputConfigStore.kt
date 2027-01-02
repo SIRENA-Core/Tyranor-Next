@@ -182,7 +182,7 @@ object InputConfigStore {
      * 一升级就凭空多出一层按键）。
      *
      * [engineDefaultsEnabled] **故意不给默认值**：宿主必须按自己的引擎类型显式声明策略
-     * （MV/MZ = true，Tyrano/VN/WebOther = false，见 `TyranoActivity.installWeb` 调用点），
+     * （MV/MZ 与 mkxp-z = true，Tyrano/VN/WebOther = false，见各宿主 `install` 调用点），
      * app 侧同一策略的展示来源是 `InputRemapRepository.engineDefaultsPadEnabled`。
      */
     fun resolve(
@@ -212,7 +212,7 @@ object InputConfigStore {
         globalPadEnabled: Boolean?,
         globalGamepadEnabled: Boolean,
         globalProfileId: String?,
-        /** 宿主引擎的默认开关：MV/MZ 为 true，Tyrano/VN/WebOther 为 false。 */
+        /** 宿主引擎的默认开关：MV/MZ 与 mkxp-z 为 true，Tyrano/VN/WebOther 为 false。 */
         enginePadDefault: Boolean = true,
     ): InputSettings {
         val padEnabled = if (blob?.has(KEY_PAD_ENABLED) == true) {

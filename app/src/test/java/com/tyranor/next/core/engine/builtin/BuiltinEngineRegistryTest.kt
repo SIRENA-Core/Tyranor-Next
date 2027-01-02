@@ -19,7 +19,7 @@ class BuiltinEngineRegistryTest {
     @Test
     fun allBuiltinAdaptersAreMigratedWithoutDuplicates() {
         val migrated = registry.migrated.keys
-        assertEquals(20, migrated.size)
+        assertEquals(21, migrated.size)
         assertEquals(routes.map { it.engine }.toSet(), migrated)
         assertNull(registry.resolve(EngineType.UNKNOWN))
     }

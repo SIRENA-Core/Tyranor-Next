@@ -236,7 +236,7 @@ object ExternalEngineLauncher {
         },
     ): PreparedLaunchRequest {
         prepareStep()?.let { return PreparedLaunchRequest.Failed(it) }
-        // 外置模块准备（如 RPG Maker 创建 RTP 环境、写 configuration.json）完成后再检查取消
+        // 外置模块准备（如 Ruffle 同步 configuration.json）完成后再检查取消
         // 并解析此刻握持方向，避免准备耗时期间设备旋转导致沿用过期方向。
         cancellationCheck?.invoke()
         val resolvedRequest = if (orientationResolver != null) {

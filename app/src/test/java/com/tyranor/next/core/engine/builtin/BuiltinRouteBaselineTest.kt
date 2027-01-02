@@ -21,9 +21,9 @@ class BuiltinRouteBaselineTest {
     @Test
     fun declaredActivitiesMatchAllGameAndAuxiliaryProcesses() {
         val declared = manifestProcesses()
-        assertEquals(20, routes.map { it.activity }.distinct().size)
-        assertEquals(19, routes.map { it.process }.distinct().size)
-        assertEquals(23, declared.size)
+        assertEquals(21, routes.map { it.activity }.distinct().size)
+        assertEquals(20, routes.map { it.process }.distinct().size)
+        assertEquals(24, declared.size)
         assertEquals(routes.map { it.activity }.toSet() + auxiliary.map { it.activity }, declared.keys)
         routes.forEach { assertEquals(it.activity, it.process, declared[it.activity]) }
         auxiliary.forEach { assertEquals(it.activity, it.process, declared[it.activity]) }
@@ -35,7 +35,7 @@ class BuiltinRouteBaselineTest {
     @Test
     fun playableRoutesAreUnambiguousAndEligibleForPlaytime() {
         val engines = routes.map { it.engine }.toSet()
-        assertEquals(20, engines.size)
+        assertEquals(21, engines.size)
         assertEquals(routes.size, routes.distinctBy { it.engine to it.version }.size)
         for (engine in engines) {
             assertTrue(engine.name, GamePlaytimeRepository.supports(engine))
@@ -50,7 +50,7 @@ class BuiltinRouteBaselineTest {
     fun packIdsMatchTheRuntimeInstaller() {
         val packs = with(NativeRuntimePack) {
             setOf(PACK_SIGLUS, PACK_FVP, PACK_ETHORNELL, PACK_KRKRWGPU3, PACK_XSYSTEM,
-                PACK_IJK, PACK_CMVS, PACK_SYSTEMNNN, PACK_SENA, PACK_OCS2)
+                PACK_IJK, PACK_CMVS, PACK_SYSTEMNNN, PACK_SENA, PACK_OCS2, PACK_MKXP)
         }
         assertEquals(routes.mapNotNull { it.pack }.toSet(), packs)
     }

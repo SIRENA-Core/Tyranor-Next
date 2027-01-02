@@ -13,7 +13,7 @@ import java.io.File
  * - 否则 → `/storage/emulated/0/JoiPlay/games/<game.id>/configuration.json`
  *
  * 文件存在时插件以文件值覆盖 intent `settings`，因此必须同步为 App 生效值；
- * 策略 A 不创建、不删除文件，与 Ren'Py / RPG Maker 的既有处理保持一致。
+ * 策略 A 不创建、不删除文件，与 Ren'Py 的既有处理保持一致。
  */
 object RuffleRuntimeEnvironment {
 

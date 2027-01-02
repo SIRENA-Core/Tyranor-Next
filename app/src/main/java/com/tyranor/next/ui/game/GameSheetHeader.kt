@@ -52,6 +52,7 @@ import com.tyranor.next.ui.common.motion.BlurCrossfade
 import com.tyranor.next.ui.common.motion.ContentBlurRadius
 import com.tyranor.next.ui.common.motion.CoverSurface
 import com.tyranor.next.ui.common.motion.rememberCoverReveal
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /**
  * 档案卡数据：虚线分隔下三格——累计时长 / 上次游玩（今天、昨天、N 天前）/ 最近一次玩了多久。
@@ -162,7 +163,7 @@ private fun ShelfStatCell(
 private fun gameSheetEngineName(game: ScanGame): String = when (game.engine) {
     EngineType.UNKNOWN -> stringResource(R.string.engine_name_unknown)
     EngineType.RUNTIME_MODULE -> stringResource(R.string.engine_name_runtime_module)
-    else -> game.engine.displayName
+    else -> gameEngineDisplayName(game)
 }
 
 /**

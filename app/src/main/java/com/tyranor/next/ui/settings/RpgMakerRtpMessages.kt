@@ -2,9 +2,24 @@ package com.tyranor.next.ui.settings
 
 import android.content.Context
 import com.tyranor.next.R
-import com.tyranor.next.core.engine.external.RtpImportRejection
+import com.tyranor.next.core.engine.mkxp.RtpImportRejection
+import com.tyranor.next.core.engine.mkxp.RtpStatus
 import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.ui.common.ByteFormats
+
+/** RTP 状态 → 本地化文案（core→ui 类型化协议，见 AGENTS.md）。 */
+internal fun RtpStatus.userMessage(context: Context): String {
+    val localized = AppLocaleController.wrap(context)
+    return localized.getString(
+        when (this) {
+            RtpStatus.Imported -> R.string.engine_settings_rpgm_rtp_imported_status
+            RtpStatus.NotImported -> R.string.engine_settings_rpgm_rtp_missing_status
+            RtpStatus.DirectoryMissing -> R.string.engine_settings_rpgm_rtp_dir_missing_status
+            RtpStatus.Unreadable -> R.string.engine_settings_rpgm_rtp_unreadable_status
+            RtpStatus.RecoveryPending -> R.string.engine_settings_rpgm_rtp_recovery_pending_status
+        },
+    )
+}
 
 /**
  * RTP 导入拒绝原因 → 本地化文案（core → ui 错误协议，见 AGENTS.md）。
@@ -30,6 +45,13 @@ internal fun RtpImportRejection.userMessage(context: Context): String {
                 R.string.engine_settings_rpgm_rtp_reject_total_size,
                 formatBytes(size),
                 formatBytes(limit),
+            )
+
+        is RtpImportRejection.InsufficientSpace ->
+            localized.getString(
+                R.string.engine_settings_rpgm_rtp_reject_insufficient_space,
+                formatBytes(requiredBytes),
+                formatBytes(availableBytes),
             )
 
         is RtpImportRejection.DirectoryCreateFailed ->

@@ -20,7 +20,7 @@ class ExternalEngineOrientationDeviceTest {
     }
 
     @Test
-    fun ruffleRpgMakerAndRenPyRequestsRespectRequestedLandscape() {
+    fun ruffleAndRenPyRequestsRespectRequestedLandscape() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         assumeTrue("Dedicated startup acceptance package required", context.packageName == TEST_APPLICATION_ID)
@@ -35,10 +35,6 @@ class ExternalEngineOrientationDeviceTest {
                 RuffleExternalEngineModule.buildLaunchIntent(
                     context,
                     request(EngineType.RUFFLE, fixture, "game.swf", "external.flash"),
-                ),
-                RpgMakerExternalEngineModule.buildLaunchIntent(
-                    context,
-                    request(EngineType.RPGMAKER, fixture, "[游戏目录]", "internal.rpgmvxace"),
                 ),
                 RenPyExternalEngineModule.buildLaunchIntent(
                     context,
@@ -61,16 +57,6 @@ class ExternalEngineOrientationDeviceTest {
                         fixture,
                         "game.swf",
                         "external.flash",
-                        ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
-                    ),
-                ),
-                RpgMakerExternalEngineModule.buildLaunchIntent(
-                    context,
-                    request(
-                        EngineType.RPGMAKER,
-                        fixture,
-                        "[游戏目录]",
-                        "internal.rpgmvxace",
                         ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
                     ),
                 ),

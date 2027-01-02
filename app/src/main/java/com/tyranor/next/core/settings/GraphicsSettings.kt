@@ -48,6 +48,7 @@ fun EngineType.graphicsFamily(): GraphicsFamily? = when (this) {
     EngineType.SOFTPAL -> GraphicsFamily.SOFTPAL
     // 不写 `else -> null`：新增枚举值必须在此显式表态，否则编译失败（R18-3）。
     EngineType.TYRANO,
+    EngineType.MKXP_Z,
     EngineType.RPGMAKER,
     EngineType.RPG_MV,
     EngineType.RPG_MZ,

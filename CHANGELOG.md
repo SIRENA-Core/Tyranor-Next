@@ -9,9 +9,20 @@
 - Siglus 选择简体中文时直接读取 `Gameexe.chs`、`scene.chs`、同名 `.chg` 汉化图片及 `font1.chs` 字体；滤镜宿主同步选择汉化配置，运行库构建记录加入本地补丁摘要。
 
 - 关闭圣诞活动，恢复常规桌面名称与默认图标。「应用设置 → 应用图标」可选默认、经典或圣诞，升级保留原来的经典图标选择。
+- 修复部分 Artemis 汉化游戏在官方内核下角色名和对话乱码的问题。启动时为缺少 `CHARSET` 的 `[ANDROID]` 段补入 `[SYSTEM]` 声明的脚本字符集，保留已有设置。
+
+- 修复全新安装可能被误判为升级、跳过首次使用引导并自动开启首页的问题。保留已保存的引导状态和首页选择。
+
+- 内置 mkxp-z：RTP 资源改存应用私有目录 `<externalFilesDir 或 filesDir>/mkxp_rtp/<RPGXP|RPGVX|RPGVXACE>/app`，不再读写或自动迁移旧 `/sdcard/JoiPlay/RTP`；zip 与目录树导入在写入前按目标文件系统 `StatFs` 预检可用空间，不足时返回类型化 `InsufficientSpace` 并保持旧 RTP 与临时目录不动（写入期间按间隔复查）。对应版本 RTP 未导入时，游戏操作抽屉 / 翻开的书与桌面快捷方式启动前弹出「缺少 RTP 资源」确认弹窗（去导入 / 仍然启动 / 取消；取消只关闭弹窗，不打开设置页）。
+- 修复内置 mkxp-z 在 Android 真机上游戏画面缩在屏幕左下角一小块的问题：Android 固定全屏 EGL Surface 下忽略脚本的逻辑窗口缩放，`resize_screen` 改按新逻辑分辨率重算居中/缩放区域，画面始终按比例居中（一边铺满）；`RPG Maker XP/VX/VX Ace` 窗口尺寸新增默认「跟随设备分辨率」，按设备显示尺寸动态设置并兼容旧 `640x480` 默认值。
+- 内置 mkxp-z 返回键双击退出统一对齐其他内置宿主：`dispatchKeyEvent` 与 `onBackPressed` 共用 `DoubleBackExit`（500ms）判定，鼠标侧键 BACK 静默消费、按键编辑取消不计数、启动失败首按即退；同时恢复 RGSS 顶层/覆盖类变量的旧 Ruby 行为（修复 `Zeus81-fullscreen++` 等脚本 `class variable access from toplevel` 报错）。
+- 修复内置 mkxp-z 在 Android 真机启用路径缓存（`pathCache=true`）时逐文件查询覆盖层导致启动卡在「Loading path cache...」直至首帧超时的问题：覆盖层激活时改为基于一次性读取的删除/不透明集合与已建合并树在内存中过滤，目录列表复用 `d_type` 避免逐条目 stat；重新构建并更新内置 `libmkxp-z.so`（provenance 同步）。
+- 内置 mkxp-z 自定义字体新导入落应用私有 `files/mkxp_fonts/imported`，旧 `JoiPlay/fonts` 仅只读兼容；设置保存 / 放弃草稿 / 启动准备按已持久化引用集合清理未引用的私有导入字体（默认 24 小时宽限，引用读取失败保守跳过）。
+- 修复引擎页卡片被副标题撑高变形的问题：恢复固定 60dp 单行布局；RGSS 条目直接显示「RPG Maker XP/VX/VX Ace」。
+- 游戏库、首页、书架、翻开的书与单游戏设置中的 RGSS 游戏不再统一显示「mkxp-z」，改为按扫描到的工程版本显示「RPG Maker XP」「RPG Maker VX」「RPG Maker VX Ace」（扫描时读取 `Game.ini` 的 `Scripts=` 与归档/数据目录特征，旧记录回退到启动目标后缀与历史别名；数据库升级到 v10 新增 `detected_rgss_version` 列，旧行留空）。引擎页的 RGSS 条目直接显示「RPG Maker XP/VX/VX Ace」，不再使用「mkxp-z」标题和「XP / VX / VX Ace」副标题。
+- 关闭圣诞活动并开启元旦活动。桌面名称为 Tyranor NewYear，默认入口使用元旦图标，应用内名称和启动主题不变。「应用设置 → 应用图标」可选默认、经典或圣诞，升级保留原来的经典图标选择。
 
 - 修复 WebDAV 上传遇到 HTTP 500 时异常可能中断同步的问题。失败会记入同步报告，下次同步可重试。
-
 - 存档同步新增 GitHub 私有仓库选项。可保存 WebDAV 和 GitHub 两套连接信息，切换目标后从手动模式开始。GitHub 单个 ZIP 上限为 90 MiB，清理版本后 Git 历史仍可能占用空间（#323）。
 
 - 修复 CMVS 字符串比较结果颠倒，导致《Amatsutsumi》GOG 英文版第一章部分对白换行时拆开转义引号、游戏异常退出的问题。
@@ -109,7 +120,23 @@
 - 新增 Majiro 外置引擎，支持扫描、安装与更新检查、启动和全局或单游戏的语言、音量设置。游戏目录中的 `savedata/` 支持导入、导出、删除、版本管理和 WebDAV 同步。
 - krkrwgpu3 升级到 `native-arm64-f0f97bd-11`（无 SDL3 原生单库 `libkrkrwgpu3.so`）：在 `native-arm64-0c8aa82-10` 基础上修复《NEKOPARA After》E-mote 立绘上下颠倒（移除 D3D EmoteTarget 过期的 V 轴翻转，与 wgpu `meshNDCYUp` 目标存储方向一致）及除根级资源外的 E-mote 动态立绘全部缺失（AutoPath 路径限定保护把 `lzfs://./dx_*.psb` 归一后的 `./name` 误判为目录限定查询，导致 `data.xp3>emotedx/` 嵌套条目无法匹配；现允许 `./` 相对名回退到裸名查找并保留其他目录限定拒绝语义），联想 TB375FC 真机读档复验多角色立绘正常显示且朝向正确；延续 wgpu 2D 图层 GPU 合成与零回读上屏、旧版 `msdfrender.dll`/`layerExAlpha.dll` 兼容层、PackinOne v1、Emote/Live2D 等既有能力；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2，krkrwgpu3 的 GLES 画质滤镜暂不适用（保留已保存链）。
 - krkrwgpu3 升级到 `native-arm64-0c8aa82-10`（无 SDL3 原生单库 `libkrkrwgpu3.so`）：在 `native-arm64-3dbe709-9` 基础上合并 wgpu 2D 图层 GPU 合成与零回读上屏（`-wgpulayer=yes` 显式开启，默认仍走软件图层合成；覆盖 45 种混合/填充/遮罩/双源混合模式、motionplayer/通用转场与网格 GPU 路径、显存 LRU 预算与 compact 回收、遮挡跳过和高顶点帧批处理加固）；修复《千恋＊万花》标题立绘与标志倒置（motionplayer 网格按 wgpu Y 向上 NDC 换算）、《猫娘乐园》嵌套归档图像 `Unknown graphic format`（图像加载保留调用方相对名）、GPU 图层软件源 `Copy` 回退导致的开场帧率下降（RGBA/RGB 临时 GPU 纹理继续走图层合成）及 GPU 图层内存占用（懒分配 CPU 影子、全幅覆写零影子、后台 compact 释放临时快照与只读缓存），联想 TB375FC 真机复验通过；延续项目/包名/符号重命名为 `krkrwgpu3`、旧版 `msdfrender.dll`/`layerExAlpha.dll` 兼容层、PackinOne v1、Emote/Live2D 等既有能力；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2，krkrwgpu3 的 GLES 画质滤镜暂不适用（保留已保存链）。
-- 新增[过时 API 与旧写法审计](docs/过时API与旧写法审计.md)，列出引擎 Java 弃用警告、App 与 Web 脚本的兼容分支及迁移建议。
+
+- mkxp-z 随包内核增加宿主接口、运行资源、存档覆盖层格式三项兼容版本校验；版本不符时在启动前停止，不替换已有运行资源。
+
+- 移除 JoiPlay RPGM 产品链路：`ExternalEngineModuleRegistry` 不再注册 RPGM 外置模块，删除 `RpgMakerExternalEngineModule` 及其过渡包装，移除应用内模块安装状态/下载引导、`cyou.joiplay.runtime.rpgmaker` 包可见性声明与三语废弃资源；RGSS（XP / VX / VX Ace）只由内置 mkxp-z 宿主启动，失败不回退外置模块，引擎页按内置引擎显示「已集成」。既有 `configuration.json`、原目录、RTP 与字体不删除、不卸载外置应用。
+- 新增 `EngineType.MKXP_Z` 作为 RGSS 唯一新枚举：扫描只产出 `MKXP_Z` 且不再写外置别名；旧记录 `RPGMAKER`（数据库、旧备份行式记录、Intent 参数）经同一兼容映射解码为 `MKXP_Z`，不降级为 UNKNOWN，URI/标题/封面/分组标签/最近打开/时长/单游戏覆盖保留；落库在事务内按 URI 原地 UPDATE 幂等迁移（不改 schema、不覆盖第三方运行时绑定）；游戏页引擎筛选旧值 `RPGMAKER` 一次性改写为 `MKXP_Z`（可重试标记）；设置路由、启动、游玩时长、引擎页/单游戏设置等穷尽分支同步新枚举。
+
+- 补齐 mkxp-z 运行库溯源与静态门禁：新增 `engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json`（上游 `mkxp-z/mkxp-z@a8f9d9ee`、fork `SIRENA-Core/Tyranor-Next-mkxp` 分支 `tyn`、GPL-2.0-or-later、构建选项与 `libmkxp-z.so`/`libSDL2_mkxp.so`/`libc++_shared.so` 哈希）与 `tools/mkxp/verify_provenance.py`（库哈希、可选 `--ndk` ELF 校验与 `--apk` 运行库包字节校验），Android CI 构建 debug APK 后执行；README 许可证表/致谢、`THIRD_PARTY_NOTICES.md`、`ARCHITECTURE.md`、`SPEC.md` 同步记录来源与许可。
+
+- 拆分 RPG Maker 全局设置：RPG Maker MV / MZ（Web）与 mkxp-z（RGSS）各有独立入口、草稿和保存键，MV/MZ 保存不再写入旧 RGSS 配置；mkxp-z 页承载 RTP 导入/状态与独立重置，设置页增加未保存确认和保存失败提示；引擎页 mkxp-z 条目补充 XP / VX / VX Ace 副标题。内置 mkxp-z 接入仍在进行，当前过渡期仍沿用既有 RGSS 启动链路。
+
+- 调试包改为与正式包共存：默认 Debug 包的 applicationId 追加 `.debug`，版本名追加提交标记 `-g<至少 8 位短提交>`（存在未提交的受跟踪改动时为 `-dirty`），versionCode 仍取发版号推导值；用 `TYRANOR_APPLICATION_ID` 指定隔离包时只跳过 `.debug` 包名后缀（版本名仍带标记），设备验收与 WebDAV 探针的既有包名命令不变。更新检查比较版本时剥离该标记，同一 minor 的补丁版本仍会提示。
+
+- krkrsdl3 升级到 `native-arm64-c297e76-3`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-8b08627-2` 清理仓库遗留并移除单库 GL/EGL 依赖，继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。 - krkrsdl3 升级到 `native-arm64-fcc72d4-4`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-c297e76-3` 补齐 kirikiroid2-web 的 lzfs/psd/psbfile/motionplayer（Emote 全量替换）、DrawDeviceD3D/D3DEmote、TextRender/AlphaMovie 等插件能力，并修复 wgpu 着色器校验、错误上报与目标上传方向（修复横线伪影）；继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。
+
+- 新增 Majiro 外置引擎，支持扫描、安装与更新检查、启动和全局或单游戏的语言、音量设置。游戏目录中的 `savedata/` 支持导入、导出、删除、版本管理和 WebDAV 同步。
+
+- krkrsdl3 升级到 `native-arm64-fcc72d4-4`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-c297e76-3` 补齐 kirikiroid2-web 的 lzfs/psd/psbfile/motionplayer（Emote 全量替换）、DrawDeviceD3D/D3DEmote、TextRender/AlphaMovie 等插件能力，并修复 wgpu 着色器校验、错误上报与目标上传方向（修复横线伪影）；继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。- 新增[过时 API 与旧写法审计](docs/过时API与旧写法审计.md)，列出引擎 Java 弃用警告、App 与 Web 脚本的兼容分支及迁移建议。
 
 - 默认主题粒子新增「随风飘雪」样式：所有粒子均为六臂雪花，沿固定斜向轨迹飘落并带轻微左右摆动；浅色模式使用较深的冰蓝雪色（浅冰蓝 / 冰蓝 / 深冰蓝）与加深的冷灰蓝衬底，深色模式保持白、冷白与淡冰蓝雪色，均不随主题色换色；约 30fps，遵循「默认主题粒子」开关与系统关闭动画设置，样式选择重启后保留。
 
@@ -119,7 +146,6 @@
 - Ethornell / BGI 新增本地补丁 0011–0012：修复《巧克甜恋3》从标题选择路线进入剧本时的问题，包括 BCS F7 标签与 1.678 扩展指令解析、UTF-8 汉化剧本解码以及 mode-1 过渡位图尺寸兼容；BP 帧复用保留与 Graph90:58 现代不等尺寸忽略已由上游 `1cb8996` 提供。
 - Ethornell / BGI 更新至 `28c5294`：上游改进本地化启动，按发行版语言选择标注归档并暴露本地化归档名，为图文字与默认 BCS 编码引入发行版码页（CP936 / CP950，`nls` 新增 `big5`）；10 份本地补丁按序重放无需修改，随包库与 provenance 成套重建。
 - Ethornell / BGI 更新至 `957c0ee`：上游新增 Platinum Wind 与 WaveMaster 运行时支持，改进 BP API 配置解析、本地化 BP 图像过期长度、窗口消息与标题图层恢复、Sys81:39 状态与 Graph92:94 现代配置，并修复《巧克甜恋2/3》语言切换与章节启动等问题；本地补丁数量保持 10 份，0011/0012 中被上游等价吸收的分段已收敛。0011 另补齐 `Sys81:21` 对 UTF-8 guest 字符串的兼容，修复《巧克甜恋3》中文剧本乱码与缺字形失败，已在联想 TB375FC 真机验收标题→路线→剧情中文显示。
-
 - krkrwgpu3 升级到 `tyn-arm64-d81a2b9-5`：宿主渲染入口收窄为 wgpu（默认）与软件渲染，移除 OpenGL/Vulkan 实验选项，并通过 `EngineOutput` 独立输出图层适配 wgpu（Android 10 及以上，失败或未绑定时回退软件渲染）；内核修复读档黑屏并加入 GPU 网格/遮罩/目标渲染。krkrwgpu3 的画质滤镜暂不适用于该发布内核（保留已保存链）。Android 17 起请求系统优先使用 ANGLE。
 
 - 应用设置新增「侧边栏样式」：可选「收缩栏」（默认，贴边全高、可折叠）与「固定栏」（旧版悬浮卡片侧栏，图标与文字垂直居中）；切换即时生效并持久化，二级页正文留白固定 100dp 不随样式变化。

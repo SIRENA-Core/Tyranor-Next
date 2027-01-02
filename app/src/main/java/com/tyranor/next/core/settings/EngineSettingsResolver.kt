@@ -395,6 +395,10 @@ object EngineSettingsResolver {
                 EngineSettingsStore.loadRpgMaker(app),
                 PerGameSettingsStore.toRpgMakerOverride(override),
             ),
+            mkxp = EffectiveEngineSettings.mergeMkxp(
+                EngineSettingsStore.loadMkxp(app),
+                PerGameSettingsStore.toMkxpOverride(override),
+            ),
             renpy = EffectiveEngineSettings.mergeRenPy(
                 EngineSettingsStore.loadRenPy(app),
                 PerGameSettingsStore.toRenPyOverride(override),
@@ -592,8 +596,10 @@ data class ResolvedEngineSettings(
     /** System4 生效跳字延迟毫秒（0 = 引擎默认，不下发）。 */
     val xs4MsgskipDelay: Int,
     val xs4Advanced: Xs4AdvancedSettings = Xs4AdvancedSettings(),
-    /** RPG Maker RGSS 外置模块生效配置（三级合并结果，启动时经 settings extra 下发）。 */
+    /** RPG Maker RGSS 外置模块生效配置（过渡期只读保留；内置 mkxp-z 不消费）。 */
     val rpg: EngineSettingsStore.RpgMaker,
+    /** mkxp-z 内置宿主生效配置（已验证字段，三级合并结果）。 */
+    val mkxp: EngineSettingsStore.Mkxp = EngineSettingsStore.Mkxp(),
     /** Ren'Py 外置模块生效配置（三级合并结果，启动时经 settings extra 下发）。 */
     val renpy: EngineSettingsStore.RenPy,
     /** Ren'Py 8.6 运行时设置（与 JoiPlay 插件的 [renpy] 节互不共用）。 */

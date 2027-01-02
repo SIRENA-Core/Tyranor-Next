@@ -22,9 +22,11 @@ _Avoid_: 游戏列表、引擎名单、本地游戏名单、VNDB 游戏
 引擎有实测记录可查的作品登记（目前都是外置引擎）。它与 VNDB 作品列表相互独立：使用同一引擎不等于已测试，已测试也不等于完整通关。
 _Avoid_: 支持列表、兼容列表、可玩游戏
 
+**mkxp-z 内核兼容版本**:
+描述 mkxp-z 内核所要求的宿主接口、运行资源和存档覆盖层格式的三项版本。它不代表内核构建号或某款游戏的兼容程度。
+
 **内置引擎**:
-随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrwgpu3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、OCS2（CatSystem2，NativeActivity + loader）、Tyrano 网页壳）。RPG Maker MV/MZ 由内置 Web 运行环境承载。
-_Avoid_: 预制引擎、捆绑引擎
+随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrwgpu3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、OCS2（CatSystem2，NativeActivity + loader）、Tyrano 网页壳、mkxp-z（RGSS，XP / VX / VX Ace））。RPG Maker MV/MZ 由内置 Web 运行环境承载。_Avoid_: 预制引擎、捆绑引擎
 
 **内置宿主适配器（Builtin Engine Adapter）**:
 `core/engine/builtin` 中描述单个内置引擎启动目标、版本变体、运行库依赖与准备/Intent 构造的注册项，由 `BuiltinEngineRegistry` 登记、`BuiltinLaunchCoordinator.kt` 的 `dispatchBuiltinLaunch` 统一分发；仅覆盖常规内置游戏启动，不涉及专用原生界面/审计入口、外置模块、模拟器或第三方运行时模块。
@@ -70,8 +72,7 @@ Siglus 之外同属一套底层运行库体系的三个软件渲染视觉小说�
 _Avoid_: 软渲染引擎、game_fb 引擎、siglus 族、siglus 引擎
 
 **外置 APK 引擎模块（External Engine Module）**:
-以独立 Android 应用形式分发、由用户另行安装的引擎运行时，用于承载 Ren'Py、RPG Maker RGSS、Ruffle（SWF / Flash）、MAGES.、N2System、AI5WIN、AGE、QLIE 与 Godot 3 / 4 等游戏，由固定包名与静态注册表管理，与动态发现的「第三方 APK 运行时模块」是两套体系。游戏由模块运行，主 App 管理扫描、安装状态、启动协议及 AGE、ShiinaRio、Majiro、Minori、MAGES.、QLIE、YU-RIS、EasyRPG 和 Android 11 及以上 Ren’Py 的游戏目录存档；Ren’Py 8.5.0 与 8.5.3 为分别可选的同包名版本，设备上一次只能安装其中一版；Ren’Py 8.6 运行时也属于此类。
-_Avoid_: 插件、引擎 DLC、第三方 APK 运行时模块（另一体系）
+以独立 Android 应用形式分发、由用户另行安装的引擎运行时，用于承载 Ren'Py、Ruffle（SWF / Flash）、MAGES.、N2System、AI5WIN、AGE、QLIE 与 Godot 3 / 4 等游戏（RPG Maker RGSS 已改由内置 mkxp-z 承载，不再属于本体系），由固定包名与静态注册表管理，与动态发现的「第三方 APK 运行时模块」是两套体系。游戏由模块运行，主 App 管理扫描、安装状态、启动协议及 AGE、ShiinaRio、Majiro、Minori、MAGES.、QLIE、YU-RIS、EasyRPG 和 Android 11 及以上 Ren’Py 的游戏目录存档；Ren’Py 8.5.0 与 8.5.3 为分别可选的同包名版本，设备上一次只能安装其中一版；Ren'Py 8.6 运行时也属于此类。_Avoid_: 插件、引擎 DLC、第三方 APK 运行时模块（另一体系）
 
 **Godot 游戏包（Godot PCK）**:
 Tyranor 扫描的独立 Godot 游戏包，以游戏目录根部的单个小写 `.pck` 文件为入口，根据包头大版本交给对应的 JoiPlay 外置 APK 引擎模块。
@@ -325,7 +326,7 @@ _Avoid_: 游戏条目、GameItem
 _Avoid_: 入口文件（与 launchFile 混淆时）
 
 **外置模块别名（externalModuleAlias）**:
-JoiPlay 外置 APK 引擎模块体系中，同一引擎下不同子运行时或外置模块记录保存的内部标识（如 `internal.rpgmxp`、Ruffle 的 `internal.flash`）：RPG Maker 用它选择子运行时；Ren'Py 改由单游戏版本设置决定，Ruffle 主要作为扫描标记。它不承载第三方 APK 运行时模块的包名（后者见「运行时模块绑定」）。
+JoiPlay 外置 APK 引擎模块体系中，同一引擎下不同子运行时或外置模块记录保存的内部标识（如 `internal.rpgmxp`、Ruffle 的 `internal.flash`）：Ren'Py 改由单游戏版本设置决定，Ruffle 主要作为扫描标记；旧 RGSS 记录的 `internal.rpgmxp` / `internal.rpgmvx` / `internal.rpgmvxace` / `internal.mkxp-z` 仅保留为元数据提示，新扫描不写，内置 mkxp-z 的 RGSS 模式由工程证据与受管元数据确定。它不承载第三方 APK 运行时模块的包名（后者见「运行时模块绑定」）。
 _Avoid_: 模块 ID、运行时模块绑定
 
 **文件型外置入口（launchEntryIsFile）**:
@@ -556,7 +557,7 @@ _Avoid_: 布局文件、preset（预设为旧实现术语）
 _Avoid_: 控制器、JoyKey
 
 **输入开关（input_pad_enabled / input_gamepad_enabled / input_profile_id）**:
-虚拟按键、手柄映射与方案选择的全局/单游戏设置键：全局存 `tyranor_prefs`，单游戏覆盖存 `game_overrides` blob 同名字段（缺失=跟随全局）。「三处字面量锚定」只适用于这三**个**键（engine `InputConfigStore` 的 3 个 `KEY_*`、`EngineSettingsStore` / `PerGameSettingsStore`、`GameOverridePartitions`）；迁移标记 `input_legacy_migrated` 只在 app 侧定义。虚拟按键的全局默认按引擎分档（未显式设置时 MV/MZ 开、Tyrano/VN/WebOther 关），手柄映射默认对所有 Web 宿主开启。详见 `docs/输入重映射与手柄映射方案.md`。
+虚拟按键、手柄映射与方案选择的全局/单游戏设置键：全局存 `tyranor_prefs`，单游戏覆盖存 `game_overrides` blob 同名字段（缺失=跟随全局）。「三处字面量锚定」只适用于这三**个**键（engine `InputConfigStore` 的 3 个 `KEY_*`、`EngineSettingsStore` / `PerGameSettingsStore`、`GameOverridePartitions`）；迁移标记 `input_legacy_migrated` 只在 app 侧定义。虚拟按键的全局默认按引擎分档（未显式设置时 MV/MZ 与 mkxp-z 开、Tyrano/VN/WebOther 关），手柄映射默认对所有 Web 宿主与 mkxp-z 开启；mkxp-z 没有原生触控按键映射，触摸只产生 SDL 触摸/鼠标事件，RGSS 按键由虚拟按键层经 `MkxpInputSink` 注入。详见 `docs/输入重映射与手柄映射方案.md`。
 _Avoid_: 触屏设置、按键开关
 
 ## 拆封包

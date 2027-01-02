@@ -212,6 +212,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /**
  * 游戏页「书架」卡片风格：游戏像一盒盒立在玻璃搁板上的游戏盒，整体气质照 galgame 标题画面来做。
@@ -1411,7 +1412,7 @@ internal fun ShelfFront(
     ) {
         // 占位文字只在没有封面时组合：被封面盖住也照样会画，而且在透视下要逐字按路径绘制
         if (safeCover == null && safeHero == null) {
-            ShelfCoverPlaceholder(game.engine.displayName, coverWidth, Modifier.clearAndSetSemantics { })
+            ShelfCoverPlaceholder(gameEngineDisplayName(game), coverWidth, Modifier.clearAndSetSemantics { })
         }
         safeCover?.let { bitmap ->
             val mips = if (mipLevel != null) rememberShelfCoverMips(bitmap) else null
@@ -3295,7 +3296,7 @@ private fun ShelfAdvWindow(
         }
         // 名牌：像 ADV 里说话人的名字框，压在对话框左上沿
         BlurCrossfade(
-            game.engine.displayName,
+            gameEngineDisplayName(game),
             modifier = Modifier.padding(start = 14.dp),
             blur = 0.dp,
         ) { engineName ->

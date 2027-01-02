@@ -1535,7 +1535,15 @@ class SaveSyncService internal constructor(
     private fun defaultIdentity(game: ScanGame): String {
         val path = environment.gamePath(game)
         val folder = path?.let { File(it).name }?.takeIf { it.isNotBlank() }
-            ?: throw SaveSyncException(SaveSyncError.SAVE_UNAVAILABLE)
+        if (folder == null) {
+            if (usesWriteOverlaySaves(game.engine)) {
+                // Overlay roots are already keyed by the canonical game identity (URI or local
+                // path), so a game whose directory is temporarily unavailable still has a
+                // stable portable identity instead of failing sync enumeration.
+                return "overlay-" + SaveContentHash.text(game.uri).take(32)
+            }
+            throw SaveSyncException(SaveSyncError.SAVE_UNAVAILABLE)
+        }
         return Normalizer.normalize(folder, Normalizer.Form.NFC).lowercase(Locale.ROOT)
     }
 

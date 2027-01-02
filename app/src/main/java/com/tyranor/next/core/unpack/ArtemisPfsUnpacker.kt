@@ -581,6 +581,12 @@ object ArtemisPfsUnpacker {
                 "BOOT",
             ) ?: DEFAULT_ANDROID_BOOT
         }
+        // 官方 V1 读取脚本时可能忽略 SYSTEM 段的字符集。只继承显式声明，不从 ini 编码推断。
+        if (readSectionValue(lines, androidRange, "CHARSET") == null) {
+            readFirstValueFromSections(lines, listOf("SYSTEM"), "CHARSET")?.let {
+                updates["CHARSET"] = it
+            }
+        }
         if (readSectionValue(lines, androidRange, "FONT_CACHE_SIZE").isNullOrBlank()) {
             updates["FONT_CACHE_SIZE"] = "8388608"
         }

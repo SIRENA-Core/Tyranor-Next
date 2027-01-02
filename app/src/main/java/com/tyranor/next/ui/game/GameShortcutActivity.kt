@@ -12,14 +12,21 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.lifecycleScope
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.mkxp.MkxpLaunchPreparation
+import com.tyranor.next.core.engine.mkxp.RtpStatus
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.game.launch.EngineLauncher
+import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.game.shortcut.GameShortcutManager
 import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.theme.TyranorNextTheme
 import com.tyranor.next.ui.common.ProvideAppLocale
+import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
 import com.tyranor.next.ui.common.userMessage
+import com.tyranor.next.ui.settings.EngineSettingsActivity
+import com.tyranor.next.ui.settings.EngineSettingsKind
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
@@ -114,6 +121,36 @@ class GameShortcutActivity : ComponentActivity() {
                                 localizedContext.getString(R.string.save_format_convert_noop),
                             )
                             Toast.makeText(localizedContext, message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+
+                if (game.engine == EngineType.MKXP_Z) {
+                    val inspection = withContext(Dispatchers.IO) {
+                        val dir = runCatching {
+                            GamePathUtils.resolveLocalDirectory(applicationContext, game.uri, allowSafOnly = false)
+                        }.getOrNull()?.let(::File)
+                        if (dir == null) null else MkxpLaunchPreparation.inspectRtp(
+                            applicationContext,
+                            dir,
+                            EngineLauncher.mkxpMetadataHint(game),
+                        )
+                    }
+                    if (inspection != null && inspection.status != RtpStatus.Imported) {
+                        when (awaitMkxpMissingRtpChoice(inspection.version, inspection.status)) {
+                            MkxpRtpMissingChoice.CANCEL -> return@launch
+                            MkxpRtpMissingChoice.GO_IMPORT -> {
+                                startActivityWithPageTransition(
+                                    this@GameShortcutActivity,
+                                    EngineSettingsActivity.createIntent(
+                                        this@GameShortcutActivity,
+                                        EngineSettingsKind.MKXP_Z,
+                                        EngineType.MKXP_Z,
+                                    ),
+                                )
+                                return@launch
+                            }
+                            MkxpRtpMissingChoice.LAUNCH_ANYWAY -> Unit
                         }
                     }
                 }

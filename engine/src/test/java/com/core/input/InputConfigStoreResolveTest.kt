@@ -35,7 +35,7 @@ class InputConfigStoreResolveTest {
         assertEquals("custom-1", enabled.profileId)
     }
 
-    // ---------- 引擎默认（仅 MV/MZ 默认开） ----------
+    // ---------- 引擎默认（MV/MZ 与 mkxp-z 默认开） ----------
 
     @Test
     fun engineDefaultAppliesWhenGlobalUnset() {

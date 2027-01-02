@@ -117,7 +117,7 @@ class DiagnosticStoreTest {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         val declared = Regex("android:process=\":([^\"]+)\"").findAll(manifest).map { it.groupValues[1] }.toSet()
         assertEquals(declared + "main" + "unknown", DiagnosticStore.PROCESSES)
-        assertEquals(23, DiagnosticStore.PROCESSES.size)
+        assertEquals(24, DiagnosticStore.PROCESSES.size)
     }
 
     private fun pending(generation: String, sequence: Long, now: Long, time: Long) =

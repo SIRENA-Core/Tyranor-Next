@@ -1,6 +1,8 @@
 package com.tyranor.next.core.game.scan
 
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
+import com.tyranor.next.core.engine.parseStoredEngineType
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.model.GameTitles
 
@@ -55,6 +57,7 @@ internal object GameRecordCodec {
             clean(g.hikarinagiId.orEmpty()),
             clean(g.nextmoeId.orEmpty()),
             if (g.titles == GameTitles.Empty) "" else clean(g.titles.encode()),
+            g.detectedRgssVersion?.name.orEmpty(),
         ).joinToString("\u0001")
     }
 
@@ -64,7 +67,7 @@ internal object GameRecordCodec {
         return ScanGame(
             title = p[0],
             uri = p[1],
-            engine = runCatching { EngineType.valueOf(p[2]) }.getOrDefault(EngineType.UNKNOWN),
+            engine = parseStoredEngineType(p[2]),
             launchTarget = p.getOrElse(3) { "" },
             coverUri = p.getOrElse(4) { "" }.takeIf { it.isNotBlank() },
             vndbId = p.getOrElse(5) { "" }.takeIf { it.isNotBlank() },
@@ -79,6 +82,8 @@ internal object GameRecordCodec {
             hikarinagiId = p.getOrElse(14) { "" }.takeIf { it.isNotBlank() },
             nextmoeId = p.getOrElse(15) { "" }.takeIf { it.isNotBlank() },
             titles = if (p.size < 17) GameTitles(legacy = p[0]) else GameTitles.decode(p[16]),
+            detectedRgssVersion = p.getOrElse(17) { "" }.takeIf { it.isNotBlank() }
+                ?.let { raw -> MkxpRgssVersion.entries.firstOrNull { it.name == raw } },
         )
     }
 }

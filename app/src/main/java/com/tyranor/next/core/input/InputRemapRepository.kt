@@ -53,19 +53,21 @@ object InputRemapRepository {
     /**
      * 该引擎在「用户从未设置开关」时是否默认开启虚拟按键。
      *
-     * 与 engine 侧 `InputRemapController.engineDefaultsEnabled` 同一策略：只有 MV/MZ
-     * 改造前就有按键层（旧 `__touch_pad.js`），故默认开；Tyrano / VN / WebOther 默认关，
-     * 否则老用户升级后会凭空多出一层按钮。设置页用它给「跟随全局」标出正确取值。
+     * 与 engine 侧 `InputRemapController.engineDefaultsEnabled` 同一策略：MV/MZ
+     * 改造前就有按键层（旧 `__touch_pad.js`），mkxp-z 没有原生触控按键映射，二者默认开；
+     * Tyrano / VN / WebOther 默认关，否则老用户升级后会凭空多出一层按钮。
+     * 设置页用它给「跟随全局」标出正确取值。
      */
     fun engineDefaultsPadEnabled(engine: EngineType): Boolean =
-        engine == EngineType.RPG_MV || engine == EngineType.RPG_MZ
+        engine == EngineType.RPG_MV || engine == EngineType.RPG_MZ ||
+            engine == EngineType.MKXP_Z || engine == EngineType.RPGMAKER
 
     /**
      * 设置页「虚拟按键」开关应展示的取值。
      *
      * 命名刻意不用 `effective...`：这不是「所有引擎的实际生效值」——未显式设置时按**开**
-     * 显示（与 MV/MZ 的默认一致），而 Tyrano / VN / WebOther 的实际默认是关。全局开关对
-     * 所有引擎只有一份，无法同时表达两种默认；展示值取「开」是为了让想关闭的用户
+     * 显示（与 MV/MZ、mkxp-z 的默认一致），而 Tyrano / VN / WebOther 的实际默认是关。
+     * 全局开关对所有引擎只有一份，无法同时表达两种默认；展示值取「开」是为了让想关闭的用户
      * 一次点击即生效（若显示为关，用户得先点开、再点关）。
      * 摘要文案（`engine_settings_input_pad_summary`）向用户说明了这一默认范围，
      * 单游戏覆盖仍可逐游戏调整。

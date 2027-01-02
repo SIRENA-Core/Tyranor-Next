@@ -317,7 +317,7 @@ class GraphicsSettingsCodecTest {
         // 显式列出「确认没有滤镜族」的引擎：不在 expected 也不在此处的引擎一律判失败，
         // 避免 `expected[engine]` 缺省为 null 时两边同为 null 而误通过（R18-3）。
         val noFamily = setOf(
-            EngineType.TYRANO, EngineType.RPGMAKER, EngineType.RPG_MV, EngineType.RPG_MZ,
+            EngineType.TYRANO, EngineType.RPGMAKER, EngineType.MKXP_Z, EngineType.RPG_MV, EngineType.RPG_MZ,
             EngineType.VN, EngineType.WEB_OTHER, EngineType.XSYS35, EngineType.XSYS4,
             EngineType.SYSTEMNNN, EngineType.RENPY,
             EngineType.RUFFLE, EngineType.RUNTIME_MODULE, EngineType.YURIS, EngineType.CATSYSTEM2,

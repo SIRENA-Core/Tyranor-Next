@@ -728,6 +728,7 @@ object SaveSyncRuntime {
         isGameRunning(context, game, includeExternal = true)
 
     private fun isGameRunning(context: Context, game: ScanGame, includeExternal: Boolean): Boolean {
+        if (usesWriteOverlaySaves(game.engine) && builtinMkxpHostRunning(context, game)) return true
         val manager = GameSaveManager(context)
         val library = RuntimeModuleBindings.loadLibraryWithBuiltInSystemNnn(context).let { games ->
             if (games.any { it.uri == game.uri }) games else games + game
@@ -1376,6 +1377,24 @@ object SaveSyncRuntime {
         }
     }
 
+    /**
+     * The built-in mkxp-z host runs in `:mkxp` and registers its canonical game root
+     * in EngineSessionRegistry. Treat any live host as busy: its save overlay is open
+     * and manual/import/delete must wait for the host to exit.
+     */
+    internal fun builtinMkxpHostRunning(context: Context, game: ScanGame): Boolean {
+        if (!com.tyranor.next.core.game.save.sync.usesWriteOverlaySaves(game.engine)) return false
+        return try {
+            if (!com.core.engine.EngineSessionRegistry.isHostAlive(context, com.core.engine.EngineSessionRegistry.HOST_MKXP)) {
+                false
+            } else {
+                true
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     private fun markNativeLaunchGrace(uri: String, generation: Long, token: String) {
         nativeLaunchGraces.mark(uri, generation, token, SystemClock.elapsedRealtime(), START_GRACE_MS)
     }
@@ -1424,6 +1443,23 @@ object SaveSyncRuntime {
             })
             return snapshot
         }
+        if (usesWriteOverlaySaves(game.engine)) {
+            val root = manager.syncSaveDirectory(game)
+            requireSameSaveDirectory(activeKey, saveDirectoryIdentity(game) { root })
+            val job = currentCoroutineContext()
+            val metadataHash = manager.mkxpMetadataFingerprint(game) { job.ensureActive() }
+            val contentHash = if (cached?.metadataHash == metadataHash) {
+                cached.contentHash
+            } else {
+                val snapshot = manager.mkxpSnapshot(game) { job.ensureActive() }
+                if (snapshot.second != metadataHash) throw SaveSyncException(SaveSyncError.LOCAL_IO)
+                snapshot.first
+            }
+            requireSameSaveDirectory(activeKey, saveDirectoryIdentity(game) {
+                manager.directoryForIdentity(it)
+            })
+            return SaveTreeSnapshot(contentHash, metadataHash)
+        }
         val observed = observeSaveMetadata(manager, game, activeKey)
         if (cached?.metadataHash == observed.metadataHash) {
             return SaveTreeSnapshot(cached.contentHash, observed.metadataHash)
@@ -1442,6 +1478,17 @@ object SaveSyncRuntime {
         game: ScanGame,
         activeKey: String,
     ): SaveMetadataObservation {
+        if (usesWriteOverlaySaves(game.engine)) {
+            val location = manager.resolveSaveLocation(game)
+            if (!location.available || location.directory == null) {
+                throw SaveSyncException(SaveSyncError.SAVE_UNAVAILABLE)
+            }
+            val root = manager.syncSaveDirectory(game)
+            requireSameSaveDirectory(activeKey, saveDirectoryIdentity(game) { root })
+            val job = currentCoroutineContext()
+            val snapshot = manager.mkxpSnapshot(game) { job.ensureActive() }
+            return SaveMetadataObservation(root, emptyList(), snapshot.second)
+        }
         val location = manager.resolveSaveLocation(game)
         if (!location.available || location.directory == null) {
             throw SaveSyncException(SaveSyncError.SAVE_UNAVAILABLE)
@@ -1461,6 +1508,14 @@ object SaveSyncRuntime {
         activeKey: String,
     ): SaveTreeSnapshot {
         val job = currentCoroutineContext()
+        if (usesWriteOverlaySaves(game.engine)) {
+            val snapshot = manager.mkxpSnapshot(game) { job.ensureActive() }
+            if (snapshot.second != observed.metadataHash) throw SaveSyncException(SaveSyncError.LOCAL_IO)
+            requireSameSaveDirectory(activeKey, saveDirectoryIdentity(game) {
+                manager.directoryForIdentity(it)
+            })
+            return SaveTreeSnapshot(snapshot.first, snapshot.second)
+        }
         val contentHash = SaveContentHash.files(observed.root, observed.files) { job.ensureActive() }
         val afterFiles = manager.listSaveFiles(game, strict = true, expectedDirectory = observed.root)
         val afterMetadata = SaveSyncMetadataFingerprint.fingerprint(observed.root, afterFiles) {

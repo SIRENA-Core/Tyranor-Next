@@ -242,6 +242,18 @@ object EngineSettingsStore {
     const val KEY_RPG_SPEED_UP = "rpg_speed_up"
     const val KEY_RPG_FONT_SCALE = "rpg_font_scale"
 
+    // mkxp-z（RGSS）新内核验证过的全局键；旧 `rpg_*` 键只读保留，由旧设置转换写入。
+    // 与 `MkxpManagedConfig` 白名单一一对应；未验证的旧键不迁移、不传到宿主。
+    const val KEY_MKXP_SMOOTH_SCALING = "mkxp_smooth_scaling"
+    const val KEY_MKXP_VSYNC = "mkxp_vsync"
+    const val KEY_MKXP_FRAME_SKIP = "mkxp_frame_skip"
+    const val KEY_MKXP_PATH_CACHE = "mkxp_path_cache"
+    const val KEY_MKXP_DEBUG = "mkxp_debug"
+    const val KEY_MKXP_CUSTOM_FONT = "mkxp_custom_font"
+    const val KEY_MKXP_WINDOW_SIZE = "mkxp_window_size"
+    const val KEY_MKXP_FONT_SCALE = "mkxp_font_scale"
+    internal const val KEY_MKXP_LEGACY_MIGRATED = "mkxp_legacy_settings_migrated"
+
     // 取值常量
     const val KR_AUTO = "auto"
     const val KR_139 = "1.3.9"
@@ -696,11 +708,14 @@ object EngineSettingsStore {
     private val winlatorPrefsLock = Any()
 
     // RPG Maker RGSS 外置模块取值域（对齐 JoiPlay utilities/f.java；verticalAlign 对齐插件默认）
-    const val RPG_WINDOW_SIZE_DEFAULT = "640x480"
+    /** 跟随设备分辨率：启动时按当前设备显示尺寸写入 defScreenW/H（另一边等比，画面居中）。 */
+    const val RPG_WINDOW_SIZE_AUTO = "auto"
+    const val RPG_WINDOW_SIZE_DEFAULT = RPG_WINDOW_SIZE_AUTO
     const val RPG_SPEED_UP_DEFAULT = "1"
     const val RPG_FONT_SCALE_DEFAULT = "0.75"
     const val RPG_VERTICAL_ALIGN_DEFAULT = "top-center"
     val RPG_WINDOW_SIZES: Set<String> = linkedSetOf(
+        RPG_WINDOW_SIZE_AUTO,
         "512x384", "512x768", "544x416", "640x480", "800x600",
         "1024x768", "1280x720", "1280x960", "1920x1080",
     )
@@ -1300,7 +1315,7 @@ object EngineSettingsStore {
      * 全局虚拟按键开关。
      *
      * [default] 必须由调用方显式给出（**故意不给默认值**）：「用户未设置」的生效值随引擎而异，
-     * MV/MZ 改造前就有按键层故默认开、Tyrano/VN/WebOther 默认关；留一个隐式默认值意味着
+     * MV/MZ 改造前就有按键层故默认开、mkxp-z 没有原生触控按键映射也默认开、Tyrano/VN/WebOther 默认关；留一个隐式默认值意味着
      * 某个调用点可能悄悄用错策略（设置页「跟随全局」显示与游戏内实际按键层相悖）。
      * 唯一策略来源：[com.tyranor.next.core.input.InputRemapRepository.engineDefaultsPadEnabled]；
      * 引擎侧 `InputConfigStore.resolve` 用同一个 prefs 键 + `contains` 判定显式性，两处必须一致。
@@ -1340,6 +1355,77 @@ object EngineSettingsStore {
         prefs(c).getBoolean(KEY_RPG_STEAM_COMPAT, RPG_STEAM_COMPAT_DEFAULT)
     fun setRpgSteamCompat(c: Context, b: Boolean) =
         prefs(c).edit().putBoolean(KEY_RPG_STEAM_COMPAT, b).apply()
+
+    /**
+     * RPG Maker MV / MZ（Web 宿主）全局设置草稿。
+     *
+     * `externalNetwork` / `scopedSaveDir` 与 Tyrano 共用既有全局键，不另立副本；
+     * 旧 RGSS `RpgMaker` 节不属于本页，保存时只写本页键。
+     */
+    data class RpgMakerWeb(
+        var externalNetwork: Boolean = false,
+        var scopedSaveDir: Boolean = true,
+        var modifierEnabled: Boolean = true,
+        var legacyRenderer: Boolean = false,
+        var saveInterop: Boolean = false,
+        var mvVersion: String = RPG_MV_VERSION_DEFAULT,
+        var mzVersion: String = RPG_MZ_VERSION_DEFAULT,
+        var effekseerMode: String = RPG_EFFEKSEER_AUTO,
+        var audioStreaming: Boolean = RPG_AUDIO_STREAMING_DEFAULT,
+        var steamCompat: Boolean = RPG_STEAM_COMPAT_DEFAULT,
+    )
+
+    internal val RPG_MAKER_WEB_KEYS: Set<String> = setOf(
+        KEY_TYRANO_EXTERNAL_NETWORK,
+        KEY_TYRANO_SCOPED_SAVE_DIR,
+        KEY_RPG_MAKER_MOD_ENABLED,
+        KEY_RPG_LEGACY_RENDERER,
+        KEY_RPG_SAVE_INTEROP,
+        KEY_RPG_MV_ENGINE_VERSION,
+        KEY_RPG_MZ_ENGINE_VERSION,
+        KEY_RPG_EFFEKSEER_MODE,
+        KEY_RPG_AUDIO_STREAMING,
+        KEY_RPG_STEAM_COMPAT,
+    )
+
+    fun loadRpgMakerWeb(c: Context): RpgMakerWeb = RpgMakerWeb(
+        externalNetwork = isTyranoExternalNetwork(c),
+        scopedSaveDir = isTyranoScopedSaveDir(c),
+        modifierEnabled = isRpgMakerModEnabled(c),
+        legacyRenderer = isRpgLegacyRenderer(c),
+        saveInterop = isRpgSaveInterop(c),
+        mvVersion = getRpgMvEngineVersion(c),
+        mzVersion = getRpgMzEngineVersion(c),
+        effekseerMode = getRpgEffekseerMode(c),
+        audioStreaming = isRpgAudioStreaming(c),
+        steamCompat = isRpgSteamCompat(c),
+    )
+
+    internal fun rpgMakerWebPreferenceValues(w: RpgMakerWeb): Map<String, Any> = linkedMapOf(
+        KEY_TYRANO_EXTERNAL_NETWORK to w.externalNetwork,
+        KEY_TYRANO_SCOPED_SAVE_DIR to w.scopedSaveDir,
+        KEY_RPG_MAKER_MOD_ENABLED to w.modifierEnabled,
+        KEY_RPG_LEGACY_RENDERER to w.legacyRenderer,
+        KEY_RPG_SAVE_INTEROP to w.saveInterop,
+        KEY_RPG_MV_ENGINE_VERSION to normalizeRpgMv(w.mvVersion),
+        KEY_RPG_MZ_ENGINE_VERSION to normalizeRpgMz(w.mzVersion),
+        KEY_RPG_EFFEKSEER_MODE to normalizeRpgEffekseerMode(w.effekseerMode),
+        KEY_RPG_AUDIO_STREAMING to w.audioStreaming,
+        KEY_RPG_STEAM_COMPAT to w.steamCompat,
+    )
+
+    /** 仅写 MV / MZ 页所属键（含与 Tyrano 共享的既有键），不触碰 RGSS 节或图形设置。 */
+    fun saveRpgMakerWeb(c: Context, w: RpgMakerWeb): RpgMakerWeb {
+        val normalized = w.copy(
+            mvVersion = normalizeRpgMv(w.mvVersion),
+            mzVersion = normalizeRpgMz(w.mzVersion),
+            effekseerMode = normalizeRpgEffekseerMode(w.effekseerMode),
+        )
+        prefs(c).edit().apply {
+            putPreferenceMap(rpgMakerWebPreferenceValues(normalized))
+        }.apply()
+        return normalized
+    }
 
     private fun normalizeRpgMv(v: String?): String = when (v?.trim()?.lowercase()) {
         RPG_MV_V1 -> RPG_MV_V1
@@ -1400,6 +1486,19 @@ object EngineSettingsStore {
         KEY_RPG_WINDOW_SIZE, KEY_RPG_SPEED_UP, KEY_RPG_FONT_SCALE,
     )
 
+    internal val RPG_MAKER_RGSS_KEYS: Set<String> =
+        (RPG_MAKER_BOOL_KEYS + RPG_MAKER_STRING_KEYS).toSet()
+
+    private fun SharedPreferences.Editor.putPreferenceMap(values: Map<String, Any>) {
+        for ((key, value) in values) {
+            when (value) {
+                is Boolean -> putBoolean(key, value)
+                is String -> putString(key, value)
+                else -> error("Unsupported preference value for $key")
+            }
+        }
+    }
+
     fun loadRpgMaker(c: Context): RpgMaker {
         val p = prefs(c)
         val d = RpgMaker()
@@ -1425,27 +1524,47 @@ object EngineSettingsStore {
         )
     }
 
-    fun saveRpgMaker(c: Context, r: RpgMaker) {
-        prefs(c).edit().apply {
-            putBoolean(KEY_RPG_USE_RUBY18, r.useRuby18)
-            putBoolean(KEY_RPG_DEBUG, r.debug)
-            putBoolean(KEY_RPG_SMOOTH_SCALING, r.smoothScaling)
-            putBoolean(KEY_RPG_VSYNC, r.vsync)
-            putBoolean(KEY_RPG_FRAME_SKIP, r.frameSkip)
-            putBoolean(KEY_RPG_SOLID_FONTS, r.solidFonts)
-            putBoolean(KEY_RPG_PATH_CACHE, r.pathCache)
-            putBoolean(KEY_RPG_PREBUILT_PATH_CACHE, r.prebuiltPathCache)
-            putBoolean(KEY_RPG_FAST_PATH_ENUM, r.fastPathEnum)
-            putBoolean(KEY_RPG_COPY_TEXT, r.copyText)
-            putBoolean(KEY_RPG_CHEATS, r.cheats)
-            putBoolean(KEY_RPG_USE_CJK_FONT, r.useCJKFont)
-            putBoolean(KEY_RPG_ENABLE_POSTLOAD_SCRIPTS, r.enablePostloadScripts)
-            putString(KEY_RPG_CUSTOM_FONT, r.customFont.trim())
-            putString(KEY_RPG_VERTICAL_SCREEN_ALIGN, normalizeRpgVerticalAlign(r.verticalScreenAlign))
-            putString(KEY_RPG_WINDOW_SIZE, normalizeRpgWindowSize(r.windowSize))
-            putString(KEY_RPG_SPEED_UP, normalizeRpgSpeedUp(r.speedUp))
-            putString(KEY_RPG_FONT_SCALE, normalizeRpgFontScale(r.fontScale))
-        }.apply()
+    internal fun rpgMakerPreferenceValues(r: RpgMaker): Map<String, Any> = linkedMapOf(
+        KEY_RPG_USE_RUBY18 to r.useRuby18,
+        KEY_RPG_DEBUG to r.debug,
+        KEY_RPG_SMOOTH_SCALING to r.smoothScaling,
+        KEY_RPG_VSYNC to r.vsync,
+        KEY_RPG_FRAME_SKIP to r.frameSkip,
+        KEY_RPG_SOLID_FONTS to r.solidFonts,
+        KEY_RPG_PATH_CACHE to r.pathCache,
+        KEY_RPG_PREBUILT_PATH_CACHE to r.prebuiltPathCache,
+        KEY_RPG_FAST_PATH_ENUM to r.fastPathEnum,
+        KEY_RPG_COPY_TEXT to r.copyText,
+        KEY_RPG_CHEATS to r.cheats,
+        KEY_RPG_USE_CJK_FONT to r.useCJKFont,
+        KEY_RPG_ENABLE_POSTLOAD_SCRIPTS to r.enablePostloadScripts,
+        KEY_RPG_CUSTOM_FONT to r.customFont.trim(),
+        KEY_RPG_VERTICAL_SCREEN_ALIGN to normalizeRpgVerticalAlign(r.verticalScreenAlign),
+        KEY_RPG_WINDOW_SIZE to normalizeRpgWindowSize(r.windowSize),
+        KEY_RPG_SPEED_UP to normalizeRpgSpeedUp(r.speedUp),
+        KEY_RPG_FONT_SCALE to normalizeRpgFontScale(r.fontScale),
+    )
+
+    private fun normalizeRpgMaker(r: RpgMaker): RpgMaker = r.copy(
+        customFont = r.customFont.trim(),
+        verticalScreenAlign = normalizeRpgVerticalAlign(r.verticalScreenAlign),
+        windowSize = normalizeRpgWindowSize(r.windowSize),
+        speedUp = normalizeRpgSpeedUp(r.speedUp),
+        fontScale = normalizeRpgFontScale(r.fontScale),
+    )
+
+    /** 仅写旧 RGSS `rpg` 节，不触碰 MV/MZ、Tyrano 或图形设置。 */
+    fun saveRpgMaker(c: Context, r: RpgMaker): RpgMaker {
+        val normalized = normalizeRpgMaker(r)
+        // Serialize with migrateLegacyMkxp/saveMkxp: the old rpg_* page must not race the
+        // one-shot mkxp_* migration (migration only fills missing new keys, so a concurrent
+        // commit cannot overwrite explicit mkxp_* values, but the lock keeps both atomic).
+        synchronized(mkxpSettingsLock) {
+            prefs(c).edit().apply {
+                putPreferenceMap(rpgMakerPreferenceValues(normalized))
+            }.apply()
+        }
+        return normalized
     }
 
     /** 仅重置 rpg 节，其余引擎设置不动（对齐 JoiPlay resetSettingsButton 的作用域）。 */
@@ -1461,6 +1580,15 @@ object EngineSettingsStore {
         return if (t in RPG_WINDOW_SIZES) t else RPG_WINDOW_SIZE_DEFAULT
     }
 
+    /**
+     * 旧版 `rpg_window_size` 的默认值 "640x480" 迁移为跟随设备（旧默认不是显式选择），
+     * 其它合法尺寸与非法值按现行白名单归一。
+     */
+    fun normalizeLegacyMkxpWindowSize(v: String?): String {
+        val t = v?.trim().orEmpty()
+        return if (t.isEmpty() || t == "640x480") RPG_WINDOW_SIZE_AUTO else normalizeRpgWindowSize(t)
+    }
+
     fun normalizeRpgSpeedUp(v: String?): String {
         val t = v?.trim().orEmpty()
         return if (t in RPG_SPEED_UPS) t else RPG_SPEED_UP_DEFAULT
@@ -1474,6 +1602,172 @@ object EngineSettingsStore {
     fun normalizeRpgVerticalAlign(v: String?): String {
         val t = v?.trim().orEmpty()
         return if (t in RPG_VERTICAL_ALIGNS) t else RPG_VERTICAL_ALIGN_DEFAULT
+    }
+
+    // ---------- mkxp-z（RGSS）新内核设置 ----------
+
+    /**
+     * mkxp-z 新内核验证过的设置。字段与 [com.tyranor.next.core.engine.mkxp.MkxpManagedConfig]
+     * 白名单一致；无法映射的旧 RGSS 键（Ruby 1.8、金手指、竖屏对齐、加速倍率等）只读保留在
+     * `rpg_*` 旧键中，不迁移到无关字段，也不传给宿主。
+     */
+    data class Mkxp(
+        var smoothScaling: Boolean = true,
+        var vsync: Boolean = false,
+        var frameSkip: Boolean = false,
+        var pathCache: Boolean = false,
+        var debug: Boolean = false,
+        var customFont: String = "",
+        var windowSize: String = RPG_WINDOW_SIZE_DEFAULT,
+        var fontScale: String = RPG_FONT_SCALE_DEFAULT,
+    ) {
+        companion object {
+            /** 从旧 `rpg_*` 设置投影出已验证字段（只读转换，不改动旧键）。 */
+            fun fromLegacy(legacy: RpgMaker): Mkxp = Mkxp(
+                smoothScaling = legacy.smoothScaling,
+                vsync = legacy.vsync,
+                frameSkip = legacy.frameSkip,
+                pathCache = legacy.pathCache,
+                debug = legacy.debug,
+                customFont = legacy.customFont.trim(),
+                windowSize = normalizeLegacyMkxpWindowSize(legacy.windowSize),
+                fontScale = legacy.fontScale,
+            )
+        }
+    }
+
+    private val MKXP_BOOL_KEYS = listOf(
+        KEY_MKXP_SMOOTH_SCALING, KEY_MKXP_VSYNC, KEY_MKXP_FRAME_SKIP, KEY_MKXP_PATH_CACHE, KEY_MKXP_DEBUG,
+    )
+    private val MKXP_STRING_KEYS = listOf(KEY_MKXP_CUSTOM_FONT, KEY_MKXP_WINDOW_SIZE, KEY_MKXP_FONT_SCALE)
+
+    internal val MKXP_KEYS: Set<String> = (MKXP_BOOL_KEYS + MKXP_STRING_KEYS).toSet()
+
+    private fun normalizeMkxp(m: Mkxp): Mkxp = m.copy(
+        customFont = m.customFont.trim(),
+        windowSize = normalizeRpgWindowSize(m.windowSize),
+        fontScale = normalizeRpgFontScale(m.fontScale),
+    )
+
+    internal fun mkxpPreferenceValues(m: Mkxp): Map<String, Any> = linkedMapOf(
+        KEY_MKXP_SMOOTH_SCALING to m.smoothScaling,
+        KEY_MKXP_VSYNC to m.vsync,
+        KEY_MKXP_FRAME_SKIP to m.frameSkip,
+        KEY_MKXP_PATH_CACHE to m.pathCache,
+        KEY_MKXP_DEBUG to m.debug,
+        KEY_MKXP_CUSTOM_FONT to m.customFont.trim(),
+        KEY_MKXP_WINDOW_SIZE to normalizeRpgWindowSize(m.windowSize),
+        KEY_MKXP_FONT_SCALE to normalizeRpgFontScale(m.fontScale),
+    )
+
+    /**
+     * 旧 `rpg_*` 键 → 新 `mkxp_*` 键的只读投影；缺键按默认值补齐。
+     * 旧键可能被写成错误类型（历史版本/手工改 prefs），逐键容错回退默认值，不能让读取路径崩溃。
+     */
+    internal fun legacyMkxpValues(p: SharedPreferences): Map<String, Any> {
+        val d = Mkxp()
+        val legacy = RpgMaker()
+        fun bool(key: String, default: Boolean): Boolean =
+            runCatching { p.getBoolean(key, default) }.getOrDefault(default)
+        fun str(key: String, default: String): String =
+            runCatching { p.getString(key, default) }.getOrNull().orEmpty().ifEmpty { default }
+        return linkedMapOf(
+            KEY_MKXP_SMOOTH_SCALING to bool(KEY_RPG_SMOOTH_SCALING, legacy.smoothScaling),
+            KEY_MKXP_VSYNC to bool(KEY_RPG_VSYNC, legacy.vsync),
+            KEY_MKXP_FRAME_SKIP to bool(KEY_RPG_FRAME_SKIP, legacy.frameSkip),
+            KEY_MKXP_PATH_CACHE to bool(KEY_RPG_PATH_CACHE, legacy.pathCache),
+            KEY_MKXP_DEBUG to bool(KEY_RPG_DEBUG, legacy.debug),
+            KEY_MKXP_CUSTOM_FONT to str(KEY_RPG_CUSTOM_FONT, d.customFont).trim(),
+            KEY_MKXP_WINDOW_SIZE to normalizeLegacyMkxpWindowSize(str(KEY_RPG_WINDOW_SIZE, d.windowSize)),
+            KEY_MKXP_FONT_SCALE to normalizeRpgFontScale(str(KEY_RPG_FONT_SCALE, d.fontScale)),
+        )
+    }
+
+    /**
+     * 旧设置迁移（[migrateLegacyMkxp]）、mkxp 页保存（[saveMkxp]）与旧 `rpg_*` 页保存
+     * （[saveRpgMaker]）共用同一把锁：后台迁移不能把旧快照覆盖到刚保存的新值，跨页保存也不交错。
+     */
+    private val mkxpSettingsLock = Any()
+
+
+    /** 旧设置是否已转换到新键（独立可重试标记；旧键保留只读）。 */
+    fun isMkxpLegacyMigrated(c: Context): Boolean = prefs(c).getBoolean(KEY_MKXP_LEGACY_MIGRATED, false)
+
+    /**
+     * 把旧 RGSS 设置转换到新 `mkxp_*` 键（只补缺失的新键，不覆盖已有新值，不动旧键与 MV/MZ 键）。
+     * 写入失败返回 false 且不置迁移标记，下次启动或保存会重试。
+     */
+    fun migrateLegacyMkxp(c: Context): Boolean = synchronized(mkxpSettingsLock) {
+        val p = prefs(c)
+        if (runCatching { p.getBoolean(KEY_MKXP_LEGACY_MIGRATED, false) }.getOrDefault(false)) return true
+        try {
+            val values = legacyMkxpValues(p)
+            val editor = p.edit()
+            for ((key, value) in values) {
+                // Re-check inside the lock: a concurrent saveMkxp may already have
+                // written explicit new values; migration only fills missing keys.
+                if (!p.contains(key)) {
+                    when (value) {
+                        is Boolean -> editor.putBoolean(key, value)
+                        is String -> editor.putString(key, value)
+                    }
+                }
+            }
+            editor.putBoolean(KEY_MKXP_LEGACY_MIGRATED, true)
+            editor.commit()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * 读取 mkxp-z 设置：新键优先；迁移尚未完成（含上次转换失败）时，缺失的新键回退旧 `rpg_*` 值，
+     * 保证转换失败可重试且行为不回退。读取本身不写盘。
+     */
+    fun loadMkxp(c: Context): Mkxp {
+        val p = prefs(c)
+        val migrated = runCatching { p.getBoolean(KEY_MKXP_LEGACY_MIGRATED, false) }.getOrDefault(false)
+        val legacy = if (migrated) null else legacyMkxpValues(p)
+        val d = Mkxp()
+        // 读取本身不写盘；测试或受限 Context 的 SharedPreferences 代理可能未实现 contains()，
+        // 读取失败按"键不存在"回退旧值，不让合并后的解析路径因缺少代理方法直接抛错。
+        fun has(key: String): Boolean = runCatching { p.contains(key) }.getOrDefault(false)
+        fun bool(key: String, default: Boolean): Boolean =
+            if (has(key)) runCatching { p.getBoolean(key, default) }.getOrDefault(default)
+            else legacy?.get(key) as? Boolean ?: default
+        fun str(key: String, default: String): String =
+            if (has(key)) runCatching { p.getString(key, default) }.getOrNull().orEmpty().ifEmpty { default }
+            else legacy?.get(key) as? String ?: default
+        return Mkxp(
+            smoothScaling = bool(KEY_MKXP_SMOOTH_SCALING, d.smoothScaling),
+            vsync = bool(KEY_MKXP_VSYNC, d.vsync),
+            frameSkip = bool(KEY_MKXP_FRAME_SKIP, d.frameSkip),
+            pathCache = bool(KEY_MKXP_PATH_CACHE, d.pathCache),
+            debug = bool(KEY_MKXP_DEBUG, d.debug),
+            customFont = str(KEY_MKXP_CUSTOM_FONT, d.customFont).trim(),
+            windowSize = normalizeRpgWindowSize(str(KEY_MKXP_WINDOW_SIZE, d.windowSize)),
+            fontScale = normalizeRpgFontScale(str(KEY_MKXP_FONT_SCALE, d.fontScale)),
+        )
+    }
+
+    /** 仅写新 `mkxp_*` 键；首次保存前先完成旧设置转换（失败即不落盘、可重试）。 */
+    fun saveMkxp(c: Context, m: Mkxp): Mkxp {
+        val normalized = normalizeMkxp(m)
+        synchronized(mkxpSettingsLock) {
+            if (!migrateLegacyMkxp(c)) throw IllegalStateException("mkxp legacy settings migration failed")
+            val p = prefs(c)
+            val editor = p.edit()
+            for ((key, value) in mkxpPreferenceValues(normalized)) {
+                when (value) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is String -> editor.putString(key, value)
+                }
+            }
+            if (!editor.commit()) throw IllegalStateException("mkxp settings commit failed")
+        }
+        return normalized
     }
 
     // ---------- Ren'Py 外置模块 ----------

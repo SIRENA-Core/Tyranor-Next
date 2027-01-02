@@ -113,7 +113,8 @@ internal fun LaunchResult.Failure.diagnosticCode(): String = when (this) {
     is LaunchResult.Failure.Ocs2InitFailed -> "OCS2_NATIVE_STARTUP_FAILED"
     LaunchResult.Failure.CmvsFontUnavailable -> "CMVS_FONT_UNAVAILABLE"
     LaunchResult.Failure.SenaAlreadyRunning, LaunchResult.Failure.CmvsAlreadyRunning,
-    LaunchResult.Failure.Ocs2AlreadyRunning -> "HOST_BUSY"
+    LaunchResult.Failure.Ocs2AlreadyRunning, LaunchResult.Failure.MkxpAlreadyRunning -> "HOST_BUSY"
+    is LaunchResult.Failure.MkxpPrepareFailed -> "MKXP_${reason.name}"
     LaunchResult.Failure.CmvsVulkanUnavailable -> "VULKAN_UNAVAILABLE"
     LaunchResult.Failure.Xs4Gles3Required -> "GLES3_UNAVAILABLE"
     is LaunchResult.Failure.ExternalModuleFailed -> "EXTERNAL_MODULE_${result.error?.name ?: "FAILED"}"
@@ -143,7 +144,7 @@ internal fun LaunchResult.Failure.diagnosticCode(): String = when (this) {
 internal fun LaunchResult.Failure.isExpectedBlock(): Boolean = when (this) {
     LaunchResult.Failure.StorageAccessRequested, LaunchResult.Failure.AllFilesAccessRequested,
     LaunchResult.Failure.SenaAlreadyRunning, LaunchResult.Failure.CmvsAlreadyRunning,
-    LaunchResult.Failure.Ocs2AlreadyRunning -> true
+    LaunchResult.Failure.Ocs2AlreadyRunning, LaunchResult.Failure.MkxpAlreadyRunning -> true
     is LaunchResult.Failure.EthornellPrepareFailed -> error == EthornellPrepareError.SESSION_BUSY
     is LaunchResult.Failure.SystemNnnResourcesFailed -> error == SystemNnnResourceError.SOURCE_BUSY
     is LaunchResult.Failure.SavePreparationFailed -> error in setOf(SaveSyncError.GAME_RUNNING, SaveSyncError.SELECTION_INCOMPLETE)

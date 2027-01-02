@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 游戏库 Room Migration（v2→v9）与实体映射的 JVM 校验：
+ * 游戏库 Room Migration（v2→v10）与实体映射的 JVM 校验：
  * 1. 验证 MIGRATION_2_3 / 3_4 / 4_5 / 5_6 精确执行新增绑定列与索引的 DDL（真机真实 SQLite 迁移见
  *    `androidTest/.../GameLibraryDatabaseDeviceMigrationTest.kt`）；
  * 2. 校验导出 schema (2/3/4/5/6.json) 列定义、索引、setupQueries identityHash 与版次；
@@ -49,6 +49,7 @@ class GameLibraryDatabaseMigrationTest {
             Triple(GameLibraryDatabase.MIGRATION_4_5, readSchemaJson("4.json"), readSchemaJson("5.json")),
             Triple(GameLibraryDatabase.MIGRATION_5_6, readSchemaJson("5.json"), readSchemaJson("6.json")),
             Triple(GameLibraryDatabase.MIGRATION_8_9, readSchemaJson("8.json"), readSchemaJson("9.json")),
+            Triple(GameLibraryDatabase.MIGRATION_9_10, readSchemaJson("9.json"), readSchemaJson("10.json")),
         )
         steps.forEach { (migration, fromSchema, toSchema) ->
             assertEquals(fromSchema.getJSONObject("database").getInt("version"), migration.startVersion)

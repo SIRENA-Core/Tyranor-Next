@@ -9,6 +9,10 @@ import androidx.annotation.StringRes
 import com.core.nativeplugin.NativeRuntimePack
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.mkxp.MkxpLaunchPreparation
+import com.tyranor.next.core.engine.mkxp.MkxpLegacySaveImportResult
+import com.tyranor.next.core.engine.mkxp.MkxpLegacySavePreview
+import com.tyranor.next.core.engine.mkxp.MkxpOverlaySaveStore
 import com.tyranor.next.core.engine.external.AgeExternalEngineModule
 import com.tyranor.next.core.engine.external.MajiroExternalEngineModule
 import com.tyranor.next.core.engine.external.MinoriExternalEngineModule
@@ -26,6 +30,7 @@ import com.tyranor.next.core.game.storage.SystemNnnGameDirectory
 import com.tyranor.next.core.game.save.sync.migratesSavesOnExternalLaunch
 import com.tyranor.next.core.game.save.sync.requiresPhysicalSaveHandoff
 import com.tyranor.next.core.game.save.sync.restoresInterruptedImportOnLaunch
+import com.tyranor.next.core.game.save.sync.SaveSyncError
 import com.tyranor.next.core.game.save.sync.SaveSyncException
 import com.tyranor.next.core.game.model.Xs35Paths
 import com.tyranor.next.core.game.model.Xs4Paths
@@ -256,6 +261,9 @@ class GameSaveManager(private val context: Context) {
                 false,
             )
         }
+        if (game.engine == EngineType.MKXP_Z || game.engine == EngineType.RPGMAKER) {
+            return mkxpSaveLocation(game)
+        }
         if (game.engine == EngineType.AGE) {
             return ageSaveLocation(resolveGameDirectory(game)?.let(::File), ::checkedSyncDirectory)
         }
@@ -371,7 +379,7 @@ class GameSaveManager(private val context: Context) {
                     )
                 }
             }
-            EngineType.VN, EngineType.WEB_OTHER, EngineType.RPGMAKER,
+            EngineType.VN, EngineType.WEB_OTHER,
             // AGE、ShiinaRio、Majiro、MAGES.、Minori、Ren'Py 和 QLIE 在前面解析外置宿主的游戏内存档。
             EngineType.AGE, EngineType.SHIINARIO, EngineType.MAJIRO, EngineType.IMPACTO, EngineType.MINORI,
             EngineType.RENPY, EngineType.QLIE,
@@ -477,6 +485,189 @@ class GameSaveManager(private val context: Context) {
         }
     }
 
+    private data class MkxpTarget(
+        val overlayRoot: File,
+        val lowerRoot: File?,
+    )
+
+    private fun mkxpOverlayRoot(game: ScanGame): File {
+        val dirPath = runCatching { resolveGameDirectory(game) }.getOrNull().orEmpty()
+        return MkxpLaunchPreparation.overlayRootFor(appContext.filesDir, MkxpLaunchPreparation.overlayGameKey(game.uri, dirPath))
+    }
+
+    internal fun mkxpOverlayRootForGame(game: ScanGame): File = mkxpOverlayRoot(game)
+
+    private fun mkxpSaveLocation(game: ScanGame): SaveLocation {
+        val lowerRoot = resolveGameDirectory(game)?.let(::File)
+        if (lowerRoot == null && !game.uri.startsWith('/') && !game.uri.startsWith("file://")) {
+            return SaveLocation(null, R.string.save_error_resolve_game_dir, false)
+        }
+        val overlayRoot = mkxpOverlayRoot(game)
+        return try {
+            val safeOverlay = SavePathSafety.requireSafeRoot(overlayRoot, appContext.filesDir)
+            val healthy = MkxpOverlaySaveStore.isHealthy(safeOverlay)
+            if (safeOverlay.exists() && (!safeOverlay.isDirectory || !safeOverlay.canRead() || !safeOverlay.canWrite())) {
+                return SaveLocation(null, R.string.save_error_save_dir_unavailable, false)
+            }
+            SaveLocation(
+                safeOverlay,
+                R.string.save_location_mkxp_overlay,
+                healthy && (safeOverlay.isDirectory || safeOverlay.parentFile?.let { it.isDirectory || it.mkdirs() } == true),
+            )
+        } catch (_: IOException) {
+            SaveLocation(null, R.string.save_error_save_dir_unavailable, false)
+        } catch (_: SecurityException) {
+            SaveLocation(null, R.string.save_error_save_dir_unavailable, false)
+        }
+    }
+
+    private fun mkxpTarget(game: ScanGame, expectedDirectory: File? = null): MkxpTarget {
+        val location = resolveSaveLocation(game)
+        if (location.descriptionRes == R.string.save_error_resolve_game_dir) {
+            throw GameSaveException(SaveErrorCode.RESOLVE_SAVE_DIR_FAILED)
+        }
+        if (location.descriptionRes == R.string.save_error_save_dir_unavailable) {
+            throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
+        }
+        val resolved = location.directory ?: throw GameSaveException(SaveErrorCode.RESOLVE_SAVE_DIR_FAILED)
+        val overlay = checkedSyncDirectory(resolved)
+        if (expectedDirectory != null && overlay != checkedSyncDirectory(expectedDirectory)) {
+            throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
+        }
+        if (!MkxpOverlaySaveStore.isHealthy(overlay)) {
+            throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
+        }
+        val lower = resolveGameDirectory(game)?.let(::File)
+        return MkxpTarget(overlay, lower)
+    }
+
+    private fun isMkxpEngine(engine: EngineType): Boolean =
+        engine == EngineType.MKXP_Z || engine == EngineType.RPGMAKER
+
+    /** Repair a legacy upper-only overlay before the native host opens it. */
+    internal fun repairMkxpOverlayForLaunch(game: ScanGame) {
+        if (!isMkxpEngine(game.engine)) return
+        val root = mkxpOverlayRoot(game)
+        if (!root.exists()) return
+        if (!MkxpOverlaySaveStore.isHealthy(root)) {
+            throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE)
+        }
+        MkxpOverlaySaveStore.repairLegacyOverlayIfNeeded(root)
+    }
+
+    internal fun mkxpFingerprint(game: ScanGame, checkCancelled: () -> Unit = {}): String? {
+        val target = mkxpTarget(game)
+        return try {
+            MkxpOverlaySaveStore.fingerprint(target.overlayRoot, target.lowerRoot, checkCancelled)
+        } catch (error: IOException) {
+            throw SaveSyncException(SaveSyncError.LOCAL_IO, cause = error)
+        }
+    }
+
+    internal fun mkxpMetadataFingerprint(game: ScanGame, checkCancelled: () -> Unit = {}): String {
+        val target = mkxpTarget(game)
+        return try {
+            MkxpOverlaySaveStore.metadataFingerprint(target.overlayRoot, target.lowerRoot, checkCancelled)
+        } catch (error: IOException) {
+            throw SaveSyncException(SaveSyncError.LOCAL_IO, cause = error)
+        }
+    }
+
+    internal fun mkxpSnapshot(game: ScanGame, checkCancelled: () -> Unit = {}): Pair<String?, String> {
+        val target = mkxpTarget(game)
+        return try {
+            MkxpOverlaySaveStore.snapshot(target.overlayRoot, target.lowerRoot, checkCancelled)
+        } catch (error: IOException) {
+            throw SaveSyncException(SaveSyncError.LOCAL_IO, cause = error)
+        }
+    }
+
+    /** Exports the visible overlay saves with the overlay deletion-state marker. */
+    internal fun mkxpExportArchive(
+        game: ScanGame,
+        zip: ZipOutputStream,
+        expectedDirectory: File? = null,
+        checkCancelled: () -> Unit = {},
+    ): Int {
+        val target = mkxpTarget(game, expectedDirectory)
+        return MkxpOverlaySaveStore.exportToZip(target.overlayRoot, target.lowerRoot, zip, checkCancelled)
+    }
+
+    internal fun mkxpImportArchive(
+        game: ScanGame,
+        input: InputStream,
+        expectedDirectory: File? = null,
+        checkCancelled: () -> Unit = {},
+        onDirectoryCommitted: () -> Unit = {},
+    ): Int {
+        val target = mkxpTarget(game, expectedDirectory)
+        val count = MkxpOverlaySaveStore.importFromZip(target.overlayRoot, target.lowerRoot, input, checkCancelled)
+        onDirectoryCommitted()
+        return count
+    }
+
+    internal fun mkxpImportLegacyFolder(
+        game: ScanGame,
+        preview: MkxpLegacySavePreview,
+        checkCancelled: () -> Unit = {},
+    ): MkxpLegacySaveImportResult {
+        val target = mkxpTarget(game)
+        return MkxpOverlaySaveStore.importLegacyFolder(target.overlayRoot, preview, checkCancelled)
+    }
+
+    internal fun mkxpDeleteSaves(game: ScanGame, checkCancelled: () -> Unit = {}): Int {
+        val target = mkxpTarget(game)
+        return MkxpOverlaySaveStore.deleteAll(target.overlayRoot, target.lowerRoot, checkCancelled)
+    }
+
+    internal fun mkxpDeleteSaveEntries(game: ScanGame, relativePaths: Collection<String>): Int {
+        val target = mkxpTarget(game)
+        return MkxpOverlaySaveStore.deleteEntries(target.overlayRoot, target.lowerRoot, relativePaths)
+    }
+
+    internal fun mkxpParkSaves(game: ScanGame, targetDirectory: File, clearOverlay: Boolean = true): Boolean {
+        val target = mkxpTarget(game)
+        if (!MkxpOverlaySaveStore.isHealthy(target.overlayRoot)) return false
+        val visible = MkxpOverlaySaveStore.listVisibleSaves(target.overlayRoot, target.lowerRoot)
+        if (visible.isEmpty()) {
+            if (clearOverlay) MkxpOverlaySaveStore.deleteAll(target.overlayRoot, target.lowerRoot)
+            return false
+        }
+        val staging = File(appContext.noBackupFilesDir, "mkxp_save_park_${System.nanoTime()}")
+        try {
+            if (!staging.mkdirs()) return false
+            for (entry in visible) {
+                val dest = File(staging, entry.relativePath)
+                dest.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) return false }
+                entry.file.copyTo(dest, overwrite = true)
+            }
+            if (targetDirectory.exists()) SavePathSafety.deleteTreeNoFollow(targetDirectory)
+            targetDirectory.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) return false }
+            if (!staging.renameTo(targetDirectory)) return false
+        } catch (_: IOException) {
+            return false
+        } finally {
+            if (staging.exists()) runCatching { SavePathSafety.deleteTreeNoFollow(staging) }
+        }
+        // Only clear the overlay after the vault copy is durable.
+        if (clearOverlay) {
+            val cleared = MkxpOverlaySaveStore.deleteAll(target.overlayRoot, target.lowerRoot)
+            return cleared >= 0
+        }
+        return true
+    }
+
+    internal fun mkxpAttachSaves(game: ScanGame, sourceDirectory: File?): Boolean {
+        val target = mkxpTarget(game)
+        val count = MkxpOverlaySaveStore.attachSaves(target.overlayRoot, target.lowerRoot, sourceDirectory)
+        return count >= 0
+    }
+
+    internal fun mkxpListEntries(game: ScanGame): List<MkxpOverlaySaveStore.SaveEntry> {
+        val target = mkxpTarget(game)
+        return MkxpOverlaySaveStore.listVisibleSaves(target.overlayRoot, target.lowerRoot)
+    }
+
     /**
      * Tyrano 家族（Tyrano/MV/MZ）的有效存档目录：独立存档开关开启时为外部私有目录
      * （需要外部存储可用，不可用时返回 null，调用方应跳过而非回退游戏根），否则
@@ -490,6 +681,21 @@ class GameSaveManager(private val context: Context) {
     }
 
     suspend fun listSaveFiles(game: ScanGame, strict: Boolean = false, expectedDirectory: File? = null): List<File> {
+        if (isMkxpEngine(game.engine)) {
+            if (!strict) {
+                return try {
+                    mkxpTarget(game, expectedDirectory).let { target ->
+                        MkxpOverlaySaveStore.listVisibleSaves(target.overlayRoot, target.lowerRoot).map { it.file }
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: IOException) {
+                    AppDiagnostics.record(AppDiagnosticOperation.GAME_SAVE, "LIST", manualSaveFailureCode(failure) ?: "FAILED")
+                    emptyList()
+                }
+            }
+            return mkxpListEntries(game).map { it.file }
+        }
         if (game.engine == EngineType.SYSTEMNNN) {
             return try {
                 withSystemNnnSaveFiles(game, expectedDirectory) { it }
@@ -559,6 +765,18 @@ class GameSaveManager(private val context: Context) {
     )
 
     internal suspend fun inspectSaves(game: ScanGame): SaveListSnapshot {
+        if (isMkxpEngine(game.engine)) {
+            val location = resolveSaveLocation(game)
+            if (!location.available || location.directory == null) return SaveListSnapshot(location, 0)
+            return try {
+                val target = mkxpTarget(game)
+                SaveListSnapshot(location, MkxpOverlaySaveStore.countVisibleSaves(target.overlayRoot, target.lowerRoot))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: IOException) {
+                throw GameSaveException(SaveErrorCode.SAVE_DIR_UNAVAILABLE, cause = failure)
+            }
+        }
         if (game.engine == EngineType.SYSTEMNNN) return withSystemNnnSourceLock(game) {
             val location = resolveSaveLocation(game)
             val count = if (location.available) {
@@ -594,7 +812,7 @@ class GameSaveManager(private val context: Context) {
             AppDiagnosticOperation.GAME_SAVE, operation.name, reason = ::manualSaveFailureCode,
         ) {
             if (game.engine != EngineType.RENPY && game.engine != EngineType.EASYRPG &&
-                game.engine != EngineType.QLIE &&
+                game.engine != EngineType.QLIE && !isMkxpEngine(game.engine) &&
                 game.engine != EngineType.RUNTIME_MODULE && game.engine != EngineType.XSYS4 &&
                 !migratesSavesOnExternalLaunch(game.engine)) return@observeFailure action()
             val runtimeBefore = if (game.engine == EngineType.RUNTIME_MODULE) {
@@ -722,6 +940,14 @@ class GameSaveManager(private val context: Context) {
             }
         }
         requireCmvsIdle(game.engine)
+        if (isMkxpEngine(game.engine)) {
+            val output = appContext.contentResolver.openOutputStream(destinationUri, "w")
+                ?: throw GameSaveException(SaveErrorCode.CREATE_EXPORT_ZIP)
+            val caller = currentCoroutineContext()
+            ZipOutputStream(output).use { zip ->
+                return mkxpExportArchive(game, zip, expectedDirectory) { caller.ensureActive() }
+            }
+        }
         if (game.engine == EngineType.ETHORNELL) return ethornellOperation(game) { store ->
             store.export {
                 appContext.contentResolver.openOutputStream(destinationUri, "w")
@@ -814,6 +1040,21 @@ class GameSaveManager(private val context: Context) {
             }
         }
         requireCmvsIdle(game.engine)
+        if (isMkxpEngine(game.engine)) {
+            if (manualSelection) mkxpTarget(game, expectedDirectory)
+            val caller = currentCoroutineContext()
+            return synchronized(importLock) {
+                synchronized(RpgSaveSyncState.INTEROP_LOCK) {
+                    val input = appContext.contentResolver.openInputStream(sourceUri)
+                        ?: throw GameSaveException(SaveErrorCode.READ_IMPORT_ZIP)
+                    input.use { stream ->
+                        mkxpImportArchive(game, stream, expectedDirectory, { caller.ensureActive() }) {
+                            onDirectoryCommitted?.invoke()
+                        }
+                    }
+                }
+            }
+        }
         if (manualSelection) {
             resolveSaveLocation(game).directory?.let(::checkedSyncDirectory)
         }
@@ -846,6 +1087,10 @@ class GameSaveManager(private val context: Context) {
             val ownership = runtimeBefore?.let { runtimeTransactionOwnership(game, it).also { tx -> tx.begin() } }
             try {
             runtimeBefore?.let { requireRuntimeSaveIdentity(game, it) }
+            if (isMkxpEngine(game.engine)) {
+                mkxpTarget(game, expectedDirectory)
+                return@synchronized
+            }
             if (game.engine == EngineType.SYSTEMNNN) {
                 systemNnnStore(game, expectedDirectory).access {}
             } else {
@@ -987,6 +1232,12 @@ class GameSaveManager(private val context: Context) {
             return withManualSystemNnnSaveWrite(game) { store -> store.access { store.replace(null) } }
         }
         requireCmvsIdle(game.engine)
+        if (isMkxpEngine(game.engine)) {
+            val caller = currentCoroutineContext()
+            return synchronized(RpgSaveSyncState.INTEROP_LOCK) {
+                mkxpDeleteSaves(game) { caller.ensureActive() }
+            }
+        }
         if (game.engine == EngineType.ETHORNELL) return ethornellOperation(game) { it.delete() }
         val runtimeBefore = if (game.engine == EngineType.RUNTIME_MODULE) runtimeSaveCapability(game) else null
         val ownership = runtimeBefore?.let { runtimeTransactionOwnership(game, it).also { tx -> tx.begin() } }
@@ -1015,6 +1266,12 @@ class GameSaveManager(private val context: Context) {
      */
     internal fun appManagedSaveDirectory(game: ScanGame): File? {
         if (game.engine == EngineType.CMVS) return CmvsPaths.userDataDir(appContext.filesDir, game.uri)
+        if (isMkxpEngine(game.engine)) {
+            // The per-game overlay root is identity-bound (files/mkxp_overlay/<sha256(gameKey)>),
+            // so it is never shared between distinct game URIs; library removal parks the
+            // visible saves and clears the overlay instead of moving the whole root.
+            return null
+        }
         if (game.engine !in SCOPED_SAVE_ENGINES) return null
         val root = GamePathUtils.resolveLocalPath(appContext, game.uri)?.takeIf { it.startsWith('/') } ?: return null
         return appManagedSaveDirectory(game, root)
@@ -1057,6 +1314,18 @@ class GameSaveManager(private val context: Context) {
             return
         }
         if (game.engine == EngineType.RUNTIME_MODULE) return
+        if (isMkxpEngine(game.engine)) {
+            if (retire != null) return
+            try {
+                val target = mkxpTarget(game, expectedDirectory)
+                MkxpOverlaySaveStore.deleteAll(target.overlayRoot, target.lowerRoot)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: IOException) {
+            } catch (_: SecurityException) {
+            }
+            return
+        }
         if (game.engine == EngineType.CMVS) {
             if (CmvsLaunchFiles.isRunning(appContext)) return
             if (retire != null) {
@@ -1499,7 +1768,7 @@ class GameSaveManager(private val context: Context) {
             EngineType.ARTEMIS, EngineType.SIGLUS, EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2,
             EngineType.FVP, EngineType.XSYS35, EngineType.XSYS4, EngineType.YURIS, EngineType.ETHORNELL,
             EngineType.CMVS, EngineType.SYSTEMNNN, EngineType.EASYRPG, EngineType.AGE, EngineType.SHIINARIO, EngineType.MAJIRO, EngineType.SOFTPAL,
-            EngineType.IMPACTO, EngineType.MINORI, EngineType.QLIE -> true
+            EngineType.IMPACTO, EngineType.MINORI, EngineType.QLIE, EngineType.MKXP_Z, EngineType.RPGMAKER -> true
             else -> false
         }
 

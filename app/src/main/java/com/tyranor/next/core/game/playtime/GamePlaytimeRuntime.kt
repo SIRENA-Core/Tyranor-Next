@@ -54,6 +54,9 @@ object GamePlaytimeRuntime {
                 override fun onActivityDestroyed(activity: Activity) = onDestroyed(activity)
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
                     if (activity is SenaActivity) activity.setStartupFailureListener { onPaused(activity) }
+                    if (activity is com.core.mkxp.MkxpActivity) {
+                        activity.setStartupFailureListener { onPaused(activity) }
+                    }
                 }
                 override fun onActivityStarted(activity: Activity) = Unit
                 override fun onActivityStopped(activity: Activity) = Unit
@@ -313,6 +316,9 @@ object GamePlaytimeRuntime {
             "com.core.xsys4.Xs4Activity" -> EngineType.XSYS4
             "com.core.cmvs.CmvsActivity" -> EngineType.CMVS
             "com.core.ocs2.Ocs2Activity" -> EngineType.CATSYSTEM2
+            "com.core.mkxp.MkxpActivity" -> EngineType.MKXP_Z.takeUnless {
+                (activity as? com.core.mkxp.MkxpActivity)?.hasStartupFailed() == true
+            }
             "com.tyranor.runtime.systemnnn.PlayerActivity" -> EngineType.SYSTEMNNN
             // Xs4ManualActivity, validator services, external modules, and all non-host Activities are excluded.
             else -> null

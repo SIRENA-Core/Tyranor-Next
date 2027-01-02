@@ -28,6 +28,7 @@ class EngineTypeAbbrTest {
         assertEquals("MZ", EngineType.RPG_MZ.abbr)
         assertEquals("WEB", EngineType.WEB_OTHER.abbr)
         assertEquals("RPGM", EngineType.RPGMAKER.abbr)
+        assertEquals("RGSS", EngineType.MKXP_Z.abbr)
         assertEquals("SIG", EngineType.SIGLUS.abbr)
         assertEquals("RY", EngineType.REALLIVE.abbr)
         assertEquals("AVG", EngineType.AVG32.abbr)

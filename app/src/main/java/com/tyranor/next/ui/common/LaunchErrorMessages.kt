@@ -10,6 +10,7 @@ import com.tyranor.next.core.game.launch.LaunchResult
 import com.tyranor.next.core.game.launch.EthornellPrepareError
 import com.tyranor.next.core.game.launch.SystemNnnResourceError
 import com.tyranor.next.core.game.launch.MirrorPrepareStage
+import com.tyranor.next.core.engine.mkxp.MkxpPrepareFailure
 import com.tyranor.next.core.i18n.AppLocaleController
 
 /**
@@ -271,6 +272,20 @@ private fun LaunchResult.Failure.toUserMessage(context: Context): String {
 
         LaunchResult.Failure.EngineUnknown ->
             localized.getString(R.string.launch_engine_unknown)
+
+        LaunchResult.Failure.MkxpAlreadyRunning ->
+            localized.getString(R.string.launch_mkxp_already_running)
+
+        is LaunchResult.Failure.MkxpPrepareFailed -> localized.getString(when (reason) {
+            MkxpPrepareFailure.GAME_DIR_UNRESOLVED -> R.string.launch_resolve_local_dir_failed
+            MkxpPrepareFailure.GAME_INI_MISSING -> R.string.launch_mkxp_game_ini_missing
+            MkxpPrepareFailure.GAME_INI_UNREADABLE -> R.string.launch_mkxp_game_ini_unreadable
+            MkxpPrepareFailure.RGSS_MODE_CONFLICT -> R.string.launch_mkxp_rgss_conflict
+            MkxpPrepareFailure.RUNTIME_PACK_FAILED -> R.string.launch_mkxp_runtime_failed
+            MkxpPrepareFailure.RUNTIME_DATA_FAILED -> R.string.launch_mkxp_runtime_data_failed
+            MkxpPrepareFailure.OVERLAY_UNAVAILABLE -> R.string.launch_mkxp_overlay_failed
+            MkxpPrepareFailure.LAUNCH_SPEC_INVALID -> R.string.launch_mkxp_launch_spec_invalid
+        })
 
         is LaunchResult.Failure.StartFailed ->
             detail ?: localized.getString(R.string.launch_failed)

@@ -23,6 +23,7 @@ import com.tyranor.next.core.settings.AppStorageNames
  * - v7 新增 `game_dossiers`（与路径无关的游戏档案；现有游戏的档案由启动流程补建）。只随测试包发布过。
  * - v8 `game_dossiers` 的单一数据键拆成时长、设置、书笺、攻略四个键，并单独记录可自动接回的原路径。
  * - v9 多语言名称、显示偏好、搜索别名与档案名称快照；兼容另一套仅含多语言名称的 v7 测试库。
+ * - v10 `games` 与 `game_dossiers` 新增 `detected_rgss_version`（扫描到的 RGSS 版本提示，用于展示完整引擎名）。
  * 降级（用户回滚旧版本后再次升级）无迁移路径可走时破坏性重建是安全的：games/scan_roots/
  * quick_launch 由 prefs 镜像 + 启动修复导入恢复，game_overrides 由 syncFromPrefs 恢复；
  * engine_detection_cache 为可重建缓存，Artemis 记忆丢失后经一次特征识别 + 一次成功启动
@@ -30,7 +31,7 @@ import com.tyranor.next.core.settings.AppStorageNames
  *
  * 升级路径（m7）：已启用 exportSchema 并导出到 `app/schemas`。破坏性升级**仅对从 v1 起的旧安装
  * 历史过渡开放**（`.fallbackToDestructiveMigrationFrom(1)`，老安装可重建后直升当前版本）；
- * v2 至 v9 均有显式 Migration；未来任何 version+n 变更必须注册显式
+ * v2 至 v10 均有显式 Migration；未来任何 version+n 变更必须注册显式
  * Migration，缺失时启动即抛异常（在开发/CI 阶段暴露），不再静默清空整库。
  */
 @Database(
@@ -43,7 +44,7 @@ import com.tyranor.next.core.settings.AppStorageNames
         EngineDetectionEntity::class,
         GameDossierEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 internal abstract class GameLibraryDatabase : RoomDatabase() {
@@ -211,6 +212,14 @@ internal abstract class GameLibraryDatabase : RoomDatabase() {
             }
         }
 
+        /** v9→v10：新增 RGSS 版本提示列（旧行为 null，展示回退到启动目标后缀与旧别名）。 */
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE games ADD COLUMN detected_rgss_version TEXT")
+                db.execSQL("ALTER TABLE game_dossiers ADD COLUMN detected_rgss_version TEXT")
+            }
+        }
+
         @Volatile
         private var instance: GameLibraryDatabase? = null
 
@@ -230,7 +239,7 @@ internal abstract class GameLibraryDatabase : RoomDatabase() {
                 .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1)
                 .addMigrations(
                     MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    titleMigration(context.applicationContext),
+                    titleMigration(context.applicationContext), MIGRATION_9_10,
                 )
                 .build()
 

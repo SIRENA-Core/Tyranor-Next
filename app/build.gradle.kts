@@ -47,7 +47,7 @@ fun String.asBuildConfigString(): String =
  * 应用版本名：发版唯一需要手改的版本字段（issue #79）。
  * versionCode 由它推导，杜绝“只改 versionName、忘记递增 versionCode”。
  */
-val appVersionName = "1.90"
+val appVersionName = "1.92"
 
 /**
  * versionName -> versionCode 映射：major*1_000_000 + minor*1_000 + patch。
@@ -69,6 +69,40 @@ fun versionCodeOf(name: String): Int {
 }
 
 val appVersionCode = versionCodeOf(appVersionName)
+
+/** 在配置阶段读取 git 输出；只读命令，失败（git 缺失、仓库损坏、非零退出）返回 null 而不抛错。 */
+fun gitOutput(vararg arguments: String): String? {
+    val execution = runCatching {
+        providers.exec {
+            commandLine("git", *arguments)
+            isIgnoreExitValue = true
+        }
+    }.getOrNull() ?: return null
+    val text = runCatching { execution.standardOutput.asText.get() }.getOrNull() ?: return null
+    return text.trim().takeIf { execution.result.get().exitValue == 0 }
+}
+
+/**
+ * 调试包的提交标记：`1.84-g6cb8bfc4`，工作区存在未提交的受跟踪改动时追加 `-dirty`。
+ * Git 输出在配置阶段读取，Gradle 会把它记入配置缓存失效判定，切换提交后自动重算，
+ * 不会沿用旧哈希；没有 git 或没有提交信息（源码包构建）时后缀为空，版本名保持 `1.84`。
+ * 未跟踪文件不纳入 dirty 判定（仓库常驻未跟踪文档与导出物），影响构建的新文件请先 `git add`。
+ * `git status` 失败按「可能有改动」处理，避免把不确定的构建标成干净。
+ *
+ * 格式契约：`-g<短提交>[-dirty]` 与 `AppVersionOrdering`（core/updater，解析侧）及
+ * `AppVersionOrderingTest` 的边界用例互相绑定，改动任一处都必须同步另外两处。
+ */
+val gitShortRevision = gitOutput("rev-parse", "--short=8", "HEAD").orEmpty()
+val gitWorkTreeDirty = gitOutput("status", "--porcelain", "--untracked-files=no")
+    ?.let { it.isNotBlank() } ?: true
+if (gitShortRevision.isBlank()) {
+    logger.warn("tyranor: 无法读取 git 提交（无 git 或缺少 git 元数据），调试版本名不带提交标记")
+}
+val debugVersionNameSuffix = when {
+    gitShortRevision.isBlank() -> ""
+    gitWorkTreeDirty -> "-g$gitShortRevision-dirty"
+    else -> "-g$gitShortRevision"
+}
 
 /** 供 CI 与本地核对：输出 "versionName versionCode"。 */
 abstract class PrintAppVersionTask : DefaultTask() {
@@ -118,6 +152,7 @@ val bundledEngineRuntimePacks = linkedMapOf(
     "cmvs" to listOf("libcmvs_android.so"),
     "systemnnn" to listOf("libsystemnnn.so"),
     "sena" to listOf("libsena.so"),
+    "mkxp" to listOf("libmkxp-z.so", "libSDL2_mkxp.so", "libc++_shared.so"),
     "ocs2" to listOf("libcs2_player_android.so", "libc++_shared.so"),
 )
 val engineAssetSourceDir = rootProject.layout.projectDirectory.dir("engine/src/main/assets")
@@ -132,10 +167,37 @@ val hikarinagiClientId = configValue("HIKARINAGI_CLIENT_ID")
 val bangumiClientId = configValue("BANGUMI_CLIENT_ID")
 val bangumiClientSecret = configValue("BANGUMI_CLIENT_SECRET")
 val nextmoeClientId = configValue("NEXTMOE_CLIENT_ID")
-// 隔离构建可同时覆盖应用和桌面名称。未注入时仅桌面别名使用圣诞名称。
+// All aliases share the desktop label. Only the default alias takes the event artwork.
+enum class HolidayEvent(
+    val icon: String,
+    val roundIcon: String = icon,
+    val desktopLabel: String = "@string/app_name",
+    val showLaunchTheme: Boolean = false,
+) {
+    NONE("@mipmap/ic_launcher", "@mipmap/ic_launcher_round"),
+    CHRISTMAS("@mipmap/ic_launcher_xmas", desktopLabel = "@string/desktop_name_xmas", showLaunchTheme = true),
+    NEW_YEAR("@mipmap/ic_launcher_new_year", desktopLabel = "@string/desktop_name_new_year"),
+}
+
+fun resolveHolidayEvent(): HolidayEvent {
+    val enabled = HolidayEvent.entries.filter { event ->
+        event != HolidayEvent.NONE && providers.gradleProperty("${event.name}_EVENT_ENABLED").get().toBooleanStrict()
+    }
+    require(enabled.size <= 1) {
+        "Only one holiday event may be enabled: ${enabled.joinToString { "${it.name}_EVENT_ENABLED" }}"
+    }
+    return enabled.singleOrNull() ?: HolidayEvent.NONE
+}
+
+// 隔离构建可同时覆盖应用和桌面名称：默认沿用 @string/app_name，可由 TYRANOR_APP_LABEL 注入字面量。
+// 保留空串（而非提前填入默认值），下方 manifestPlaceholders 会按 holidayEvent.desktopLabel 兜底。
 val launcherLabel = configValue("TYRANOR_APP_LABEL")
-val christmasEventEnabled = providers.gradleProperty("CHRISTMAS_EVENT_ENABLED").get().toBooleanStrict()
-val tyranorApplicationId = configValue("TYRANOR_APPLICATION_ID").ifBlank { "com.tyranor.next" }
+val holidayEvent = resolveHolidayEvent()
+val tyranorApplicationIdOverride = configValue("TYRANOR_APPLICATION_ID")
+val tyranorApplicationId = tyranorApplicationIdOverride.ifBlank { "com.tyranor.next" }
+// 默认调试包与正式包共存：只有未指定隔离包名时才追加 `.debug`，让设备验收与 WebDAV 探针
+// 既有的包名、`am instrument` 命令保持有效（隔离包禁止以 `.test` 结尾，见 MotionDeviceAcceptance）。
+val debugApplicationIdSuffix = if (tyranorApplicationIdOverride.isBlank()) ".debug" else ""
 val webdavDeviceProbe = providers.gradleProperty("webdavDeviceProbe").orNull.let { value ->
     require(value == null || value == "true" || value == "false") { "webdavDeviceProbe must be true or false" }
     value == "true"
@@ -371,6 +433,32 @@ val packageBundledEngineRuntime by tasks.registering {
     dependsOn(bundledEngineRuntimeAssetTasks)
 }
 
+// mkxp-z 运行数据（Ruby 标准库、preload 脚本、随包字体）单独打包成
+// assets/mkxp/runtime-data.zip + manifest.json；设备端校验逐文件哈希与内核哈希后
+// 原子发布到私有目录，不复用 engine-runtime 分片（其条目上限仅 32）。
+val mkxpRuntimeSourceDir = rootProject.layout.projectDirectory.dir("engine/src/main/mkxp-runtime")
+val mkxpRuntimeGeneratedAssetsDir = layout.buildDirectory.dir("generated/assets/mkxp")
+val packageMkxpRuntimeData by tasks.registering(Zip::class) {
+    group = "native plugins"
+    description = "Stages mkxp-z runtime data as runtime-data.zip."
+    from(mkxpRuntimeSourceDir)
+    destinationDirectory.set(mkxpRuntimeGeneratedAssetsDir)
+    archiveFileName.set("runtime-data.zip")
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+val generateMkxpRuntimeManifest by tasks.registering(buildlogic.GenerateMkxpRuntimeManifest::class) {
+    group = "native plugins"
+    description = "Generates the mkxp-z runtime data manifest with per-file hashes and kernel digest."
+    dependsOn(packageMkxpRuntimeData)
+    zipFile.set(mkxpRuntimeGeneratedAssetsDir.map { it.file("runtime-data.zip") })
+    kernelFile.set(engineRuntimeLibraryDir.file("libmkxp-z.so"))
+    provenanceFile.set(engineRuntimeLibraryDir.file("libmkxp-z.provenance.json"))
+    preloadScripts.set(listOf("preload/ruby_classic_wrap.rb", "preload/mkxp_wrap.rb", "preload/win32_wrap.rb"))
+    rubyLoadpaths.set(listOf("ruby/3.1.0"))
+    manifestFile.set(mkxpRuntimeGeneratedAssetsDir.map { it.file("manifest.json") })
+}
+
 // 旧布局曾把未压缩的 `<engine>.zip` / `<pack>.zip` 直接写进 assets 输出目录；它们不是任何任务
 // 的输出，mergeAssets UP-TO-DATE 时会残留并被计入 APK。Delete 没有输出、每次构建都会执行，
 // 成本可忽略；顺带清掉旧版 worker 可能遗留在该目录的 `.tmp`。
@@ -450,14 +538,11 @@ android {
         buildConfigField("String", "BANGUMI_CLIENT_SECRET", bangumiClientSecret.asBuildConfigString())
         buildConfigField("String", "NEXTMOE_CLIENT_ID", nextmoeClientId.asBuildConfigString())
         manifestPlaceholders["launcherLabel"] = launcherLabel.ifBlank { "@string/app_name" }
-        buildConfigField("boolean", "CHRISTMAS_EVENT_ENABLED", christmasEventEnabled.toString())
-        manifestPlaceholders["desktopLabel"] = launcherLabel.ifBlank {
-            if (christmasEventEnabled) "@string/desktop_name_xmas" else "@string/app_name"
-        }
-        manifestPlaceholders["desktopIcon"] =
-            if (christmasEventEnabled) "@mipmap/ic_launcher_xmas" else "@mipmap/ic_launcher"
-        manifestPlaceholders["desktopRoundIcon"] =
-            if (christmasEventEnabled) "@mipmap/ic_launcher_xmas" else "@mipmap/ic_launcher_round"
+        buildConfigField("String", "HOLIDAY_EVENT", holidayEvent.name.asBuildConfigString())
+        buildConfigField("boolean", "HOLIDAY_LAUNCH_THEME", holidayEvent.showLaunchTheme.toString())
+        manifestPlaceholders["desktopLabel"] = launcherLabel.ifBlank { holidayEvent.desktopLabel }
+        manifestPlaceholders["desktopIcon"] = holidayEvent.icon
+        manifestPlaceholders["desktopRoundIcon"] = holidayEvent.roundIcon
     }
 
     signingConfigs {
@@ -479,6 +564,13 @@ android {
                 if (hasCiReleaseSigning) "ciRelease" else "debug"
             )
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        getByName("debug") {
+            // 调试包与正式包共存（默认 com.tyranor.next.debug），版本名带上提交标记；
+            // TYRANOR_APPLICATION_ID 指定隔离包时只跳过 `.debug` 包名后缀（版本名仍带标记），
+            // 保持设备验收与 WebDAV 探针的既有包名、命令不变。
+            applicationIdSuffix = debugApplicationIdSuffix
+            versionNameSuffix = debugVersionNameSuffix
         }
     }
     compileOptions {
@@ -646,6 +738,7 @@ tasks.matching {
 }.configureEach {
     dependsOn(packageBundledNativePlugins)
     dependsOn(packageBundledEngineRuntime)
+    dependsOn(generateMkxpRuntimeManifest)
     dependsOn(syncSharedEngineAssets)
     // 依赖而非仅放在打包链里：mergeAssets 为 UP-TO-DATE 时依赖仍会执行，旧布局残留的
     // `*.zip` 才不会跨构建一直留在 assets 输出目录并被计入 APK。

@@ -3,6 +3,7 @@ package com.tyranor.next.ui.settings
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.ui.common.AppScreenActivity
 import com.tyranor.next.ui.common.motion.ProvideEntrance
 
@@ -26,16 +27,21 @@ class EngineSettingsActivity : AppScreenActivity() {
 
     companion object {
         private const val EXTRA_KIND = "extra_kind"
+        private const val EXTRA_ENGINE = "extra_engine"
 
-        fun createIntent(context: Context, kind: EngineSettingsKind): Intent {
+        @JvmOverloads
+        fun createIntent(
+            context: Context,
+            kind: EngineSettingsKind,
+            engine: EngineType? = null,
+        ): Intent {
             return Intent(context, EngineSettingsActivity::class.java).apply {
                 putExtra(EXTRA_KIND, kind.name)
+                engine?.let { putExtra(EXTRA_ENGINE, it.name) }
             }
         }
 
-        private fun Intent.readKind(): EngineSettingsKind? {
-            val name = getStringExtra(EXTRA_KIND) ?: return null
-            return runCatching { EngineSettingsKind.valueOf(name) }.getOrNull()
-        }
+        private fun Intent.readKind(): EngineSettingsKind? =
+            resolveEngineSettingsKind(getStringExtra(EXTRA_KIND), getStringExtra(EXTRA_ENGINE))
     }
 }

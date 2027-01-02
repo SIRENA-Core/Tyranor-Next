@@ -9,6 +9,7 @@ import com.tyranor.next.core.game.save.GameSaveManager
 internal fun GameSaveManager.SaveLocation.description(engineName: String): String = when (descriptionRes) {
     R.string.save_location_engine_game_dir,
     R.string.save_location_engine_scoped,
+    R.string.save_location_mkxp_overlay,
     R.string.save_location_engine_no_file_interface,
     -> stringResource(descriptionRes, engineName)
     else -> stringResource(descriptionRes)

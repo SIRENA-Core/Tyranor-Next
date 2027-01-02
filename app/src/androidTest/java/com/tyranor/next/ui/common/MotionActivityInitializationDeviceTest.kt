@@ -41,6 +41,16 @@ class MotionActivityInitializationDeviceTest {
         ).map { it.activityInfo }
         val aliases = manifestLaunchers.filter { it.targetActivity == MainActivity::class.java.name }
         assertEquals("The installed manifest must expose all icon choices", 3, aliases.size)
+        val expectedLabel = when {
+            context.applicationInfo.labelRes != R.string.app_name -> context.applicationInfo.loadLabel(packageManager)
+            BuildConfig.HOLIDAY_EVENT == "NEW_YEAR" -> "Tyranor NewYear"
+            BuildConfig.HOLIDAY_EVENT == "CHRISTMAS" -> "Tyranor Xmas"
+            else -> context.getString(R.string.app_name)
+        }
+        assertEquals(BuildConfig.HOLIDAY_EVENT == "CHRISTMAS", BuildConfig.HOLIDAY_LAUNCH_THEME)
+        for (alias in aliases) {
+            assertEquals(expectedLabel.toString(), alias.loadLabel(packageManager).toString())
+        }
         fun component(alias: android.content.pm.ActivityInfo) = ComponentName(alias.packageName, alias.name)
         val aliasComponents = aliases.map(::component).toSet()
         val originalStates = aliases.associate { alias ->
@@ -65,10 +75,11 @@ class MotionActivityInitializationDeviceTest {
                 val alias = aliases.single { it.name == context.packageName + icon.alias }
                 val expected = component(alias)
                 val expectedIcons = when (icon) {
-                    AppIcon.DEFAULT -> if (BuildConfig.CHRISTMAS_EVENT_ENABLED) {
-                        setOf(R.mipmap.ic_launcher_xmas)
-                    } else {
-                        setOf(R.mipmap.ic_launcher, R.mipmap.ic_launcher_round)
+                    AppIcon.DEFAULT -> when (BuildConfig.HOLIDAY_EVENT) {
+                        "NONE" -> setOf(R.mipmap.ic_launcher, R.mipmap.ic_launcher_round)
+                        "CHRISTMAS" -> setOf(R.mipmap.ic_launcher_xmas)
+                        "NEW_YEAR" -> setOf(R.mipmap.ic_launcher_new_year)
+                        else -> error("Unknown holiday event")
                     }
                     AppIcon.CLASSIC -> setOf(R.mipmap.ic_launcher_classic, R.mipmap.ic_launcher_classic_round)
                     AppIcon.CHRISTMAS -> setOf(R.mipmap.ic_launcher_xmas)

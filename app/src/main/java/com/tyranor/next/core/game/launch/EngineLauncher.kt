@@ -19,6 +19,7 @@ import com.core.diagnostics.DiagnosticSeverity
 import com.core.engine.EngineSessionRegistry
 import com.core.engine.LaunchContract
 import com.tyranor.next.core.i18n.AppLocaleController
+import com.core.mkxp.MkxpActivity
 import com.core.nativeplugin.NativeRuntimePack
 import com.core.tyrano.TyranoActivity
 import com.core.xsys4.Xs4AuditActivity
@@ -47,6 +48,10 @@ import com.tyranor.next.core.engine.runtime.RuntimeModuleDiscoveryResult
 import com.tyranor.next.core.engine.runtime.RuntimeModuleLauncher
 import com.tyranor.next.core.engine.runtime.RuntimeModuleLaunchResult
 import com.tyranor.next.core.engine.runtime.RuntimeModuleRegistry
+import com.tyranor.next.core.engine.mkxp.MkxpLaunchPreparation
+import com.tyranor.next.core.engine.mkxp.MkxpPrepareFailure
+import com.tyranor.next.core.engine.mkxp.MkxpPrepareResult
+import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
 import com.tyranor.next.core.game.manual.AndroidAppGames
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.dossier.GameDossiers
@@ -99,6 +104,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -124,7 +130,7 @@ object EngineLauncher {
         EngineType.KIRIKIRI,
         EngineType.ONS,
         EngineType.TYRANO,
-        EngineType.RPGMAKER,
+        EngineType.MKXP_Z,
         EngineType.RPG_MV,
         EngineType.RPG_MZ,
         EngineType.VN,
@@ -841,6 +847,24 @@ object EngineLauncher {
             }
 
             else -> LaunchResult.Failure.RuntimeModuleFailed(result)
+        }
+    }
+
+    /**
+     * RGSS mode hint for the built-in host. Only the launch target archive
+     * suffix is used: the legacy external-module alias (`internal.rpgmxp` etc.)
+     * is display metadata kept for old records and may be stale after a
+     * rescan or game patch, so it must not turn a valid Game.ini into a
+     * permanent RGSS_MODE_CONFLICT. The authoritative evidence stays
+     * `[Game] Scripts=` in Game.ini (see [MkxpRgssMode]).
+     */
+    internal fun mkxpMetadataHint(game: ScanGame): MkxpRgssVersion? {
+        val target = game.launchTarget.trim().lowercase(Locale.ROOT)
+        return when {
+            target.endsWith(".rgssad") -> MkxpRgssVersion.RGSS1
+            target.endsWith(".rgss2a") -> MkxpRgssVersion.RGSS2
+            target.endsWith(".rgss3a") -> MkxpRgssVersion.RGSS3
+            else -> null
         }
     }
 

@@ -110,7 +110,7 @@
   系统关闭动画时静止）；深蓝灰画框带、颗粒与暗角固定不动，弹窗/抽屉面板（`GameFramePanelBackground`）不参与晃动；
   状态栏使用浅色图标（顶部画框带承接状态栏，`AppThemeColors.usesLightStatusBarIcons`）；底部仍是浅色场景/纸白底栏，导航栏保持深色图标（`usesLightNavigationBarIcons` 不含游戏画框）；侧栏布局下侧栏面板让出状态栏高度，避免浅色状态栏图标落在纸白面板上。
 
-- **默认主题与升级展示**：仅在 `CHRISTMAS_EVENT_ENABLED=true` 时启用。关闭后不写入节日默认值或展示版本，已有偏好继续生效。开启时，全新安装（引导未完成）时在启动首帧前把持久化默认值写为游戏画框 + 经典 MD + 主题色调 `#B38327`（`SHOWCASE_THEME_COLOR_HEX`），用户可随时在设置中切换并保存。
+- **默认主题与升级展示**：由构建配置 `HOLIDAY_LAUNCH_THEME` 控制，当前仅圣诞活动启用。元旦活动仅更改桌面名称和默认入口图标。关闭后不写入节日默认值或展示版本，已有偏好继续生效。开启时，全新安装（引导未完成）时在启动首帧前把持久化默认值写为游戏画框 + 经典 MD + 主题色调 `#B38327`（`SHOWCASE_THEME_COLOR_HEX`），用户可随时在设置中切换并保存。
   存量用户升级后首次启动（未记录版本或当前版本号高于 `last_started_version_code`）仅在进程内临时覆盖为游戏画框 + 经典 MD + 主题色调 `#B38327`，
   不改写磁盘上的 `appearance_style` / `nav_style` / `theme_color` 原值；下次冷启动自动恢复原配置，用户主动切换外观、导航或调色时立即保存其选择并解除对应覆盖。
   该判定在 `MainActivity` / `AppScreenActivity` 首帧前经 `AppSettingsStore.initUpdateShowcase` 完成，纯函数 `launchThemePolicy` 有 JVM 单测。

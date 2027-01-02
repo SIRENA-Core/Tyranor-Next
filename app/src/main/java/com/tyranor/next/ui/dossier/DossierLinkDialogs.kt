@@ -48,6 +48,7 @@ import com.tyranor.next.ui.common.AppRadioRow
 import com.tyranor.next.ui.common.AppInputField
 import com.tyranor.next.ui.common.DialogActionButton
 import com.tyranor.next.ui.common.DialogActionRole
+import com.tyranor.next.ui.common.gameEngineDisplayName
 import com.tyranor.next.ui.common.NoIndication
 import com.tyranor.next.ui.common.dialogListHeight
 import com.tyranor.next.ui.common.motion.BlurCrossfade
@@ -141,7 +142,7 @@ internal fun DossierGamePickDialog(
                         AppNavItem(
                             title = game.libraryTitle(),
                             titleMaxLines = 2,
-                            summary = dossierEngineName(game.engine),
+                            summary = gameEngineDisplayName(game),
                             leadingIcon = R.drawable.ic_game,
                             indication = null,
                             onClick = { onPick(game) },

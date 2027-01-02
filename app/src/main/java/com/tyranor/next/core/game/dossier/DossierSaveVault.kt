@@ -111,6 +111,9 @@ internal class DossierSaveVault(private val bases: List<File>) {
 
     private fun versionsDirectory(dossierId: String, source: File) = File(home(baseOf(source), dossierId), VERSIONS)
 
+    /** Creates a new empty slot directory (for callers that populate it themselves). */
+    fun newSlotFor(dossierId: String, engine: String, source: File): File = newSlot(dossierId, engine, source)
+
     private fun newSlot(dossierId: String, engine: String, source: File): File {
         require(engine.matches(ID)) { "Invalid engine name" }
         val next = (saves(dossierId).mapNotNull { it.slot.name.substringAfterLast('-').toIntOrNull() }.maxOrNull() ?: 0) + 1

@@ -11,9 +11,9 @@ class VerifyEngineIntegrationRegression {
     static void main(String[] args) {
         Map<String, Closure> cases = [
             'complete debug catalog, manifest, Gradle map and native source pass': { Fixture fixture ->
-                assert fixture.catalog.routes.size() == 29
+                assert fixture.catalog.routes.size() == 30
                 assert fixture.catalog.auxiliary.size() == 3
-                assert fixture.catalog.packs.size() == 10
+                assert fixture.catalog.packs.size() == 11
                 fixture.verify()
             },
             'release variant uses the same catalog and reports its own variant name': { Fixture fixture ->
@@ -35,6 +35,13 @@ class VerifyEngineIntegrationRegression {
                     ['XSYS35', 'XSYS4']
                 assert fixture.catalog.routes.findAll { 'ocs2' in it.packs }.collect { it.engine } ==
                     ['CATSYSTEM2']
+                fixture.verify()
+            },
+            'MKXP_Z route binds the built-in mkxp-z host and mkxp pack': { Fixture fixture ->
+                def route = fixture.route('MKXP_Z')
+                assert route.activity == 'com.core.mkxp.MkxpActivity'
+                assert route.process == ':mkxp'
+                assert route.packs == ['mkxp']
                 fixture.verify()
             },
             'CATSYSTEM2 route binds the built-in OCS2 host and ocs2 pack': { Fixture fixture ->
@@ -634,6 +641,8 @@ class VerifyEngineIntegrationRegression {
                  process: ':systemnnn', role: 'GAME', packs: ['systemnnn']],
                 [engine: 'CATSYSTEM2', version: null, activity: 'com.core.ocs2.Ocs2Activity',
                  process: ':ocs2', role: 'GAME', packs: ['ocs2']],
+                [engine: 'MKXP_Z', version: null, activity: 'com.core.mkxp.MkxpActivity',
+                 process: ':mkxp', role: 'GAME', packs: ['mkxp']],
             ]
         }
 
@@ -649,6 +658,7 @@ class VerifyEngineIntegrationRegression {
                 systemnnn: ['libsystemnnn.so'],
                 sena: ['libsena.so'],
                 ocs2: ['libcs2_player_android.so', 'libc++_shared.so'],
+                mkxp: ['libmkxp-z.so', 'libSDL2_mkxp.so', 'libc++_shared.so'],
             ]
         }
 
@@ -675,6 +685,7 @@ class VerifyEngineIntegrationRegression {
                 systemnnn: 'PACK_SYSTEMNNN',
                 sena: 'PACK_SENA',
                 ocs2: 'PACK_OCS2',
+                mkxp: 'PACK_MKXP',
             ]
             StringBuilder source = new StringBuilder()
             source << 'package com.core.nativeplugin\n\nobject NativeRuntimePack {\n'

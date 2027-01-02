@@ -75,6 +75,15 @@ internal object GameOverridePartitions {
     const val KEY_RPG_WINDOW_SIZE = "rpg_window_size"
     const val KEY_RPG_SPEED_UP = "rpg_speed_up"
     const val KEY_RPG_FONT_SCALE = "rpg_font_scale"
+    // mkxp-z 新内核已验证的单游戏覆盖键（与 PerGameSettingsStore.F_MKXP_* 字面量锚定）
+    const val KEY_MKXP_SMOOTH_SCALING = "mkxp_smooth_scaling"
+    const val KEY_MKXP_VSYNC = "mkxp_vsync"
+    const val KEY_MKXP_FRAME_SKIP = "mkxp_frame_skip"
+    const val KEY_MKXP_PATH_CACHE = "mkxp_path_cache"
+    const val KEY_MKXP_DEBUG = "mkxp_debug"
+    const val KEY_MKXP_CUSTOM_FONT = "mkxp_custom_font"
+    const val KEY_MKXP_WINDOW_SIZE = "mkxp_window_size"
+    const val KEY_MKXP_FONT_SCALE = "mkxp_font_scale"
     const val KEY_TY_SCOPED = "ty_scoped"
     // Winlator 无独立分区：单游戏运行模式与覆盖参数随 tyrano 分区持久化，
     // 全部显式建模，避免未来收紧分区时靠「未识别键兜底」静默丢键。
@@ -247,6 +256,8 @@ internal object GameOverridePartitions {
         KEY_RPG_CHEATS, KEY_RPG_USE_CJK_FONT, KEY_RPG_ENABLE_POSTLOAD_SCRIPTS,
         KEY_RPG_CUSTOM_FONT, KEY_RPG_VERTICAL_SCREEN_ALIGN, KEY_RPG_WINDOW_SIZE,
         KEY_RPG_SPEED_UP, KEY_RPG_FONT_SCALE,
+        KEY_MKXP_SMOOTH_SCALING, KEY_MKXP_VSYNC, KEY_MKXP_FRAME_SKIP, KEY_MKXP_PATH_CACHE,
+        KEY_MKXP_DEBUG, KEY_MKXP_CUSTOM_FONT, KEY_MKXP_WINDOW_SIZE, KEY_MKXP_FONT_SCALE,
         KEY_SOFTPAL_GRAPHICS,
         KEY_ETHORNELL_GRAPHICS,
         KEY_FVP_GRAPHICS,

@@ -33,9 +33,12 @@ import kotlin.math.roundToInt
  * **几何边界**追加给已有 target——AOSP `ViewGroup.dispatchTouchEvent` 的 pointer-down 分支里，
  * 新指针若落在某个已有 target 的子 View 边界内，直接 `newTouchTarget.pointerIdBits |=
  * idBitsToAssign; break;`，**不征求该子 View 的 onTouchEvent 返回值**；本 View 铺满全屏，
- * 于是「按住方向键 + 另一指点屏幕交互」的那根手指被本 View 收下（不产生任何输入，游戏收不到）。
- * 因此「游戏侧手势在先、再按按键」「已放行的手指之后第二指点画面」正常，反方向失效。
- * 真修需改交互结构（自定义根 ViewGroup 逐指针重定向 / 按键层不铺满），见设计文档 §10。
+ * 于是「按住方向键 + 另一指点屏幕交互」的那根手指被本 View 收下。宿主提供
+ * [Listener.onPointerPassThrough] 时，本 View 仅在确实已接管手势（`ownsGesture`）时把
+ * 未命中按键层的新指针转发给下层（避免框架继续分发造成双份触摸）；未提供转发或无主机的
+ * 编辑场景下仍会被静默收下。因此「游戏侧手势在先、再按按键」「已放行的手指之后第二指点画面」
+ * 正常；反方向在宿主未接转发时失效。真修需改交互结构（自定义根 ViewGroup 逐指针重定向 /
+ * 按键层不铺满），见设计文档 §10。
  */
 class VirtualPadView(
     context: Context,
@@ -82,6 +85,14 @@ class VirtualPadView(
         fun onSelectionChanged(info: SelectionInfo?)
         fun onProfileCommitted(profile: PadProfile)
         fun onPadVisibilityChanged(visible: Boolean)
+
+        /**
+         * Called for a pointer that did not hit any pad element while another
+         * pointer already owns this full-screen view. Returning true means the
+         * host forwarded the pointer to the game surface (see the class KDoc
+         * known limitation).
+         */
+        fun onPointerPassThrough(pointerId: Int, x: Float, y: Float): Boolean = false
     }
 
     var listener: Listener? = null
@@ -130,6 +141,16 @@ class VirtualPadView(
 
     private val pointerLedger = PointerLedger()
     private var dirPointerId = -1
+
+    /**
+     * 本 View 是否已成为当前手势的 touch target（首个 ACTION_DOWN 被本 View 消费）。
+     *
+     * 只有本 View 已经是 target 时，ViewGroup 才会把后续指针按几何边界直接追加给本 View
+     * 而不询问返回值；此时未命中按键层的指针才需要经 onPointerPassThrough 转发给下层。
+     * 若本 View 尚未接管手势，未命中的指针会由 ViewGroup 继续分发给下层（SDLSurface 等），
+     * 这里再转发就会造成双份触摸事件。
+     */
+    private var ownsGesture = false
 
     private var fabPointerId = -1
     private var fabMoved = false
@@ -385,6 +406,7 @@ class VirtualPadView(
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                     resetFabGesture()
                     releaseAllPointers()
+                    ownsGesture = false
                 }
                 if (event.actionMasked == MotionEvent.ACTION_DOWN && fabRect.contains(x, y)) {
                     fabPointerId = pointerId
@@ -394,20 +416,32 @@ class VirtualPadView(
                     fabGrabDx = x - fabRect.centerX()
                     fabGrabDy = y - fabRect.centerY()
                     handler.postDelayed(fabLongPress, FAB_LONG_PRESS_MS)
+                    ownsGesture = true
                     return true
                 }
                 if (!padVisible) {
                     // 隐藏时只有 FAB 参与（且仅由 ACTION_DOWN 起手）：其余指针一律放行。
-                    // 本 View 铺满全屏且在上层，未命中时返回 false 才能让下层拿到这根手指。
+                    // 本 View 铺满全屏且在上层，未命中时返回 false 才能让下层拿到这根手指；
+                    // 若本 View 已接管手势（例如刚点了 FAB 显示/隐藏），后续未命中指针
+                    // 才会被追加给本 View，此时转发给下层。
+                    if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && ownsGesture) {
+                        listener?.onPointerPassThrough(pointerId, x, y)
+                    }
                     return false
                 }
-                // 未命中按键层元素：尝试放行**该指针**给下层（WebView / 虚拟鼠标层）。
-                // 生效条件：本 View 此刻还不是 touch target（`newTouchTarget == null` 且
-                // `mFirstTouchTarget` 里没有本 View），框架才会征求 onTouchEvent 的返回值。
-                // 若本 View 已被先落下的手指接管，新指针会由 ViewGroup 按几何边界直接追加给
-                // 本 View（铺满全屏 → 必然命中），这里的 return false 不会被咨询，那根手指会
-                // 被本 View 静默收下（不产生输入）——此限制见类 KDoc 与设计文档 §10。
-                val element = hitTest(x, y) ?: return false
+                // 未命中按键层元素：放行给下层（WebView / 虚拟鼠标层 / SDLSurface）。
+                // 若本 View 尚未接管手势，返回 false 后框架会继续把该指针分发给下层，
+                // 不能再转发（否则下层与 native 注入各收一次）；若本 View 已被先落下的
+                // 手指接管，新指针会由 ViewGroup 直接追加给本 View（铺满全屏 → 必然命中），
+                // 这里的 return false 不会被咨询，只能经 onPointerPassThrough 显式转发。
+                val element = hitTest(x, y)
+                if (element == null) {
+                    if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN && ownsGesture) {
+                        listener?.onPointerPassThrough(pointerId, x, y)
+                    }
+                    return false
+                }
+                ownsGesture = true
                 if (element.isDirection) {
                     if (dirPointerId != -1) return true
                     dirPointerId = pointerId
@@ -449,6 +483,7 @@ class VirtualPadView(
             MotionEvent.ACTION_UP -> {
                 finishFabGesture(event.getPointerId(event.actionIndex))
                 releasePointers(event, event.actionIndex)
+                ownsGesture = false
                 return true
             }
 
@@ -457,12 +492,14 @@ class VirtualPadView(
                 // 420ms 后在用户已松手的情况下被动进入编辑态
                 finishFabGesture(event.getPointerId(event.actionIndex))
                 releasePointers(event, event.actionIndex)
+                if (event.getPointerCount() <= 1) ownsGesture = false
                 return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
                 resetFabGesture()
                 releaseAllPointers()
+                ownsGesture = false
                 return true
             }
         }
@@ -519,6 +556,7 @@ class VirtualPadView(
     private fun releaseAllPointers() {
         pointerLedger.allButtons().forEach { releaseButton(it) }
         pointerLedger.clear()
+        ownsGesture = false
         dirPointerId = -1
         dirKnobDx = 0f
         dirKnobDy = 0f
@@ -1078,10 +1116,18 @@ class VirtualPadView(
             notifySelection()
             invalidate()
         } else {
+            // 非编辑态立即落盘：写盘失败时恢复原布局，避免界面显示默认布局而磁盘仍是旧方案
+            saveFailed = false
             profile = defaults
             rebuild()
             invalidate()
             listener?.onProfileCommitted(defaults)
+            if (saveFailed) {
+                saveFailed = false
+                profile = active
+                rebuild()
+                invalidate()
+            }
         }
     }
 

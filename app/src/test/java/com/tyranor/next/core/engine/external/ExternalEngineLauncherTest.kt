@@ -17,12 +17,12 @@ class ExternalEngineLauncherTest {
         val events = mutableListOf<String>()
         val initialRequest = ExternalEngineLaunchRequest(
             game = ScanGame(
-                title = "RPG Maker Test",
-                uri = "file:///storage/emulated/0/Games/Rpg",
-                engine = EngineType.RPGMAKER,
+                title = "RenPy Test",
+                uri = "file:///storage/emulated/0/Games/RenPy",
+                engine = EngineType.RENPY,
                 launchTarget = "[游戏目录]",
             ),
-            gameDirectoryPath = "/storage/emulated/0/Games/Rpg",
+            gameDirectoryPath = "/storage/emulated/0/Games/RenPy",
             orientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
         )
 

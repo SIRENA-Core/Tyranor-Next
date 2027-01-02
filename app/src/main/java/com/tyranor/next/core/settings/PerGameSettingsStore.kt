@@ -496,14 +496,49 @@ object PerGameSettingsStore {
         update(context, gameId) { put(ONS_KEY, ons) }
     }
 
+    // mkxp-z 新内核单游戏覆盖键（与全局 mkxp_* 键同名，null=跟随全局）
+    const val F_MKXP_SMOOTH_SCALING = "mkxp_smooth_scaling"
+    const val F_MKXP_VSYNC = "mkxp_vsync"
+    const val F_MKXP_FRAME_SKIP = "mkxp_frame_skip"
+    const val F_MKXP_PATH_CACHE = "mkxp_path_cache"
+    const val F_MKXP_DEBUG = "mkxp_debug"
+    const val F_MKXP_CUSTOM_FONT = "mkxp_custom_font"
+    const val F_MKXP_WINDOW_SIZE = "mkxp_window_size"
+    const val F_MKXP_FONT_SCALE = "mkxp_font_scale"
+
+    /**
+     * mkxp-z 新内核单游戏覆盖快照 → 类型化模型（缺失字段=跟随全局）。
+     * 只读取已验证映射的 `mkxp_*` 键；旧 `rpg_*` 单游戏覆盖保持只读，不混入新内核。
+     */
+    fun toMkxpOverride(json: JSONObject?): MkxpOverride? {
+        if (json == null) return null
+        fun boolOrNull(key: String): Boolean? =
+            if (json.has(key) && !json.isNull(key)) json.optBoolean(key) else null
+        fun strOrNull(key: String): String? =
+            if (json.has(key) && !json.isNull(key)) json.optString(key) else null
+        val override = MkxpOverride(
+            smoothScaling = boolOrNull(F_MKXP_SMOOTH_SCALING),
+            vsync = boolOrNull(F_MKXP_VSYNC),
+            frameSkip = boolOrNull(F_MKXP_FRAME_SKIP),
+            pathCache = boolOrNull(F_MKXP_PATH_CACHE),
+            debug = boolOrNull(F_MKXP_DEBUG),
+            customFont = strOrNull(F_MKXP_CUSTOM_FONT),
+            windowSize = strOrNull(F_MKXP_WINDOW_SIZE),
+            fontScale = strOrNull(F_MKXP_FONT_SCALE),
+        )
+        return override.takeIf { it != MkxpOverride() }
+    }
+
     /**
      * RPG Maker RGSS 外置模块覆盖快照 → 类型化模型（缺失字段=跟随全局，
      * 供 [EffectiveEngineSettings.mergeRpgMaker] 使用）。
      */
     fun toRpgMakerOverride(json: JSONObject?): RpgMakerOverride? {
         if (json == null) return null
-        fun boolOrNull(key: String): Boolean? = if (json.has(key)) json.optBoolean(key) else null
-        fun strOrNull(key: String): String? = if (json.has(key)) json.optString(key) else null
+        fun boolOrNull(key: String): Boolean? =
+            if (json.has(key) && !json.isNull(key)) json.optBoolean(key) else null
+        fun strOrNull(key: String): String? =
+            if (json.has(key) && !json.isNull(key)) json.optString(key) else null
         val override = RpgMakerOverride(
             useRuby18 = boolOrNull(F_RPG_USE_RUBY18),
             debug = boolOrNull(F_RPG_DEBUG),

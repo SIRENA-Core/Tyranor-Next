@@ -98,6 +98,14 @@ internal interface GameLibraryDao {
     @Query("UPDATE games SET last_opened_at = :openedAt, updated_at = :updatedAt WHERE uri = :uri")
     suspend fun updateLastOpened(uri: String, openedAt: Long, updatedAt: Long)
 
+    /** 原地迁移旧引擎枚举名（不删再插、按 URI 保留全部用户元数据）；幂等，仅命中旧值行。 */
+    @Query("UPDATE games SET engine = :newEngine WHERE engine = :oldEngine")
+    suspend fun updateEngineType(oldEngine: String, newEngine: String): Int
+
+    /** 同步迁移识别缓存里的旧引擎枚举名；缓存可重建，命中旧值才更新。 */
+    @Query("UPDATE engine_detection_cache SET engine = :newEngine WHERE engine = :oldEngine")
+    suspend fun updateDetectionEngineType(oldEngine: String, newEngine: String): Int
+
     @Query("UPDATE games SET last_opened_at = 0, updated_at = :updatedAt WHERE uri = :uri AND last_opened_at = :expectedOpenedAt")
     suspend fun clearLastOpenedIfMatches(uri: String, expectedOpenedAt: Long, updatedAt: Long)
 

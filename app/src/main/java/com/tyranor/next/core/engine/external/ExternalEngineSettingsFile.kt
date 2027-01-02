@@ -18,40 +18,32 @@ internal object ExternalEngineSettingsFile {
         file: File,
         settings: JSONObject,
         writable: Boolean = true,
-        required: JSONObject = JSONObject(),
     ): Result = try {
-        reconcileFile(file, settings, writable, required)
+        reconcileFile(file, settings, writable)
     } catch (_: IOException) {
         Result.UNAVAILABLE
     } catch (_: SecurityException) {
         Result.UNAVAILABLE
     }
 
-    private fun reconcileFile(file: File, settings: JSONObject, writable: Boolean, required: JSONObject): Result {
+    private fun reconcileFile(file: File, settings: JSONObject, writable: Boolean): Result {
         val exists = !Files.notExists(file.toPath())
-        if (!exists && required.length() == 0) return Result.READY
-        if (exists && (!file.isFile || file.length() > MAX_CONFIG_FILE_BYTES)) return Result.UNAVAILABLE
+        if (!exists) return Result.READY
+        if (!file.isFile || file.length() > MAX_CONFIG_FILE_BYTES) return Result.UNAVAILABLE
 
-        val current = if (exists) {
-            val text = file.readText()
-            try {
-                JSONObject(text)
-            } catch (_: JSONException) {
-                // The module discards malformed JSON before reading any overrides.
-                return Result.READY
-            }
-        } else {
-            JSONObject()
+        val current = try {
+            JSONObject(file.readText())
+        } catch (_: JSONException) {
+            // The module discards malformed JSON before reading any overrides.
+            return Result.READY
         }
         val conflicting = settings.keys().asSequence().any { key ->
-            (current.has(key) && !matches(current, key, settings.get(key))) ||
-                (required.has(key) && !current.has(key))
+            current.has(key) && !matches(current, key, settings.get(key))
         }
         if (!conflicting) return Result.READY
         if (!writable) return Result.CONFLICT
 
-        val valuesToWrite = if (exists) settings else required
-        for (key in valuesToWrite.keys()) current.put(key, valuesToWrite.get(key))
+        for (key in settings.keys()) current.put(key, settings.get(key))
         val target = file.toPath()
         val parent = target.parent
         Files.createDirectories(parent)

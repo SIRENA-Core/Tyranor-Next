@@ -658,10 +658,15 @@ internal fun yurisCompatOptionsMap(): Map<String, String> = yurisCompatOptions()
 
 // ───────────────────────── RPG Maker RGSS 外置模块 ─────────────────────────
 
-/** 窗口尺寸全为尺寸字面量，无需本地化。 */
 @Composable
 internal fun rpgWindowSizeOptions(): List<Pair<String, String>> =
-    EngineSettingsStore.RPG_WINDOW_SIZES.map { it to it }
+    EngineSettingsStore.RPG_WINDOW_SIZES.map { value ->
+        value to if (value == EngineSettingsStore.RPG_WINDOW_SIZE_AUTO) {
+            stringResource(R.string.engine_settings_rpgm_window_size_auto)
+        } else {
+            value
+        }
+    }
 
 /** 加速倍率 1..9（显示为 Nx，数值本身无语言差异）。 */
 @Composable
@@ -675,11 +680,16 @@ internal fun rpgFontScaleOptions(): List<Pair<String, String>> =
 
 /** 竖屏对齐（插件 MKXPConfiguration 的 verticalScreenAlign 取值）。 */
 @Composable
-internal fun rpgVerticalAlignOptions(): List<Pair<String, String>> = listOf(
-    "top" to stringResource(R.string.engine_settings_rpgm_valign_top),
-    "top-center" to stringResource(R.string.engine_settings_rpgm_valign_top_center),
-    "center" to stringResource(R.string.engine_settings_rpgm_valign_center),
-)
+internal fun rpgVerticalAlignOptions(): List<Pair<String, String>> =
+    EngineSettingsStore.RPG_VERTICAL_ALIGNS.map { value ->
+        value to stringResource(
+            when (value) {
+                "top" -> R.string.engine_settings_rpgm_valign_top
+                "top-center" -> R.string.engine_settings_rpgm_valign_top_center
+                else -> R.string.engine_settings_rpgm_valign_center
+            },
+        )
+    }
 
 @Composable
 internal fun rpgWindowSizeOptionsMap(): Map<String, String> = rpgWindowSizeOptions().toMap()

@@ -70,9 +70,9 @@ class EngineScannerEasyRpgTest {
 
         assertEquals(EngineType.RPG_MV, EngineScanner.detectEngine(mv).engine)
         assertEquals(EngineType.RPG_MZ, EngineScanner.detectEngine(mz).engine)
-        assertEquals(EngineType.RPGMAKER, EngineScanner.detectEngine(xp).engine)
-        assertEquals(EngineType.RPGMAKER, EngineScanner.detectEngine(vx).engine)
-        assertEquals(EngineType.RPGMAKER, EngineScanner.detectEngine(vxAce).engine)
+        assertEquals(EngineType.MKXP_Z, EngineScanner.detectEngine(xp).engine)
+        assertEquals(EngineType.MKXP_Z, EngineScanner.detectEngine(vx).engine)
+        assertEquals(EngineType.MKXP_Z, EngineScanner.detectEngine(vxAce).engine)
     }
 
     @Test

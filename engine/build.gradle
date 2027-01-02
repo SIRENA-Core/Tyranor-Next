@@ -6,6 +6,8 @@ def fetchKrkrWgpu3Runtime = rootProject.tasks.named(
         'fetchKrkrWgpu3Runtime', buildlogic.FetchKrkrWgpu3Runtime)
 def fetchOcs2Runtime = rootProject.tasks.named(
         'fetchOcs2Runtime', buildlogic.FetchOcs2Runtime)
+def generateMkxpRuntimeInfo = rootProject.tasks.named(
+        'generateMkxpRuntimeInfo', buildlogic.GenerateMkxpRuntimeInfo)
 
 def systemnnnPinFile = rootProject.layout.projectDirectory.file('gradle/systemnnn.properties')
 // Resolve through a provider so Gradle configuration cache invalidates when the pin changes.
@@ -113,6 +115,10 @@ androidComponents {
         )
         variant.sources.kotlin?.addGeneratedSourceDirectory(
                 fetchOcs2Runtime,
+                { task -> task.generatedSourceDirectory }
+        )
+        variant.sources.kotlin?.addGeneratedSourceDirectory(
+                generateMkxpRuntimeInfo,
                 { task -> task.generatedSourceDirectory }
         )
     }

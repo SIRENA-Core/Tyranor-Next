@@ -149,9 +149,9 @@ object EffectiveEngineSettings {
     }
 
     /**
-     * RPG Maker RGSS 外置模块全局设置 + 单游戏覆盖合并：
+     * RPG Maker RGSS 全局设置 + 单游戏覆盖合并：
      * 布尔字段「覆盖 ?: 全局」；字符串字段经白名单校验，非法覆盖回退全局。
-     * useRuby18 不做强制改写，由 RpgMakerExternalEngineModule 按 XP 子类型兜底（默认 true）。
+     * 未映射到内置 mkxp-z 的旧字段保留为只读历史值。
      */
     fun mergeRpgMaker(
         global: EngineSettingsStore.RpgMaker,
@@ -190,6 +190,37 @@ object EffectiveEngineSettings {
                 global.speedUp,
                 EngineSettingsStore.RPG_SPEED_UPS,
                 EngineSettingsStore.RPG_SPEED_UP_DEFAULT,
+            ),
+            fontScale = resolveAllowed(
+                override.fontScale,
+                global.fontScale,
+                EngineSettingsStore.RPG_FONT_SCALES,
+                EngineSettingsStore.RPG_FONT_SCALE_DEFAULT,
+            ),
+        )
+    }
+
+    /**
+     * mkxp-z 新内核全局设置 + 单游戏覆盖合并：只合并已验证映射的字段；字符串字段经白名单校验，
+     * 非法覆盖回退全局。未验证的旧 RGSS 覆盖不参与新内核。
+     */
+    fun mergeMkxp(
+        global: EngineSettingsStore.Mkxp,
+        override: MkxpOverride?,
+    ): EngineSettingsStore.Mkxp {
+        if (override == null) return global
+        return global.copy(
+            smoothScaling = resolveBool(override.smoothScaling, global.smoothScaling),
+            vsync = resolveBool(override.vsync, global.vsync),
+            frameSkip = resolveBool(override.frameSkip, global.frameSkip),
+            pathCache = resolveBool(override.pathCache, global.pathCache),
+            debug = resolveBool(override.debug, global.debug),
+            customFont = resolve(override.customFont, global.customFont),
+            windowSize = resolveAllowed(
+                override.windowSize,
+                global.windowSize,
+                EngineSettingsStore.RPG_WINDOW_SIZES,
+                EngineSettingsStore.RPG_WINDOW_SIZE_DEFAULT,
             ),
             fontScale = resolveAllowed(
                 override.fontScale,
@@ -463,6 +494,18 @@ data class RpgMakerOverride(
     val verticalScreenAlign: String? = null,
     val windowSize: String? = null,
     val speedUp: String? = null,
+    val fontScale: String? = null,
+)
+
+/** mkxp-z 新内核单游戏覆盖字段（null = 跟随全局）。 */
+data class MkxpOverride(
+    val smoothScaling: Boolean? = null,
+    val vsync: Boolean? = null,
+    val frameSkip: Boolean? = null,
+    val pathCache: Boolean? = null,
+    val debug: Boolean? = null,
+    val customFont: String? = null,
+    val windowSize: String? = null,
     val fontScale: String? = null,
 )
 

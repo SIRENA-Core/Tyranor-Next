@@ -4,6 +4,7 @@ import android.content.Context
 import com.tyranor.next.core.settings.EasyRpgOverride
 import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.core.settings.ImpactoOverride
+import com.tyranor.next.core.settings.MkxpOverride
 import com.tyranor.next.core.settings.PerGameSettingsStore
 import com.tyranor.next.core.settings.RenPy86Override
 import com.tyranor.next.core.settings.RenPyOverride
@@ -55,6 +56,20 @@ internal fun rpgMakerOverrideWrites(state: RpgMakerOverride?): List<PerGameOverr
         stringWrite(PerGameSettingsStore.F_RPG_WINDOW_SIZE, draft.windowSize),
         stringWrite(PerGameSettingsStore.F_RPG_SPEED_UP, draft.speedUp),
         stringWrite(PerGameSettingsStore.F_RPG_FONT_SCALE, draft.fontScale),
+    )
+}
+
+internal fun mkxpOverrideWrites(state: MkxpOverride?): List<PerGameOverrideWrite> {
+    val draft = currentPerGameDraft(state, MkxpOverride())
+    return listOf(
+        boolWrite(PerGameSettingsStore.F_MKXP_SMOOTH_SCALING, draft.smoothScaling),
+        boolWrite(PerGameSettingsStore.F_MKXP_VSYNC, draft.vsync),
+        boolWrite(PerGameSettingsStore.F_MKXP_FRAME_SKIP, draft.frameSkip),
+        boolWrite(PerGameSettingsStore.F_MKXP_PATH_CACHE, draft.pathCache),
+        boolWrite(PerGameSettingsStore.F_MKXP_DEBUG, draft.debug),
+        stringWrite(PerGameSettingsStore.F_MKXP_CUSTOM_FONT, draft.customFont),
+        stringWrite(PerGameSettingsStore.F_MKXP_WINDOW_SIZE, draft.windowSize),
+        stringWrite(PerGameSettingsStore.F_MKXP_FONT_SCALE, draft.fontScale),
     )
 }
 
@@ -220,6 +235,10 @@ internal fun saveRenPy86Overrides(context: Context, gameId: String, state: RenPy
 
 internal fun saveRpgMakerOverrides(context: Context, gameId: String, state: RpgMakerOverride?) {
     writeOverrideFields(context, gameId, rpgMakerOverrideWrites(state))
+}
+
+internal fun saveMkxpOverrides(context: Context, gameId: String, state: MkxpOverride?) {
+    writeOverrideFields(context, gameId, mkxpOverrideWrites(state))
 }
 
 internal fun saveRuffleOverrides(context: Context, gameId: String, state: RuffleOverride?) {

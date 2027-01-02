@@ -119,6 +119,15 @@ sealed interface LaunchResult {
         /** 已有 SoftPAL 会话。 */
         data object SenaAlreadyRunning : Failure
 
+        /** 已有 mkxp-z 会话。 */
+        data object MkxpAlreadyRunning : Failure
+
+        /** mkxp-z 启动前准备失败；携带类型化原因（文案由 UI 映射）。 */
+        data class MkxpPrepareFailed(
+            val reason: com.tyranor.next.core.engine.mkxp.MkxpPrepareFailure,
+            val validationCode: Int? = null,
+        ) : Failure
+
         /** SoftPAL（sena-rs）：游戏根或固定存档目录不可写。 */
         data object SenaSaveLocationUnavailable : Failure
 

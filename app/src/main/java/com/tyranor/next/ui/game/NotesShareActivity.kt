@@ -196,6 +196,7 @@ import com.tyranor.next.ui.common.motion.BlurCrossfade
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /**
  * 分享：一个单独的二级页面（不在书里）。顶上两栏——「书笺」把书笺做成图片，「游玩数据」把这部游戏的游玩时长做成图片
@@ -332,13 +333,14 @@ private fun NotesShareScreen(game: ScanGame, workOriginal: String?, openTime: Lo
     val sampleNotesBody = stringResource(R.string.game_book_share_sample_notes_body)
     val displayTitle = game.libraryTitle(hideTags = true)
     val original = game.shareSubtitle(displayTitle, workOriginal)
-    val content by remember(game, original, openTime, displayTitle) {
+    val engineName = gameEngineDisplayName(game)
+    val content by remember(game, original, openTime, displayTitle, engineName) {
         derivedStateOf(structuralEqualityPolicy()) {
             val entry = notes
             NotesCardContent(
                 title = displayTitle,
                 original = original,
-                engine = game.engine.displayName,
+                engine = engineName,
                 text = entry?.text.orEmpty(),
                 writtenAt = entry?.updatedAt ?: 0L,
                 reached = entry?.reachedEndings?.values?.sumOf { it.size } ?: 0,

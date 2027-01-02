@@ -9,7 +9,7 @@ data class ExternalEngineLaunchRequest(
     val game: ScanGame,
     val gameDirectoryPath: String,
     val launchTarget: String = game.launchTarget,
-    /** 三级设置合并结果；外置模块按各自协议消费（RPGM 取 rpg 节下发 settings extra）。 */
+    /** 三级设置合并结果；外置模块按各自协议消费。 */
     val resolvedSettings: ResolvedEngineSettings? = null,
     /** 主进程在拉起前判定的具体单向横屏常量（`0` 或 `8`）。 */
     val orientation: Int = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,

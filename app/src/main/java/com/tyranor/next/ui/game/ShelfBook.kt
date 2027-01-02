@@ -210,6 +210,7 @@ import com.tyranor.next.ui.patch.GamePatchDialog
 import com.tyranor.next.ui.patch.KrkrOnlinePatchDialog
 import com.tyranor.next.ui.save.SaveManagementDialog
 import com.tyranor.next.ui.settings.KrkrWgpu3KernelDialog
+import com.tyranor.next.ui.settings.MkxpKernelDialog
 import com.tyranor.next.ui.settings.Ocs2KernelDialog
 import com.tyranor.next.ui.settings.PerGameSettingsDialog
 import kotlinx.coroutines.Dispatchers
@@ -221,6 +222,7 @@ import kotlin.math.PI
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /**
  * 「游戏盒」风格的游戏操作：轻点书架正中那一盒，它被抽出来、飞到眼前、封面绕书脊翻开，书页上是这一部的扉页
@@ -331,10 +333,10 @@ internal fun ShelfOpenBook(
                     GameDetailDestination.EngineSettings ->
                         PerGameSettingsDialog(game = game, onDismiss = { activeDetail = null })
                     GameDetailDestination.KernelUpdate ->
-                        if (game.engine == EngineType.CATSYSTEM2) {
-                            Ocs2KernelDialog(onDismiss = { activeDetail = null })
-                        } else {
-                            KrkrWgpu3KernelDialog(onDismiss = { activeDetail = null })
+                        when (game.engine) {
+                            EngineType.CATSYSTEM2 -> Ocs2KernelDialog(onDismiss = { activeDetail = null })
+                            EngineType.MKXP_Z -> MkxpKernelDialog(onDismiss = { activeDetail = null })
+                            else -> KrkrWgpu3KernelDialog(onDismiss = { activeDetail = null })
                         }
                     null -> Unit
                 }
@@ -1646,7 +1648,7 @@ private fun ShelfBookCover(
                     },
             ) {
                 // 与书架上正面的叠放次序一致：（没有封面时的占位字、）丝带在下，棱边、反光、倒角高光、背光压暗、▶ 依次在上
-                if (face == null) ShelfCoverPlaceholder(game.engine.displayName, heroWidth, Modifier.align(Alignment.Center))
+                if (face == null) ShelfCoverPlaceholder(gameEngineDisplayName(game), heroWidth, Modifier.align(Alignment.Center))
                 if (isShelfLastPlayed(game)) ShelfCoverRibbon(heroWidth, ribbon)
                 Box(
                     Modifier
@@ -1919,7 +1921,7 @@ private fun ShelfBookLeftRunningHead(game: ScanGame, stage: ShelfBookStage, modi
             }
         } else {
             Text(
-                game.engine.displayName,
+                gameEngineDisplayName(game),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = BookSerif),
                 color = SecondaryTextColor,
                 maxLines = 1,
@@ -2309,7 +2311,7 @@ private fun ShelfBookFramedCover(
                 )
                 if (showEngineFooter) {
                     Text(
-                        text = game.engine.displayName,
+                        text = gameEngineDisplayName(game),
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = BookSerif),
                         color = Color.White.copy(alpha = 0.68f),
                         maxLines = 1,
@@ -2369,7 +2371,7 @@ private fun ShelfBookSpreadVerso(
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    game.engine.displayName,
+                    gameEngineDisplayName(game),
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = BookSerif),
                     color = SecondaryTextColor,
                     maxLines = 1,
@@ -3383,7 +3385,7 @@ private fun ShelfBookHalfTitle(
                 Box(Modifier.padding(horizontal = 8.dp).size(3.dp).background(SecondaryTextColor.copy(alpha = 0.6f), CircleShape))
             }
             Text(
-                game.engine.displayName,
+                gameEngineDisplayName(game),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = serif),
                 color = SecondaryTextColor,
                 maxLines = 1,

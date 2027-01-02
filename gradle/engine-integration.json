@@ -237,6 +237,14 @@
       "packs": ["systemnnn"]
     },
     {
+      "engine": "MKXP_Z",
+      "version": null,
+      "activity": "com.core.mkxp.MkxpActivity",
+      "process": ":mkxp",
+      "role": "GAME",
+      "packs": ["mkxp"]
+    },
+    {
       "engine": "CATSYSTEM2",
       "version": null,
       "activity": "com.core.ocs2.Ocs2Activity",
@@ -275,6 +283,7 @@
     "cmvs": ["libcmvs_android.so"],
     "systemnnn": ["libsystemnnn.so"],
     "sena": ["libsena.so"],
-    "ocs2": ["libcs2_player_android.so", "libc++_shared.so"]
+    "ocs2": ["libcs2_player_android.so", "libc++_shared.so"],
+    "mkxp": ["libmkxp-z.so", "libSDL2_mkxp.so", "libc++_shared.so"]
   }
 }

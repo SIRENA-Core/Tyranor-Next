@@ -139,6 +139,7 @@ import com.tyranor.next.ui.main.MainLibraryUiState
 import com.tyranor.next.ui.common.collectSettingAsState
 import com.tyranor.next.ui.common.motion.DelayedProgress
 import kotlinx.coroutines.CancellationException
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /** 非平板布局的最近打开网格：窄屏 10 张，宽屏 15 张。 */
 private const val RECENT_COLUMNS_PORTRAIT = 2
@@ -710,7 +711,7 @@ private fun QuickLaunchCard(
             // 卡片用短名「Switch」，避免「Nintendo Switch」过长
             EngineType.NINTENDO_SWITCH -> stringResource(R.string.engine_name_switch)
             EngineType.RUNTIME_MODULE -> stringResource(R.string.engine_name_runtime_module)
-            else -> game.engine.displayName
+            else -> gameEngineDisplayName(game)
         }
         val cardMaxWidth = maxWidth
         val compact = tabletSlot && cardMaxWidth < 220.dp

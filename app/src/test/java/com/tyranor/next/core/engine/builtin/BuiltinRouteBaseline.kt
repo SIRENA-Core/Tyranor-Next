@@ -48,6 +48,7 @@ internal object BuiltinRouteBaseline {
         BuiltinRouteCase(EngineType.XSYS4, "com.core.xsys4.Xs4Activity", ":xsys4", "xsystem"),
         BuiltinRouteCase(EngineType.SYSTEMNNN, "com.tyranor.runtime.systemnnn.PlayerActivity", ":systemnnn", "systemnnn"),
         BuiltinRouteCase(EngineType.CATSYSTEM2, "com.core.ocs2.Ocs2Activity", ":ocs2", "ocs2"),
+        BuiltinRouteCase(EngineType.MKXP_Z, "com.core.mkxp.MkxpActivity", ":mkxp", "mkxp"),
     )
 
     enum class Role { AUDIT, MANUAL, VIDEO }

@@ -229,7 +229,7 @@ class ExternalEngineModuleRegistryTest {
         assertSame(RenPyExternalEngineModule, ExternalEngineModuleRegistry.resolveModule(EngineType.RENPY, null))
         assertSame(RenPyExternalEngineModule, ExternalEngineModuleRegistry.resolveModule(EngineType.RENPY, "unknown"))
         // 其余引擎返回其唯一模块，忽略版本
-        assertSame(RpgMakerExternalEngineModule, ExternalEngineModuleRegistry.resolveModule(EngineType.RPGMAKER, EngineSettingsStore.RENPY_77))
+        assertNull(ExternalEngineModuleRegistry.resolveModule(EngineType.RPGMAKER, EngineSettingsStore.RENPY_77))
         assertNull(ExternalEngineModuleRegistry.resolveModule(EngineType.KIRIKIRI))
     }
 
@@ -289,17 +289,32 @@ class ExternalEngineModuleRegistryTest {
     }
 
     @Test
-    fun resolvesRpgMakerByEngineAndAliases() {
-        assertSame(RpgMakerExternalEngineModule, ExternalEngineModuleRegistry.moduleForEngine(EngineType.RPGMAKER))
-        assertSame(RpgMakerExternalEngineModule, ExternalEngineModuleRegistry.moduleForAlias("internal.rpgmaker"))
-        assertSame(RpgMakerExternalEngineModule, ExternalEngineModuleRegistry.moduleForAlias("internal.rpgmxp"))
-        assertSame(RpgMakerExternalEngineModule, ExternalEngineModuleRegistry.moduleForAlias("internal.rpgmvx"))
-        assertSame(RpgMakerExternalEngineModule, ExternalEngineModuleRegistry.moduleForAlias("internal.rpgmvxace"))
-        assertSame(RpgMakerExternalEngineModule, ExternalEngineModuleRegistry.moduleForAlias("internal.mkxp-z"))
-        assertSame(RpgMakerExternalEngineModule, ExternalEngineModuleRegistry.moduleForAlias(RpgMakerExternalEngineModule.packageName))
-        assertTrue(ExternalEngineModuleRegistry.isExternalEngine(EngineType.RPGMAKER))
-        assertTrue(RpgMakerExternalEngineModule.installUrl.orEmpty().endsWith("/RPGM-Plugin.apk"))
-        assertFalse(RpgMakerExternalEngineModule.launchEntryIsFile)
+    fun rpgMakerRgssIsNoLongerAnExternalModule() {
+        // 第 7 项：JoiPlay RPGM 产品链路移除，RGSS 只由内置 mkxp-z 承载。
+        assertNull(ExternalEngineModuleRegistry.moduleForEngine(EngineType.RPGMAKER))
+        assertNull(ExternalEngineModuleRegistry.resolveModule(EngineType.RPGMAKER))
+        assertFalse(ExternalEngineModuleRegistry.isExternalEngine(EngineType.RPGMAKER))
+        assertNull(ExternalEngineModuleRegistry.moduleForAlias("internal.rpgmaker"))
+        assertNull(ExternalEngineModuleRegistry.moduleForAlias("internal.rpgmxp"))
+        assertNull(ExternalEngineModuleRegistry.moduleForAlias("internal.rpgmvx"))
+        assertNull(ExternalEngineModuleRegistry.moduleForAlias("internal.rpgmvxace"))
+        assertNull(ExternalEngineModuleRegistry.moduleForAlias("internal.mkxp-z"))
+        assertNull(ExternalEngineModuleRegistry.moduleForAlias("cyou.joiplay.runtime.rpgmaker"))
+        assertFalse(ExternalEngineModuleRegistry.isRegisteredPackage("cyou.joiplay.runtime.rpgmaker"))
+        assertTrue(ExternalEngineModuleRegistry.modules.none { it.engine == EngineType.RPGMAKER })
+        // 第 5 项切换为 EngineType.MKXP_Z 后，同一不变量也适用于新枚举。
+        EngineType.entries.firstOrNull { it.name == "MKXP_Z" }?.let { mkxpZ ->
+            assertNull(ExternalEngineModuleRegistry.moduleForEngine(mkxpZ))
+            assertFalse(ExternalEngineModuleRegistry.isExternalEngine(mkxpZ))
+        }
+        // 其他外置模块保持注册与解析。
+        for (engine in listOf(
+            EngineType.RENPY, EngineType.RUFFLE, EngineType.GODOT3, EngineType.GODOT4,
+            EngineType.IMPACTO, EngineType.EASYRPG, EngineType.SHIINARIO, EngineType.YURIS,
+            EngineType.AGE, EngineType.MINORI,
+        )) {
+            assertTrue("$engine 仍应注册外置模块", ExternalEngineModuleRegistry.isExternalEngine(engine))
+        }
     }
 
     @Test

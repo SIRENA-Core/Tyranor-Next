@@ -185,6 +185,7 @@ import com.tyranor.next.ui.common.privacy.DismissOnAppLockEffect
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /**
  * 书架布局「藏书阁」全员合卷入柜全景模式：
@@ -2322,7 +2323,7 @@ private fun ShelfCatalogCoverFace(
             .shelfCatalogFaceCache(cached),
         contentAlignment = Alignment.Center,
     ) {
-        if (cover == null) ShelfCoverPlaceholder(game.engine.displayName, coverWidth)
+        if (cover == null) ShelfCoverPlaceholder(gameEngineDisplayName(game), coverWidth)
         cover?.let { bitmap ->
             Image(
                 bitmap = bitmap,
@@ -2603,7 +2604,7 @@ private fun ShelfCatalogTroupeBook(
                 if (cover == null) {
                     // 占位字一直保持不透明，由盖在上面的封面陈列层（它自带同一份占位字，大小按封面宽度等比）淡入时自然接棒：
                     // 原来这里的字先淡掉、上面那层的字还没淡进来，字在途中先暗一下再亮起，看起来是突然变了一次
-                    ShelfCoverPlaceholder(game.engine.displayName, coverWidth = layoutCoverW)
+                    ShelfCoverPlaceholder(gameEngineDisplayName(game), coverWidth = layoutCoverW)
                 }
                 cover?.let { bitmap ->
                     Image(

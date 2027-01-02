@@ -4,6 +4,8 @@ import com.tyranor.next.ui.common.libraryTitle
 
 import android.content.Context
 import android.util.Log
+import android.widget.Toast
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
@@ -26,9 +28,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,8 +56,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
-import com.tyranor.next.core.engine.external.RpgMakerRuntimeEnvironment
+import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
+import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
+import com.tyranor.next.core.engine.mkxp.MkxpLegacySaveImport
+import com.tyranor.next.core.engine.mkxp.MkxpLegacySaveImportResult
+import com.tyranor.next.core.engine.mkxp.MkxpLegacySavePreview
+import com.tyranor.next.core.engine.mkxp.MkxpOverlaySaveStore
+import com.tyranor.next.core.engine.mkxp.MkxpPrepareFailure
+import com.tyranor.next.core.engine.mkxp.MkxpLaunchPreparation
+import com.tyranor.next.core.engine.mkxp.MkxpRuntimeEnvironment
 import com.tyranor.next.core.game.launch.EngineLauncher
+import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.save.GameSaveManager
 import com.tyranor.next.core.game.scan.ImpactoGameCatalog
@@ -77,7 +90,7 @@ import com.tyranor.next.core.settings.MinoriSettings
 import com.tyranor.next.core.settings.CmvsProfileIds
 import com.tyranor.next.core.settings.RenPy86Override
 import com.tyranor.next.core.settings.RenPyOverride
-import com.tyranor.next.core.settings.RpgMakerOverride
+import com.tyranor.next.core.settings.MkxpOverride
 import com.tyranor.next.core.settings.RuffleOverride
 import com.tyranor.next.core.settings.ShiinaRioSettings
 import com.tyranor.next.core.settings.WinlatorOverride
@@ -125,7 +138,9 @@ import com.tyranor.next.ui.common.toErrorState
 import com.tyranor.next.ui.runtime.RuntimeModuleSettingsDialog
 import com.tyranor.next.ui.save.description
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -134,6 +149,7 @@ import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /**
  * 单游戏（应用级）引擎设置页。每项基于「覆盖 ?: 全局」，可单独切回“跟随全局”。
@@ -494,8 +510,8 @@ private fun PerGameSettingsView(
     var inputGamepadEnabled by remember {
         mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_INPUT_GAMEPAD_ENABLED))
     }
-    // 「跟随全局」的展示值必须按本游戏引擎取：未显式设置时 MV/MZ 默认开、其余默认关，
-    // 否则这个标签会与游戏内实际是否出现按键层相反
+    // 「跟随全局」的展示值必须按本游戏引擎取：未显式设置时 MV/MZ 与 mkxp-z 默认开、
+    // 其余默认关，否则这个标签会与游戏内实际是否出现按键层相反
     val inputGlobalPad = remember(gid) {
         EngineSettingsStore.isInputPadEnabled(
             ctx,
@@ -579,10 +595,27 @@ private fun PerGameSettingsView(
             saveLocationReady = true
         }
     }
-    var rpgmOverride by remember(gid) {
-        mutableStateOf(PerGameSettingsStore.toRpgMakerOverride(overrideBlob))
+    var mkxpOverride by remember(gid) {
+        mutableStateOf(PerGameSettingsStore.toMkxpOverride(overrideBlob))
     }
-    val rpgm = currentPerGameDraft(rpgmOverride, RpgMakerOverride())
+    val persistedMkxpFont = remember(gid) {
+        PerGameSettingsStore.toMkxpOverride(overrideBlob)?.customFont
+    }
+    // 本页草稿中新导入的私有字体：保存或离开页面时作为清理候选（是否可删由已持久化引用决定）。
+    val mkxpImportedFonts = remember(gid) { mutableStateListOf<String>() }
+    DisposableEffect(ctx, gid) {
+        onDispose {
+            val abandoned = mkxpImportedFonts.toList()
+            if (abandoned.isNotEmpty()) {
+                MkxpRuntimeEnvironment.scheduleImportedFontCleanup(
+                    context = ctx,
+                    candidatePaths = abandoned,
+                    extraKeepPaths = listOfNotNull(persistedMkxpFont),
+                )
+            }
+        }
+    }
+    val mkxp = currentPerGameDraft(mkxpOverride, MkxpOverride())
 
     val scope = rememberCoroutineScope()
     // 单游戏字体：保存选择来源的原始本地路径（不复制），覆盖随「保存」落盘。
@@ -753,18 +786,54 @@ private fun PerGameSettingsView(
             }
         }
     }
-    // RPGM 外置插件读不到 App 私有目录，自定义字体必须落共享存储（见 RpgMakerRuntimeEnvironment）
+    // 新导入字体落应用私有 mkxp_fonts/imported；旧 JoiPlay/fonts 仅只读兼容。
+    // 内置 mkxp-z 启动时复制到应用私有 Fonts 目录；草稿放弃/替换的导入文件按引用清理。
     val rpgFontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val path = runInterruptible(Dispatchers.IO) { RpgMakerRuntimeEnvironment.importCustomFont(ctx, uri) }
-            if (path != null) rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(customFont = path)
+            val path = runInterruptible(Dispatchers.IO) { MkxpRuntimeEnvironment.importCustomFont(ctx, uri) }
+            if (path != null) {
+                mkxpOverride = mkxp.copy(customFont = path)
+                mkxpImportedFonts.add(path)
+            }
             val msg = if (path != null) {
                 R.string.engine_settings_rpgm_custom_font_imported
             } else {
                 R.string.engine_settings_rpgm_custom_font_import_failed
             }
             AppNotice.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 旧外置播放器存档导入：只接收用户选定目录，先预览相对路径与冲突，确认后备份并事务替换上层。
+    var mkxpLegacyPreview by remember(gid) { mutableStateOf<MkxpLegacySavePreview?>(null) }
+    var mkxpLegacyImporting by remember(gid) { mutableStateOf(false) }
+    // Same canonical overlay root as the launch path (URI normalized to the local directory
+    // when resolvable, otherwise trimmed URI / resolved path), so imported saves land in the
+    // overlay the host actually mounts and deletion markers stay consistent.
+    val mkxpLegacyOverlayRoot = remember(gid, ctx) {
+        val dirPath = runCatching {
+            GamePathUtils.resolveLocalDirectory(ctx, gid, allowSafOnly = false)
+        }.getOrNull().orEmpty()
+        MkxpLaunchPreparation.overlayRootFor(ctx.filesDir, MkxpLaunchPreparation.overlayGameKey(gid, dirPath))
+    }
+    val mkxpLegacyTreeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null || mkxpLegacyImporting) return@rememberLauncherForActivityResult
+        scope.launch {
+            mkxpLegacyImporting = true
+            try {
+                val preview = withContext(Dispatchers.IO) {
+                    val local = GamePathUtils.resolveLocalDirectory(ctx, uri.toString(), allowSafOnly = false)
+                    if (local != null) MkxpLegacySaveImport.preview(File(local), MkxpOverlaySaveStore.upperRoot(mkxpLegacyOverlayRoot)) else null
+                }
+                if (preview == null || preview.isEmpty) {
+                    AppNotice.makeText(ctx, R.string.engine_settings_mkxp_legacy_save_empty, Toast.LENGTH_LONG).show()
+                } else {
+                    mkxpLegacyPreview = preview
+                }
+            } finally {
+                mkxpLegacyImporting = false
+            }
         }
     }
 
@@ -818,11 +887,9 @@ private fun PerGameSettingsView(
     val globalImpacto = remember { EngineSettingsStore.loadImpacto(ctx) }
     val globalEasyRpg = remember { EngineSettingsStore.loadEasyRpg(ctx) }
     val globalYuris = remember { EngineSettingsStore.loadYuris(ctx) }
-    val globalRpg = remember { EngineSettingsStore.loadRpgMaker(ctx) }
+    val globalRpg = remember { EngineSettingsStore.loadMkxp(ctx) }
     val rpgWindowMap = rpgWindowSizeOptionsMap()
-    val rpgSpeedUpMap = rpgSpeedUpOptionsMap()
     val rpgFontScaleMap = rpgFontScaleOptionsMap()
-    val rpgVerticalAlignMap = rpgVerticalAlignOptionsMap()
     val krVersionMap = krSelectOptionsMap()
     val krKernelMap = krKernelOptionsMap()
     val krPatchOverlayMap = krPatchOverlayOptionsMap()
@@ -1059,7 +1126,22 @@ private fun PerGameSettingsView(
             InputRemapRepository.setGameProfileIdOverride(ctx, gid, inputProfileOverride)
             inputProfileDirty = false
         }
-        saveRpgMakerOverrides(ctx, gid, rpgmOverride)
+        // mkxp-z 覆盖只写 RGSS 游戏（含旧枚举 RPGMAKER），避免 mkxp_* 键进入其它游戏的覆盖 blob。
+        if (game.engine == EngineType.MKXP_Z || game.engine == EngineType.RPGMAKER) {
+            saveMkxpOverrides(ctx, gid, mkxpOverride)
+            val candidates = buildList {
+                addAll(mkxpImportedFonts)
+                persistedMkxpFont?.takeIf { it != mkxpOverride?.customFont }?.let(::add)
+            }
+            mkxpImportedFonts.clear()
+            if (candidates.isNotEmpty()) {
+                MkxpRuntimeEnvironment.scheduleImportedFontCleanup(
+                    context = ctx,
+                    candidatePaths = candidates,
+                    extraKeepPaths = listOfNotNull(mkxpOverride?.customFont),
+                )
+            }
+        }
         // Ruffle 覆盖只写 Ruffle 游戏：无条件写会把 ruffle_* 键塞进其它游戏的覆盖 blob。
         if (game.engine == EngineType.RUFFLE) {
             saveRuffleOverrides(ctx, gid, ruffleOverride)
@@ -1649,7 +1731,7 @@ private fun PerGameSettingsView(
                                     saveLocation?.let { location ->
                                         // 保存后按新设置重解：说明与路径换成新值时模糊替换（高度弹簧过渡），值未变不播放
                                         BlurCrossfade(
-                                            targetState = location.description(game.engine.displayName) to location.directory?.absolutePath,
+                                            targetState = location.description(gameEngineDisplayName(game)) to location.directory?.absolutePath,
                                             modifier = Modifier.fillMaxWidth(),
                                         ) { (description, path) ->
                                             Column {
@@ -1686,101 +1768,93 @@ private fun PerGameSettingsView(
                             Xs4AdvancedSection(game, xs4Draft.advanced) { xs4Draft.advanced = it }
                         }
                     }
+                    EngineType.MKXP_Z,
                     EngineType.RPGMAKER -> item {
-                        SectionCard("RPG Maker RGSS") {
+                        SectionCard(gameEngineDisplayName(game)) {
                             Text(
                                 stringResource(R.string.engine_settings_rpgmaker_module_description),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                             )
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_use_ruby18), globalRpg.useRuby18, rpgm.useRuby18) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(useRuby18 = it)
+                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_smooth_scaling), globalRpg.smoothScaling, mkxp.smoothScaling) {
+                                mkxpOverride = mkxp.copy(smoothScaling = it)
                             }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_smooth_scaling), globalRpg.smoothScaling, rpgm.smoothScaling) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(smoothScaling = it)
+                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_vsync), globalRpg.vsync, mkxp.vsync) {
+                                mkxpOverride = mkxp.copy(vsync = it)
                             }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_vsync), globalRpg.vsync, rpgm.vsync) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(vsync = it)
-                            }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_frame_skip), globalRpg.frameSkip, rpgm.frameSkip) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(frameSkip = it)
-                            }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_solid_fonts), globalRpg.solidFonts, rpgm.solidFonts) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(solidFonts = it)
+                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_frame_skip), globalRpg.frameSkip, mkxp.frameSkip) {
+                                mkxpOverride = mkxp.copy(frameSkip = it)
                             }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_rpgm_window_size),
                                 rpgWindowMap,
                                 globalRpg.windowSize,
-                                rpgm.windowSize,
-                            ) { rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(windowSize = it) }
-                            OverrideChoice(
-                                stringResource(R.string.engine_settings_rpgm_speed_up),
-                                rpgSpeedUpMap,
-                                globalRpg.speedUp,
-                                rpgm.speedUp,
-                            ) { rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(speedUp = it) }
+                                mkxp.windowSize,
+                            ) { mkxpOverride = mkxp.copy(windowSize = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_rpgm_font_scale),
                                 rpgFontScaleMap,
                                 globalRpg.fontScale,
-                                rpgm.fontScale,
-                            ) { rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(fontScale = it) }
-                            OverrideChoice(
-                                stringResource(R.string.engine_settings_rpgm_vertical_align),
-                                rpgVerticalAlignMap,
-                                globalRpg.verticalScreenAlign,
-                                rpgm.verticalScreenAlign,
-                            ) { rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(verticalScreenAlign = it) }
+                                mkxp.fontScale,
+                            ) { mkxpOverride = mkxp.copy(fontScale = it) }
                             // 「跟随全局」必须删除覆盖键（null）；显式空串表示覆盖为默认字体
-                            val rpgFontValue = rpgm.customFont?.let { path ->
+                            val mkxpFontValue = mkxp.customFont?.let { path ->
                                 if (path.isBlank()) {
                                     stringResource(R.string.engine_settings_rpgm_custom_font_default)
                                 } else {
-                                    RpgMakerRuntimeEnvironment.customFontFileName(path)
+                                    MkxpRuntimeEnvironment.customFontFileName(path)
                                 }
                             } ?: stringResource(
                                 R.string.engine_settings_follow_global_font,
                                 globalRpg.customFont.takeIf { it.isNotBlank() }
-                                    ?.let { RpgMakerRuntimeEnvironment.customFontFileName(it) }
+                                    ?.let { MkxpRuntimeEnvironment.customFontFileName(it) }
                                     ?: stringResource(R.string.engine_settings_rpgm_custom_font_default),
                             )
-                            // 值落定（导入成功 / 切回跟随全局）时整行轻轻弹一下；Box 贴合行尺寸
-                            Box(Modifier.bounceOnChange(rpgFontValue, depth = ROW_SETTLE_DEPTH)) {
-                            FontPreference(
-                                label = stringResource(R.string.engine_settings_rpgm_custom_font),
-                                value = rpgFontValue,
-                                followLabel = stringResource(R.string.engine_settings_follow_global),
-                                onFollow = { rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(customFont = null) },
-                                onPick = { rpgFontLauncher.launch("*/*") },
-                                valueInSummary = true,
+                            Box(Modifier.bounceOnChange(mkxpFontValue, depth = ROW_SETTLE_DEPTH)) {
+                                FontPreference(
+                                    label = stringResource(R.string.engine_settings_rpgm_custom_font),
+                                    value = mkxpFontValue,
+                                    followLabel = stringResource(R.string.engine_settings_follow_global),
+                                    onFollow = { mkxpOverride = mkxp.copy(customFont = null) },
+                                    onPick = { rpgFontLauncher.launch("*/*") },
+                                    valueInSummary = true,
+                                )
+                            }
+                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_debug), globalRpg.debug, mkxp.debug) {
+                                mkxpOverride = mkxp.copy(debug = it)
+                            }
+                            // 输入重映射：mkxp-z 没有原生触控按键映射，虚拟按键默认开启，
+                            // 逐游戏可跟随全局或单独开关；方案与手柄映射与 Web 宿主共用同一套。
+                            OverrideSwitch(
+                                stringResource(R.string.engine_settings_input_pad_title),
+                                inputGlobalPad,
+                                inputPadEnabled,
+                            ) { inputPadEnabled = it }
+                            OverrideSwitch(
+                                stringResource(R.string.engine_settings_input_gamepad_title),
+                                inputGlobalGamepad,
+                                inputGamepadEnabled,
+                            ) { inputGamepadEnabled = it }
+                            InputProfileOverrideRow(
+                                profiles = inputProfiles,
+                                globalId = inputGlobalProfile,
+                                overrideId = inputProfileOverride,
+                                ready = inputProfileReady,
+                                failed = inputProfileLoadFailed,
+                                onSet = { id ->
+                                    inputProfileOverride = id
+                                    inputProfileDirty = true
+                                },
                             )
-                            }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_path_cache), globalRpg.pathCache, rpgm.pathCache) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(pathCache = it)
-                            }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_prebuilt_path_cache), globalRpg.prebuiltPathCache, rpgm.prebuiltPathCache) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(prebuiltPathCache = it)
-                            }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_fast_path_enum), globalRpg.fastPathEnum, rpgm.fastPathEnum) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(fastPathEnum = it)
-                            }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_copy_text), globalRpg.copyText, rpgm.copyText) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(copyText = it)
-                            }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_cheats), globalRpg.cheats, rpgm.cheats) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(cheats = it)
-                            }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_use_cjk_font), globalRpg.useCJKFont, rpgm.useCJKFont) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(useCJKFont = it)
-                            }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_postload_scripts), globalRpg.enablePostloadScripts, rpgm.enablePostloadScripts) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(enablePostloadScripts = it)
-                            }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_debug), globalRpg.debug, rpgm.debug) {
-                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(debug = it)
-                            }
+                            ArrowPreference(
+                                title = stringResource(R.string.engine_settings_mkxp_legacy_save_title),
+                                summary = stringResource(R.string.engine_settings_mkxp_legacy_save_summary),
+                                onClick = {
+                                    if (!mkxpLegacyImporting) mkxpLegacyTreeLauncher.launch(null)
+                                },
+                                enabled = !mkxpLegacyImporting,
+                            )
                         }
                     }
                     EngineType.RPG_MV, EngineType.RPG_MZ -> item {
@@ -1801,7 +1875,7 @@ private fun PerGameSettingsView(
                         } else {
                             effectiveVersion == EngineSettingsStore.RPG_MZ_V2
                         }
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             OverrideChoice(stringResource(R.string.engine_settings_engine_version), versionMap, globalVersion, overrideVersion) { v ->
                                 if (isMv) rpgMvVersion = v else rpgMzVersion = v
                             }
@@ -1859,7 +1933,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.SYSTEMNNN -> item(key = if (motionEnhanced) "systemNnn" else null) {
-                        SectionCard(game.engine.displayName, modifier = listItemMotion(enabled = motionEnhanced)) {
+                        SectionCard(gameEngineDisplayName(game), modifier = listItemMotion(enabled = motionEnhanced)) {
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_systemnnn_fullscreen),
                                 EngineSettingsStore.isSystemNnnFullscreen(ctx),
@@ -1892,7 +1966,7 @@ private fun PerGameSettingsView(
                     }
                     EngineType.RUNTIME_MODULE -> item {
                         // 入口对运行时模块隐藏；分支仅为 when 完备性，保留只读说明。
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             Text(
                                 stringResource(R.string.engine_settings_runtime_module_hint),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -1909,7 +1983,7 @@ private fun PerGameSettingsView(
                             if (game.engine == EngineType.UNKNOWN) {
                                 stringResource(R.string.engine_name_web)
                             } else {
-                                game.engine.displayName
+                                gameEngineDisplayName(game)
                             },
                         ) {
                             OverrideSwitch(stringResource(R.string.engine_settings_external_network), globalTyExternal, tyExternal) { tyExternal = it }
@@ -1953,7 +2027,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.PSP -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_ppsspp_version_title),
                                 ppssppVersionMap,
@@ -1969,7 +2043,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.NINTENDO_SWITCH -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             Text(
                                 stringResource(R.string.engine_settings_external_emulator_hint),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -2050,7 +2124,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.IMPACTO -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_impacto_swap_confirm_cancel),
                                 globalImpacto.swapConfirmCancel,
@@ -2123,7 +2197,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.EASYRPG -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_easyrpg_scaling),
                                 easyRpgScalingMap,
@@ -2239,7 +2313,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.YURIS -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             OverrideText(
                                 label = stringResource(R.string.engine_settings_yuris_fps),
                                 globalValue = stringResource(
@@ -2371,7 +2445,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.AI5WIN -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             Text(
                                 stringResource(R.string.engine_settings_ai5win_hint),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -2391,7 +2465,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.ANDROID_APP -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             Text(
                                 stringResource(R.string.engine_settings_android_hint),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -2628,6 +2702,137 @@ private fun PerGameSettingsView(
                     role = DialogActionRole.Primary,
                     closeBeforeClick = true,
                 ) { artPatchResult = null },
+            ),
+        )
+    }
+
+    mkxpLegacyPreview?.let { preview ->
+        val conflictCount = preview.conflictCount
+        val legacyImportedMessage = stringResource(R.string.engine_settings_mkxp_legacy_save_imported)
+        val legacyFailedMessage = stringResource(R.string.engine_settings_mkxp_legacy_save_failed)
+        AppAlertDialog(
+            onDismissRequest = { if (!mkxpLegacyImporting) mkxpLegacyPreview = null },
+            title = {
+                Text(
+                    stringResource(R.string.engine_settings_mkxp_legacy_save_preview_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        stringResource(
+                            R.string.engine_settings_mkxp_legacy_save_preview_summary,
+                            preview.entries.size,
+                            conflictCount,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        stringResource(R.string.engine_settings_mkxp_legacy_save_compat_note),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    preview.entries.take(8).forEach { entry ->
+                        Text(
+                            if (entry.conflictsWithUpper) "! ${entry.relativePath}" else entry.relativePath,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (entry.conflictsWithUpper) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (preview.entries.size > 8) {
+                        Text(
+                            stringResource(
+                                R.string.engine_settings_mkxp_legacy_save_more,
+                                preview.entries.size - 8,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (preview.rejected.isNotEmpty()) {
+                        Text(
+                            stringResource(
+                                R.string.engine_settings_mkxp_legacy_save_rejected,
+                                preview.rejected.size,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            actions = listOf(
+                DialogActionButton(
+                    text = stringResource(R.string.common_confirm),
+                    role = DialogActionRole.Primary,
+                    enabled = !mkxpLegacyImporting,
+                ) {
+                    if (mkxpLegacyImporting) return@DialogActionButton
+                    val confirmed = preview
+                    mkxpLegacyImporting = true
+                    scope.launch {
+                        try {
+                            // Cancellation propagates into commit (checkCancelled) so leaving the
+                            // screen rolls the upper layer back instead of half-importing.
+                            // CancellationException is rethrown untouched (never shown as failure).
+                            val result = withContext(Dispatchers.IO) {
+                                if (confirmed == null) {
+                                    MkxpLegacySaveImportResult.Rejected(com.tyranor.next.core.engine.mkxp.MkxpLegacySaveRejection.EmptySelection)
+                                } else {
+                                    val caller = coroutineContext[Job]
+                                    val checkCancelled: () -> Unit = {
+                                        if (caller?.isActive == false) throw CancellationException("cancelled")
+                                    }
+                                    try {
+                                        GameSaveManager(ctx).withManualSaveAccess(game, GameSaveManager.ManualSaveOperation.IMPORT_LEGACY) {
+                                            GameSaveManager(ctx).mkxpImportLegacyFolder(
+                                                game,
+                                                confirmed,
+                                                checkCancelled = checkCancelled,
+                                            )
+                                        }
+                                    } catch (failure: com.tyranor.next.core.game.save.GameSaveException) {
+                                        MkxpLegacySaveImportResult.Rejected(
+                                            com.tyranor.next.core.engine.mkxp.MkxpLegacySaveRejection.IoFailed(
+                                                failure.code.name,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            mkxpLegacyPreview = null
+                            val imported = result is MkxpLegacySaveImportResult.Imported
+                            val message = when (result) {
+                                is MkxpLegacySaveImportResult.Imported ->
+                                    legacyImportedMessage.format(result.copied, result.replaced)
+                                is MkxpLegacySaveImportResult.Rejected -> legacyFailedMessage
+                            }
+                            AppNotice.makeText(
+                                ctx, message, Toast.LENGTH_LONG,
+                                if (imported) AppNotice.Kind.Success else AppNotice.Kind.Failure,
+                            ).show()
+                        } catch (cancelled: CancellationException) {
+                            // Cancelled while importing: commit already restored the upper layer.
+                            mkxpLegacyPreview = null
+                            AppNotice.makeText(
+                                ctx,
+                                R.string.engine_settings_mkxp_legacy_save_cancelled,
+                                Toast.LENGTH_LONG,
+                                AppNotice.Kind.Info,
+                            ).show()
+                            throw cancelled
+                        } finally {
+                            mkxpLegacyImporting = false
+                        }
+                    }
+                },
+                DialogActionButton(
+                    text = stringResource(R.string.common_cancel),
+                    role = DialogActionRole.Cancel,
+                    enabled = !mkxpLegacyImporting,
+                ) { if (!mkxpLegacyImporting) mkxpLegacyPreview = null },
             ),
         )
     }
@@ -3068,7 +3273,7 @@ private fun Xs4SettingsSection(
                 saveLocation?.let { location ->
                     // 保存后按新设置重解：说明与路径换成新值时模糊替换（高度弹簧过渡），值未变不播放
                     BlurCrossfade(
-                        targetState = location.description(game.engine.displayName) to location.directory?.absolutePath,
+                        targetState = location.description(gameEngineDisplayName(game)) to location.directory?.absolutePath,
                         modifier = Modifier.fillMaxWidth(),
                     ) { (description, path) ->
                         Column {

@@ -1,6 +1,7 @@
 package com.tyranor.next.core.engine.external
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,6 +54,12 @@ class ExternalEngineManifestQueriesTest {
     @Test
     fun yurisHostPackageIsDeclared() {
         assertTrue(YurisHostContract.PACKAGE in declaredQueryPackages())
+    }
+
+    @Test
+    fun removedJoiPlayRpgMakerPackageIsNotQueried() {
+        // 第 7 项删除 JoiPlay RPGM 产品链路后，清单不得再声明其包可见性。
+        assertFalse("cyou.joiplay.runtime.rpgmaker" in declaredQueryPackages())
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.tyranor.next.core.game.scan
 
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
 import com.tyranor.next.core.game.model.ScanGame
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -39,7 +40,7 @@ class GameRecordCodecTest {
         val embedded = game.copy(title = "A\rB", metadataTitle = "C\rD")
         val rows = listOf(embedded, game)
         assertEquals(rows, GameRecordCodec.parse(GameRecordCodec.serialize(rows)))
-        val legacy = GameRecordCodec.serializeGame(embedded).substringBeforeLast('\u0001')
+        val legacy = GameRecordCodec.serializeGame(embedded).substringBeforeLast('\u0001').substringBeforeLast('\u0001')
         val imported = GameRecordCodec.parse(legacy).single()
         assertEquals(embedded.title, imported.titles.legacy)
         assertEquals(embedded.metadataTitle, imported.metadataTitle)
@@ -134,6 +135,21 @@ class GameRecordCodecTest {
         assertEquals("4154", parsed.bangumiId)
         assertEquals("hkn-77", parsed.hikarinagiId)
         assertNull(parsed.nextmoeId)
+    }
+
+    @Test
+    fun detectedRgssVersionRoundTripsAndLegacyLinesLeaveItNull() {
+        val rgss = game.copy(
+            engine = EngineType.MKXP_Z,
+            launchTarget = "Game.rgss3a",
+            detectedRgssVersion = MkxpRgssVersion.RGSS3,
+        )
+        val parsed = GameRecordCodec.parse(GameRecordCodec.serialize(listOf(rgss))).single()
+        assertEquals(MkxpRgssVersion.RGSS3, parsed.detectedRgssVersion)
+        // 旧 17 字段行没有第 18 槽位：版本提示为 null，展示时回退到启动目标后缀。
+        val legacy = listOf("T", "/u", "MKXP_Z", "Game.rgss3a", "", "", "", "", "0", "", "", "", "", "", "", "", "")
+            .joinToString("\u0001")
+        assertNull(GameRecordCodec.parse(legacy).single().detectedRgssVersion)
     }
 
     @Test

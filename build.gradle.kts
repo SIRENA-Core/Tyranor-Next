@@ -32,3 +32,11 @@ tasks.register<buildlogic.FetchOcs2Runtime>("fetchOcs2Runtime") {
     githubToken.set(providers.environmentVariable("OCS2_GITHUB_TOKEN"))
     outputs.upToDateWhen { false }
 }
+
+tasks.register<buildlogic.GenerateMkxpRuntimeInfo>("generateMkxpRuntimeInfo") {
+    group = "build setup"
+    description = "Reads the bundled mkxp-z runtime identity from provenance into MkxpRuntimeInfo.kt."
+    provenanceFile.set(layout.projectDirectory.file("engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json"))
+    generatedSourceDirectory.set(layout.buildDirectory.dir("generated/mkxp-runtime"))
+    outputs.upToDateWhen { false }
+}

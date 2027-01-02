@@ -65,6 +65,42 @@ class HomePageMigrationSettingsTest {
     }
 
     @Test
+    fun emptyRenameMigrationDoesNotSkipOnboardingOrEnableHome() {
+        val engine = MemoryPreferences()
+        val context = MigrationContext(
+            MemoryPreferences().preferences,
+            mapOf(AppStorageNames.ENGINE_PREFS to engine.preferences),
+            File(temp.root, "missing.db"),
+        )
+        PrefsRenameMigration.migrate(context)
+        assertTrue(engine.disk.isNotEmpty())
+        AppSettingsStore.initializeOnboarding(context)
+        AppSettingsStore.prepareHomePageEnabled(context)
+        assertFalse(AppSettingsStore.isOnboardingCompleted(context))
+        assertFalse(AppSettingsStore.homePageEnabledState.value)
+        AppSettingsStore.initHomePageEnabled(context)
+        assertFalse(AppSettingsStore.isHomePageEnabled(context))
+    }
+
+    @Test
+    fun migrationMarkersDoNotHideRealEnginePreferences() {
+        for (existing in listOf(false, true)) {
+            val keys = mutableMapOf("mkxp_legacy_settings_migrated" to true)
+            if (existing) keys["legacy_setting"] = false
+            val context = MigrationContext(
+                MemoryPreferences().preferences,
+                mapOf(AppStorageNames.ENGINE_PREFS to MemoryPreferences(keys).preferences),
+                File(temp.newFolder(), "missing.db"),
+            )
+            PrefsRenameMigration.migrate(context)
+            AppSettingsStore.initializeOnboarding(context)
+            assertEquals(existing, AppSettingsStore.isOnboardingCompleted(context))
+            assertEquals(existing, AppSettingsStore.isHomePageEnabled(context))
+            AppSettingsStore.resetOnboardingForTests()
+        }
+    }
+
+    @Test
     fun freshInstallPersistsFalseEvenAfterSubsequentSettingsWrites() {
         val appSettings = MemoryPreferences(dropAsyncWrites = true)
         val context = MigrationContext(

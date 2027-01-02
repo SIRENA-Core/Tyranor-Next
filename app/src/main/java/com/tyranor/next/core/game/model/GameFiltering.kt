@@ -1,6 +1,7 @@
 package com.tyranor.next.core.game.model
 
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.legacyRgssType
 
 /** 游戏库排序与筛选条件的持久化取值。 */
 internal object GameFilterOptions {
@@ -15,6 +16,8 @@ internal object GameFilterOptions {
 
     fun normalizeEngineFilter(value: String?): String {
         val name = value?.trim()
+        // 旧 RGSS 筛选值（RPGMAKER）统一归一为新枚举名，避免升级后筛选条件失效。
+        legacyRgssType(name.orEmpty())?.let { return it.name }
         return EngineType.entries.firstOrNull { it.name == name }?.name ?: GAME_FILTER_ENGINE_ALL
     }
 }

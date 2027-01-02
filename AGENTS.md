@@ -83,6 +83,10 @@ Windows PowerShell 使用 `./gradlew.bat`；Linux/macOS 使用 `./gradlew`。Pyt
 - 发版规则（issue #79）：只修改 `app/build.gradle.kts` 的 `appVersionName`；`versionCode` 由 `versionCodeOf()` 自动推导
   （`major*1_000_000 + minor*1_000 + patch`，minor/patch 必须 < 1000），禁止手写或回退 `versionCode`。
   beta-release workflow 会前置校验 versionCode 严格递增，并在构建后核对 APK 实际 versionCode（不一致即失败）。
+- 调试包标识：默认 Debug 包 applicationId 为 `com.tyranor.next.debug`，版本名为 `<发版号>-g<短提交>[-dirty]`
+  （工作区有未提交的受跟踪改动时带 `-dirty`），版本码仍取 `appVersionCode`，可与正式包共存安装。
+  用 `TYRANOR_APPLICATION_ID` 指定隔离包时只跳过 `.debug` 包名后缀（版本名仍带提交标记），
+  既有设备验收命令与包名保持不变。
 
 ## 按改动范围阅读规范
 
@@ -190,7 +194,7 @@ Windows PowerShell 使用 `./gradlew.bat`；Linux/macOS 使用 `./gradlew`。Pyt
 
 - 插件 zip 生成到 `app/build/generated/assets/nativeplugins`（未压缩 zip 容器再压成 `<engine>.zip.xz`，减小 APK 体积）。禁止在 app 与 engine 两边手工维护同一份二进制或共享脚本；插件源合并通过 `DuplicatesStrategy.FAIL` 拒绝重名，脚本单一源归属仍需评审检查。
 
-- 大体积引擎运行库（当前 10 个 pack：siglus / fvp / ethornell / krkrwgpu3 / ijk / xsystem / cmvs / systemnnn / sena / ocs2，分别对应 `libsiglus.so`、`librfvp.so`、`libethornell.so`、`libkrkrwgpu3.so`、IJK 三件套、System35/4 + `libSDL2x.so`、`libcmvs_android.so`、`libsystemnnn.so`、`libsena.so`、`libcs2_player_android.so` + `libc++_shared.so`）随 APK 的运行库包分发。除从上游构建的 Siglus 共用运行库、[构建时自动解析最新 Release 下载的 krkrwgpu3 单库](docs/standards/build-and-release.md#krkrwgpu3-运行库)、[SystemNNN 单库](docs/standards/build-and-release.md#systemnnn-运行库)和 [ocs2 运行库分片](docs/standards/build-and-release.md#ocs2-运行库)外，输入来自 `engine/src/main/jniLibs`。Gradle 打成 `app/build/generated/assets/engine-runtime/<pack>.zip.xz`，首次启动对应引擎时由 `com.core.nativeplugin.NativeRuntimePack` 解压到 `files/engine_runtime/<pack>/`（krkrwgpu3、SystemNNN 与 ocs2 的 stamp 含运行库 SHA-256，准备阶段按摘要复核解压缓存），JNI 桥按绝对路径 dlopen（IJK 走 `IjkRuntime` 的 `IjkLibLoader`）。新增此类运行库时须同步 `NativeRuntimePack` 的分片常量与 `app/build.gradle.kts` 的 `bundledEngineRuntimePacks`（两处 id 与库名保持一致）；`packaging.jniLibs.excludes` 由该清单自动推导，不要再手写。
+- 大体积引擎运行库（当前 11 个 pack：siglus / fvp / ethornell / krkrwgpu3 / ijk / xsystem / cmvs / systemnnn / sena / mkxp / ocs2，分别对应 `libsiglus.so`、`librfvp.so`、`libethornell.so`、`libkrkrwgpu3.so`、IJK 三件套、System35/4 + `libSDL2x.so`、`libcmvs_android.so`、`libsystemnnn.so`、`libsena.so`、`libmkxp-z.so` + `libSDL2_mkxp.so` + `libc++_shared.so`、`libcs2_player_android.so` + `libc++_shared.so`；`mkxp` 与 `ocs2` 各自独立解压，不按文件名跨包去重）随 APK 的运行库包分发。除从上游构建的 Siglus 共用运行库、[构建时自动解析最新 Release 下载的 krkrwgpu3 单库](docs/standards/build-and-release.md#krkrwgpu3-运行库)、[SystemNNN 单库](docs/standards/build-and-release.md#systemnnn-运行库)和 [ocs2 运行库分片](docs/standards/build-and-release.md#ocs2-运行库)外，输入来自 `engine/src/main/jniLibs`。Gradle 打成 `app/build/generated/assets/engine-runtime/<pack>.zip.xz`，首次启动对应引擎时由 `com.core.nativeplugin.NativeRuntimePack` 解压到 `files/engine_runtime/<pack>/`（krkrwgpu3、SystemNNN、mkxp 与 ocs2 的 stamp 含运行库 SHA-256，准备阶段按摘要复核解压缓存；mkxp 主库可经 `MkxpKernelStore` 独立切换），JNI 桥按绝对路径 dlopen（IJK 走 `IjkRuntime` 的 `IjkLibLoader`）。新增此类运行库时须同步 `NativeRuntimePack` 的分片常量与 `app/build.gradle.kts` 的 `bundledEngineRuntimePacks`（两处 id 与库名保持一致）；`packaging.jniLibs.excludes` 由该清单自动推导，不要再手写。
 
 - 原生运行库通常是已提交的预编译 `.so`；普通 Gradle 构建只编 JNI 桥，不重建全部运行时。Siglus 共用运行库的本地产物准备见 [构建说明](engine/patches/siglus/README.md)。更新运行库时必须同步来源、校验记录、许可证与设备验收证据，详见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 

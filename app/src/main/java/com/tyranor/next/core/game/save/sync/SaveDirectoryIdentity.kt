@@ -59,6 +59,13 @@ internal fun restoresInterruptedImportOnLaunch(engine: EngineType): Boolean =
 /** 启动前须确认物理目录、恢复交换并持久化运行标记。其他宿主保留既有交接策略。 */
 internal fun requiresPhysicalSaveHandoff(engine: EngineType): Boolean = engine == EngineType.MAJIRO
 
+/** 内置 mkxp-z 宿主写入每游戏私有覆盖层，入口与导出/导入/同步必须共享同一目录门禁。 */
+internal fun usesWriteOverlaySaves(engine: EngineType): Boolean =
+    engine == EngineType.MKXP_Z || engine == EngineType.RPGMAKER
+
+/** 运行在独立 :mkxp 进程的内置宿主；存档操作必须等该进程确认结束。 */
+internal fun requiresBuiltinHostExitEvidence(engine: EngineType): Boolean = usesWriteOverlaySaves(engine)
+
 internal fun missingRequiredSaveKey(engine: EngineType, key: String?): Boolean =
     requiresPhysicalSaveHandoff(engine) && key == null
 
@@ -84,6 +91,7 @@ internal fun requiresSaveDirectoryLaunchAdmission(
     webDavEnabled: Boolean,
     sdkInt: Int = Build.VERSION.SDK_INT,
 ): Boolean = engine == EngineType.XSYS4 ||
+    usesWriteOverlaySaves(engine) ||
     requiresExternalSaveExitConfirmation(engine, sdkInt) ||
     webDavEnabled
 

@@ -29,6 +29,7 @@ class BuiltinIntegrationTest {
         "systemnnn" to listOf("libsystemnnn.so"),
         "sena" to listOf("libsena.so"),
         "ocs2" to listOf("libcs2_player_android.so", "libc++_shared.so"),
+        "mkxp" to listOf("libmkxp-z.so", "libSDL2_mkxp.so", "libc++_shared.so"),
     )
     private val appDir = if (File("app/build.gradle.kts").isFile) File("app") else File(".")
     private val android = "http://schemas.android.com/apk/res/android"
@@ -83,7 +84,7 @@ class BuiltinIntegrationTest {
         }
 
         val routes = catalog.getJSONArray("routes")
-        assertEquals(29, routes.length())
+        assertEquals(30, routes.length())
         val routeEngines = mutableSetOf<EngineType>()
         val referencedPacks = mutableSetOf<String>()
         for (index in 0 until routes.length()) {
@@ -101,7 +102,7 @@ class BuiltinIntegrationTest {
             referencedPacks += packIds
             verifyRouteIdentity(route, plan, engine, label)
         }
-        assertEquals("covered built-in engines", 20, routeEngines.size)
+        assertEquals("covered built-in engines", 21, routeEngines.size)
         assertEquals("referenced runtime packs", libraries.keys, referencedPacks)
 
         val auxiliary = catalog.getJSONArray("auxiliary")

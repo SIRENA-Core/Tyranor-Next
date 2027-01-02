@@ -144,6 +144,13 @@ import com.tyranor.next.core.game.launch.EngineLauncher
 import com.tyranor.next.core.game.manual.AndroidAppGames
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.mkxp.MkxpLaunchPreparation
+import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
+import com.tyranor.next.core.engine.mkxp.RtpStatus
+import com.tyranor.next.ui.settings.EngineSettingsActivity
+import com.tyranor.next.ui.settings.EngineSettingsKind
+import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
+import java.io.File
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.engine.runtime.RuntimeModuleRegistry
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -157,6 +164,7 @@ import com.tyranor.next.core.engine.external.ExternalModuleAction
 import com.tyranor.next.ui.common.open
 import com.tyranor.next.ui.common.rememberExternalModuleStatuses
 import com.tyranor.next.ui.common.rememberKrkrWgpu3KernelUpdate
+import com.tyranor.next.ui.common.rememberMkxpKernelUpdate
 import com.tyranor.next.ui.common.rememberOcs2KernelUpdate
 import com.tyranor.next.ui.common.summary
 import com.tyranor.next.ui.common.versionSummary
@@ -261,6 +269,7 @@ import com.tyranor.next.ui.common.collectSettingAsState
 import com.tyranor.next.ui.common.notice.NoticeHost
 import com.tyranor.next.ui.common.notice.AppNotice
 import com.tyranor.next.ui.common.motion.DelayedProgress
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /**
  * Connects the latest game library to its content, launch sheet, and card-management dialog.
@@ -1245,6 +1254,13 @@ internal fun GameActions(
         awaitGameActionsFirstFrame()
         true
     }
+    val mkxpKernelUpdate = rememberMkxpKernelUpdate(
+        key = game.uri,
+        enabled = !editingEngineSettings && game.engine == EngineType.MKXP_Z,
+    ) {
+        awaitGameActionsFirstFrame()
+        true
+    }
     LaunchedEffect(game.uri, sheetLifecycleOwner, externalExitRevision) {
         sheetLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
@@ -1415,6 +1431,8 @@ internal fun GameActions(
     }
     // MV/MZ 存档格式转化确认：待转化检测结果 + 已选定的 Artemis 补丁策略（两弹窗串联时保留）
     var rpgSaveDetection by remember(game.uri) { mutableStateOf<RpgSaveFormat.Detection?>(null) }
+    // mkxp-z：启动前缺失 RTP 确认（版本 + 私有目录中的 RtpStatus），确认后继续启动
+    var mkxpMissingRtp by remember(game.uri) { mutableStateOf<Pair<MkxpRgssVersion, RtpStatus>?>(null) }
     var pendingPatchChoice by remember(game.uri) { mutableStateOf<EngineLauncher.ArtemisPatchChoice?>(null) }
     val launchPreparation = remember(game.uri) { GameLaunchPreparation() }
     val batchScrapeRunningMessage = stringResource(R.string.game_batch_scraping_running)
@@ -1468,27 +1486,59 @@ internal fun GameActions(
         }
     }
 
+    /** mkxp-z 启动前检查对应版本 RTP 是否已导入；未导入时弹窗明确提示，避免静默黑屏。 */
+    fun launchWithMkxpRtpGate(patchChoice: EngineLauncher.ArtemisPatchChoice?) {
+        scope.launch {
+            launchPreparation.step {
+                if (game.engine == EngineType.MKXP_Z) {
+                    val inspection = withContext(Dispatchers.IO) {
+                        val dir = runCatching {
+                            com.tyranor.next.core.game.model.GamePathUtils.resolveLocalDirectory(
+                                context, game.uri, allowSafOnly = false,
+                            )
+                        }.getOrNull()?.let(::File)
+                        if (dir == null) {
+                            null
+                        } else {
+                            MkxpLaunchPreparation.inspectRtp(
+                                context,
+                                dir,
+                                EngineLauncher.mkxpMetadataHint(game),
+                            )
+                        }
+                    }
+                    if (inspection != null && inspection.status != RtpStatus.Imported) {
+                        pendingPatchChoice = patchChoice
+                        mkxpMissingRtp = inspection.version to inspection.status
+                        return@step
+                    }
+                }
+                startLaunch(patchChoice)
+            }
+        }
+    }
+
     /** Artemis 选择落地后，再检查 MV/MZ 存档格式；有标准存档则弹窗，否则直接启动。
      *  开启存档互通时跳过弹窗——启动前同步已覆盖其语义。 */
     fun launchWithSaveFormatGate(patchChoice: EngineLauncher.ArtemisPatchChoice?) {
         scope.launch {
             launchPreparation.step {
                 if (EngineLauncher.isRpgSaveInteropEnabled(context, game)) {
-                    startLaunch(patchChoice)
+                    launchWithMkxpRtpGate(patchChoice)
                 } else {
                     val pending = EngineLauncher.rpgSaveFormatPending(context, game)
                     if (pending != null) {
                         pendingPatchChoice = patchChoice
                         rpgSaveDetection = pending
                     } else {
-                        startLaunch(patchChoice)
+                        launchWithMkxpRtpGate(patchChoice)
                     }
                 }
             }
         }
     }
 
-    /** 启动前统一门：先 Artemis 补丁确认，再 MV/MZ 存档格式确认，最后才真正拉起。 */
+    /** 启动前统一门：先 Artemis 补丁确认，再 MV/MZ 存档格式确认，mkxp-z 缺失 RTP 确认，最后才真正拉起。 */
     fun beginLaunch() {
         if (RuntimeModuleBindings.builtInSystemNnn(game).engine == EngineType.SYSTEMNNN) {
             // Neither Artemis nor RPG confirmation applies. Only a live user activation can hand off this launch.
@@ -1497,7 +1547,7 @@ internal fun GameActions(
             }
             return
         }
-        if (showPatchConfirm || rpgSaveDetection != null || !launchPreparation.tryBegin()) return
+        if (showPatchConfirm || rpgSaveDetection != null || mkxpMissingRtp != null || !launchPreparation.tryBegin()) return
         scope.launch {
             launchPreparation.step {
                 if (EngineLauncher.needsArtemisPatchConfirm(context, game)) {
@@ -1506,6 +1556,22 @@ internal fun GameActions(
                     launchWithSaveFormatGate(null)
                 }
             }
+        }
+    }
+
+    /** mkxp-z 缺失 RTP 确认弹窗：去导入打开 mkxp-z 全局设置，仍然启动直接拉起，取消仅关闭。 */
+    fun resolveMissingRtp(choice: MkxpRtpMissingChoice) {
+        if (mkxpMissingRtp == null) return
+        mkxpMissingRtp = null
+        val patchChoice = pendingPatchChoice
+        pendingPatchChoice = null
+        if (choice != MkxpRtpMissingChoice.LAUNCH_ANYWAY) {
+            launchPreparation.finish()
+            if (choice == MkxpRtpMissingChoice.GO_IMPORT) openMkxpGlobalRtpSettings(context)
+            return
+        }
+        scope.launch {
+            launchPreparation.step { startLaunch(patchChoice) }
         }
     }
 
@@ -1536,7 +1602,7 @@ internal fun GameActions(
                     )
                     AppNotice.makeText(context, message, Toast.LENGTH_LONG, AppNotice.Kind.Info).show()
                 }
-                startLaunch(patchChoice)
+                launchWithMkxpRtpGate(patchChoice)
             }
         }
     }
@@ -1567,12 +1633,14 @@ internal fun GameActions(
     val moduleDownloadTitle = stringResource(R.string.engine_module_download_latest)
     val kernelUpdateTitle = stringResource(R.string.krkrwgpu3_kernel_update_action)
     val ocs2KernelUpdateTitle = stringResource(R.string.ocs2_kernel_update_action)
+    val mkxpKernelUpdateTitle = stringResource(R.string.mkxp_kernel_update_action)
     val moduleSummary = moduleStatus.summary()
     val moduleUpdateSummary = moduleStatus?.update?.let {
         stringResource(R.string.engine_module_update_versions, it.installedVersion, it.latestVersion)
     }
     val kernelUpdateSummary = kernelUpdate?.versionSummary(compact = host.presentsDetailsInLeaf)
     val ocs2KernelUpdateSummary = ocs2KernelUpdate?.versionSummary(compact = host.presentsDetailsInLeaf)
+    val mkxpKernelUpdateSummary = mkxpKernelUpdate?.versionSummary(compact = host.presentsDetailsInLeaf)
     val drawerActions = buildList {
         moduleStatus?.failure?.installTarget?.let { target ->
             add(
@@ -1615,6 +1683,18 @@ internal fun GameActions(
                     key = "ocs2_kernel_update",
                     title = ocs2KernelUpdateTitle,
                     summary = ocs2KernelUpdateSummary,
+                    iconTint = drawerPrimaryColor,
+                    kind = GameActionKind.Detail,
+                    onClick = { navigation.openDetail(GameDetailDestination.KernelUpdate) },
+                ),
+            )
+        }
+        if (mkxpKernelUpdate != null) {
+            add(
+                gamePanelUpdateAction(
+                    key = "mkxp_kernel_update",
+                    title = mkxpKernelUpdateTitle,
+                    summary = mkxpKernelUpdateSummary,
                     iconTint = drawerPrimaryColor,
                     kind = GameActionKind.Detail,
                     onClick = { navigation.openDetail(GameDetailDestination.KernelUpdate) },
@@ -1865,6 +1945,14 @@ internal fun GameActions(
         )
     }
 
+    mkxpMissingRtp?.let { (version, status) ->
+        MkxpMissingRtpDialog(
+            version = version,
+            status = status,
+            onChoice = { choice -> resolveMissingRtp(choice) },
+        )
+    }
+
     launchError?.let { state ->
         LaunchErrorDialog(state = state, onDismiss = { launchError = null })
     }
@@ -1877,6 +1965,14 @@ internal fun GameActions(
         )
     }
 
+}
+
+/** Opens the mkxp-z global settings page so the user can import the matching RTP. */
+internal fun openMkxpGlobalRtpSettings(context: Context) {
+    startActivityWithPageTransition(
+        context,
+        EngineSettingsActivity.createIntent(context, EngineSettingsKind.MKXP_Z, EngineType.MKXP_Z),
+    )
 }
 
 private fun resolvePlayStatusGates(context: Context, game: ScanGame): List<Boolean> {
@@ -3211,7 +3307,7 @@ internal fun gameCardEngineName(game: ScanGame): String = when (game.engine) {
     EngineType.NINTENDO_SWITCH -> stringResource(R.string.engine_name_switch)
     // 第三方运行时游戏在游戏库中统一用 Plugin 表示引擎；模块名只在「引擎模块管理」页展示。
     EngineType.RUNTIME_MODULE -> stringResource(R.string.engine_name_runtime_module)
-    else -> game.engine.displayName
+    else -> gameEngineDisplayName(game)
 }
 
 /** 无封面占位（Tyranor + 引擎名）：瀑布流、网格与操作抽屉档案卡共用。 */
@@ -3586,6 +3682,7 @@ internal fun EngineType.coverColor(): Color = when (this) {
     EngineType.ONS -> Color(0xFF43A047)
     EngineType.TYRANO -> Color(0xFFC6443C)
     EngineType.RPGMAKER -> Color(0xFF8D6E63)
+    EngineType.MKXP_Z -> Color(0xFF8D6E63)
     EngineType.RPG_MV -> Color(0xFF2E7D6E)
     EngineType.RPG_MZ -> Color(0xFF1976D2)
     EngineType.VN -> Color(0xFF8E5A9E)
@@ -3631,12 +3728,16 @@ internal fun shouldShowPerGameSettings(game: ScanGame): Boolean = when (game.eng
 
 internal fun shouldShowSaveManagement(engine: EngineType, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
     // 支持文件存档的外置引擎与内置引擎共用入口。
+    // 手动添加的类型（PC / 安卓游戏）无统一存档接口，显式排除。
+    // mkxp-z（RGSS）通过内置覆盖层的存档管理入口统一查看/导入/导出/删除。
+    // 旧枚举 RPGMAKER 仅作历史解码输入，不出现在库记录中，保持排除。
     // 安卓游戏与外置模拟器游戏均无统一存档接口。
     (ExternalEngineModuleRegistry.isExternalEngine(engine) &&
         com.tyranor.next.core.game.save.GameSaveManager.supportsFileSaves(engine, sdkInt)) ||
         (!engine.isManual &&
             engine != EngineType.RUNTIME_MODULE &&
             engine != EngineType.UNKNOWN &&
+            engine != EngineType.RPGMAKER &&
             // CatSystem2 由 OCS2 宿主自管 files/ocs2/ 存档，不纳入统一文件存档管理（D4）。
             engine != EngineType.CATSYSTEM2 &&
             (engine != EngineType.ETHORNELL ||

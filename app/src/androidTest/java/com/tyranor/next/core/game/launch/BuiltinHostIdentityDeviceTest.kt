@@ -71,8 +71,9 @@ class BuiltinHostIdentityDeviceTest {
             EngineType.XSYS4 to listOf("xsystem"),
             EngineType.SYSTEMNNN to listOf("systemnnn"),
             EngineType.CATSYSTEM2 to listOf("ocs2"),
+            EngineType.MKXP_Z to listOf("mkxp"),
         )
-        assertEquals(20, expected.size)
+        assertEquals(21, expected.size)
         for ((engine, packs) in expected) {
             val game = ScanGame("Fixture", root.toURI().toString(), engine, "fixture")
             val settings = EngineSettingsResolver.resolve(app, game, root.path)

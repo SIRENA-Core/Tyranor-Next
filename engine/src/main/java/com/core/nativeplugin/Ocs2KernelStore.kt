@@ -193,11 +193,11 @@ object Ocs2KernelStore {
         var committed = false
         fun rollback() {
             for (target in installed.asReversed()) {
-                runCatching { Files.deleteIfExists(target.toPath()) }
+                runCatching { deleteForce(target) }
             }
             for ((target, backup) in movedOld) {
                 runCatching {
-                    Files.deleteIfExists(target.toPath())
+                    deleteForce(target)
                     Files.move(backup.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
             }
@@ -264,12 +264,12 @@ object Ocs2KernelStore {
                 }
             }
         } finally {
-            runCatching { engineTemp?.let { Files.deleteIfExists(it.toPath()) } }
-            runCatching { cxxTemp?.let { Files.deleteIfExists(it.toPath()) } }
-            runCatching { metaTemp?.let { Files.deleteIfExists(it.toPath()) } }
+            runCatching { engineTemp?.let { deleteForce(it) } }
+            runCatching { cxxTemp?.let { deleteForce(it) } }
+            runCatching { metaTemp?.let { deleteForce(it) } }
             if (committed) {
                 for (backup in movedOld.values) {
-                    runCatching { Files.deleteIfExists(backup.toPath()) }
+                    runCatching { deleteForce(backup) }
                 }
             }
             // On failure rollback() moved backups back; if restoring a backup itself failed,
@@ -277,8 +277,10 @@ object Ocs2KernelStore {
         }
     }
 
+    class DownloadCancelledException : IOException("Download cancelled")
+
     private fun checkCancelled(isCancelled: () -> Boolean) {
-        if (isCancelled()) throw IOException("Download cancelled")
+        if (isCancelled()) throw DownloadCancelledException()
     }
 
     private fun copyFile(source: File, target: File, isCancelled: () -> Boolean) {
@@ -293,6 +295,12 @@ object Ocs2KernelStore {
                 }
             }
         }
+    }
+
+    private fun deleteForce(file: File) {
+        if (!file.exists()) return
+        if (!file.canWrite()) file.setWritable(true, false)
+        Files.deleteIfExists(file.toPath())
     }
 
     private fun moveReplacing(source: File, target: File) {

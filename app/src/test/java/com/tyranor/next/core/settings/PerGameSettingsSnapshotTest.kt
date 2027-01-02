@@ -81,6 +81,7 @@ class PerGameSettingsSnapshotTest {
         PerGameSettingsStore.F_RPG_MZ_VERSION,
         PerGameSettingsStore.F_RPG_EFFEKSEER_MODE,
         PerGameSettingsStore.F_RPG_AUDIO_STREAMING,
+        PerGameSettingsStore.F_RPG_STEAM_COMPAT,
         PerGameSettingsStore.F_INPUT_PAD_ENABLED,
         PerGameSettingsStore.F_INPUT_GAMEPAD_ENABLED,
         PerGameSettingsStore.F_RPG_USE_RUBY18,

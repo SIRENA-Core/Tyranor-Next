@@ -618,6 +618,11 @@ internal fun mergeChangedGameFields(base: ScanGame, before: ScanGame, updated: S
     } else {
         base.detectedRenpyVersion
     },
+    detectedRgssVersion = if (updated.detectedRgssVersion != before.detectedRgssVersion) {
+        updated.detectedRgssVersion
+    } else {
+        base.detectedRgssVersion
+    },
     runtimeModulePackage = if (updated.runtimeModulePackage != before.runtimeModulePackage) {
         updated.runtimeModulePackage
     } else {

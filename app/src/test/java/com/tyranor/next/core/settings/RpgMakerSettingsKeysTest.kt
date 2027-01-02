@@ -41,15 +41,17 @@ class RpgMakerSettingsKeysTest {
         assertEquals(false, d.enablePostloadScripts)
         assertEquals("", d.customFont)
         assertEquals("top-center", d.verticalScreenAlign)
-        assertEquals("640x480", d.windowSize)
+        assertEquals("auto", d.windowSize)
         assertEquals("1", d.speedUp)
         assertEquals("0.75", d.fontScale)
     }
 
     @Test
     fun whitelistNormalizationFallsBackToDefaults() {
-        assertEquals("640x480", EngineSettingsStore.normalizeRpgWindowSize("bogus"))
+        assertEquals("auto", EngineSettingsStore.normalizeRpgWindowSize("bogus"))
         assertEquals("1920x1080", EngineSettingsStore.normalizeRpgWindowSize("1920x1080"))
+        assertEquals("auto", EngineSettingsStore.normalizeRpgWindowSize("auto"))
+        assertEquals("auto", EngineSettingsStore.normalizeLegacyMkxpWindowSize("640x480"))
         assertEquals("1", EngineSettingsStore.normalizeRpgSpeedUp("42"))
         assertEquals("9", EngineSettingsStore.normalizeRpgSpeedUp("9"))
         assertEquals("0.75", EngineSettingsStore.normalizeRpgFontScale("0.73"))
@@ -78,5 +80,22 @@ class RpgMakerSettingsKeysTest {
     fun toRpgMakerOverrideReturnsNullWhenNoFieldPresent() {
         assertNull(PerGameSettingsStore.toRpgMakerOverride(null))
         assertNull(PerGameSettingsStore.toRpgMakerOverride(JSONObject()))
+    }
+
+    @Test
+    fun toRpgMakerOverrideTreatsJsonNullAsFollowGlobal() {
+        val json = JSONObject()
+            .put(PerGameSettingsStore.F_RPG_VSYNC, JSONObject.NULL)
+            .put(PerGameSettingsStore.F_RPG_CUSTOM_FONT, JSONObject.NULL)
+            .put(PerGameSettingsStore.F_RPG_WINDOW_SIZE, JSONObject.NULL)
+        assertNull(PerGameSettingsStore.toRpgMakerOverride(json))
+    }
+
+    @Test
+    fun toRpgMakerOverrideKeepsExplicitFalse() {
+        val json = JSONObject().put(PerGameSettingsStore.F_RPG_VSYNC, false)
+        val override = PerGameSettingsStore.toRpgMakerOverride(json)
+        assertEquals(false, override?.vsync)
+        assertNull(override?.useRuby18)
     }
 }

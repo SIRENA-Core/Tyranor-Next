@@ -46,7 +46,15 @@ public final class SdlMessageBox {
                 boolean cancelable = allowSingleButtonCancel && labels.length == 1;
                 Dialog dialog = KrDialogStyle.createDialog(activity, title, message, null, texts,
                         cancelable, cancelable, (d, index) -> complete(request, ids[index]));
-                request.dialog = dialog;
+                synchronized (this) {
+                    if (pending != request || closed) {
+                        // close() won while the dialog was being created; never show it.
+                        completeLocked(request, DISMISSED);
+                        dialog.dismiss();
+                        return;
+                    }
+                    request.dialog = dialog;
+                }
                 dialog.setOnDismissListener(d -> complete(request, DISMISSED));
                 dialog.setOnKeyListener((d, key, event) -> {
                     int flag = key == KeyEvent.KEYCODE_ENTER ? 1 : key == KeyEvent.KEYCODE_ESCAPE ? 2 : 0;
@@ -64,7 +72,7 @@ public final class SdlMessageBox {
                 dialog.show();
             } catch (RuntimeException e) {
                 Log.w("SdlMessageBox", "Cannot display SDL message box", e);
-                close(request, failureResult);
+                closeOnMain(request, failureResult);
             }
         });
 
@@ -73,7 +81,7 @@ public final class SdlMessageBox {
             return request.result;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            activity.runOnUiThread(() -> close(request, DISMISSED));
+            activity.runOnUiThread(() -> closeOnMain(request, DISMISSED));
             return DISMISSED;
         }
     }
@@ -85,15 +93,33 @@ public final class SdlMessageBox {
             closed = true;
             request = pending;
         }
-        if (request != null) close(request, DISMISSED);
+        if (request == null) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            closeOnMain(request, DISMISSED);
+        } else {
+            activity.runOnUiThread(() -> closeOnMain(request, DISMISSED));
+        }
     }
 
-    private void close(Request request, int result) {
-        complete(request, result);
-        if (request.dialog != null) request.dialog.dismiss();
+    private void closeOnMain(Request request, int result) {
+        Dialog dialog;
+        synchronized (this) {
+            completeLocked(request, result);
+            dialog = request.dialog;
+        }
+        if (dialog != null) {
+            try {
+                dialog.dismiss();
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     private synchronized void complete(Request request, int result) {
+        completeLocked(request, result);
+    }
+
+    private void completeLocked(Request request, int result) {
         if (pending != request) return;
         pending = null;
         request.result = result;

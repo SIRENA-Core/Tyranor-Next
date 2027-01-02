@@ -13,6 +13,8 @@ import com.tyranor.next.core.game.save.RpgSaveSyncState
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipOutputStream
 
 /** 游戏移出库后接管应用内存档与本机历史版本的一方（游戏档案）。 */
 internal interface SaveRetention {
@@ -122,6 +124,8 @@ internal class AndroidSaveSyncEnvironment(private val context: Context) : SaveSy
             manager.withSystemNnnSaveFiles(game, directory) { files ->
                 SaveContentHash.files(directory, files) { job.ensureActive() }
             }
+        } else if (usesWriteOverlaySaves(game.engine)) {
+            manager.mkxpFingerprint(game) { job.ensureActive() }
         } else {
             SaveContentHash.files(directory, manager.listSaveFiles(game, strict = true, expectedDirectory = directory)) {
                 job.ensureActive()
@@ -135,7 +139,16 @@ internal class AndroidSaveSyncEnvironment(private val context: Context) : SaveSy
     override suspend fun export(game: ScanGame, archive: File, activeKey: String) {
         val directory = manager.syncSaveDirectory(game)
         requireSameSaveDirectory(activeKey, saveDirectoryIdentity(game) { directory })
-        manager.exportToZip(game, Uri.fromFile(archive), strict = true, expectedDirectory = directory)
+        if (usesWriteOverlaySaves(game.engine)) {
+            val job = currentCoroutineContext()
+            FileOutputStream(archive).use { output ->
+                ZipOutputStream(output).use { zip ->
+                    manager.mkxpExportArchive(game, zip, directory) { job.ensureActive() }
+                }
+            }
+        } else {
+            manager.exportToZip(game, Uri.fromFile(archive), strict = true, expectedDirectory = directory)
+        }
         requireSameSaveDirectory(activeKey, activeKey(game))
     }
     override suspend fun import(game: ScanGame, archive: File, activeKey: String, committed: () -> Unit) {
@@ -150,9 +163,16 @@ internal class AndroidSaveSyncEnvironment(private val context: Context) : SaveSy
     ) {
         val directory = manager.syncSaveDirectory(game)
         requireSameSaveDirectory(activeKey, saveDirectoryIdentity(game) { directory })
-        manager.importFromZip(game, Uri.fromFile(archive), manualSelection = true,
-            expectedDirectory = directory, expectedRuntimeCapability = expectedRuntimeCapability,
-            onDirectoryCommitted = committed)
+        if (usesWriteOverlaySaves(game.engine)) {
+            val job = currentCoroutineContext()
+            archive.inputStream().use { input ->
+                manager.mkxpImportArchive(game, input, directory, { job.ensureActive() }, committed)
+            }
+        } else {
+            manager.importFromZip(game, Uri.fromFile(archive), manualSelection = true,
+                expectedDirectory = directory, expectedRuntimeCapability = expectedRuntimeCapability,
+                onDirectoryCommitted = committed)
+        }
     }
     override fun completeImport(game: ScanGame) = manager.completePendingVersionImport(game)
     override fun completeImport(game: ScanGame, activeKey: String) {

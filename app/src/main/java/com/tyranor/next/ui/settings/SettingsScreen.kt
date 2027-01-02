@@ -950,6 +950,14 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
         SystemNnnSettingsScreen()
         return
     }
+    if (kind == EngineSettingsKind.RPG_MAKER) {
+        RpgMakerMvMzSettingsScreen()
+        return
+    }
+    if (kind == EngineSettingsKind.MKXP_Z) {
+        MkxpSettingsScreen()
+        return
+    }
     val ctx = LocalContext.current
     val graphicsFamily = kind.graphicsFamily()
     var graphics by remember(kind) {
@@ -990,17 +998,6 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
 
     var tyExternal by remember { mutableStateOf(EngineSettingsStore.isTyranoExternalNetwork(ctx)) }
     var tyScoped by remember { mutableStateOf(EngineSettingsStore.isTyranoScopedSaveDir(ctx)) }
-    var rpgMakerMod by remember { mutableStateOf(EngineSettingsStore.isRpgMakerModEnabled(ctx)) }
-    var rpgLegacyRenderer by remember { mutableStateOf(EngineSettingsStore.isRpgLegacyRenderer(ctx)) }
-    var rpgSaveInterop by remember { mutableStateOf(EngineSettingsStore.isRpgSaveInterop(ctx)) }
-    var rpgMvVersion by remember { mutableStateOf(EngineSettingsStore.getRpgMvEngineVersion(ctx)) }
-    var rpgMzVersion by remember { mutableStateOf(EngineSettingsStore.getRpgMzEngineVersion(ctx)) }
-    // MZ（TynMZ-0.2）专有：只在 MZ 版本选中 v2 时可操作（见下方 RPG Maker 卡片的可见性判定）
-    var rpgEffekseerMode by remember { mutableStateOf(EngineSettingsStore.getRpgEffekseerMode(ctx)) }
-    var rpgAudioStreaming by remember { mutableStateOf(EngineSettingsStore.isRpgAudioStreaming(ctx)) }
-    // MV/MZ 通用：Steam 客户端兼容（默认关，宿主只对 v2 会话注入兼容层）
-    var rpgSteamCompat by remember { mutableStateOf(EngineSettingsStore.isRpgSteamCompat(ctx)) }
-    var rpg by remember { mutableStateOf(EngineSettingsStore.loadRpgMaker(ctx)) }
     var renpyVersion by remember { mutableStateOf(EngineSettingsStore.getRenpyVersion(ctx)) }
     var renpy by remember { mutableStateOf(EngineSettingsStore.loadRenPy(ctx)) }
     var renpy86 by remember { mutableStateOf(EngineSettingsStore.loadRenPy86(ctx)) }
@@ -1136,20 +1133,6 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 EngineSettingsStore.setWebShellPort(ctx, webShellPort)
             }
 
-            EngineSettingsKind.RPG_MAKER -> {
-                EngineSettingsStore.setTyranoExternalNetwork(ctx, tyExternal)
-                EngineSettingsStore.setTyranoScopedSaveDir(ctx, tyScoped)
-                EngineSettingsStore.setRpgMakerModEnabled(ctx, rpgMakerMod)
-                EngineSettingsStore.setRpgLegacyRenderer(ctx, rpgLegacyRenderer)
-                EngineSettingsStore.setRpgSaveInterop(ctx, rpgSaveInterop)
-                EngineSettingsStore.setRpgMvEngineVersion(ctx, rpgMvVersion)
-                EngineSettingsStore.setRpgMzEngineVersion(ctx, rpgMzVersion)
-                EngineSettingsStore.setRpgEffekseerMode(ctx, rpgEffekseerMode)
-                EngineSettingsStore.setRpgAudioStreaming(ctx, rpgAudioStreaming)
-                EngineSettingsStore.setRpgSteamCompat(ctx, rpgSteamCompat)
-                EngineSettingsStore.saveRpgMaker(ctx, rpg)
-            }
-
             EngineSettingsKind.RENPY -> {
                 EngineSettingsStore.setRenpyVersion(ctx, renpyVersion)
                 EngineSettingsStore.saveRenPy(ctx, renpy)
@@ -1189,7 +1172,8 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
             EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN, EngineSettingsKind.OCS2,
             // SoftPAL 走独立设置页（SoftpalSettingsScreen），不经过本页保存模型
             EngineSettingsKind.SOFTPAL,
-            EngineSettingsKind.GODOT3, EngineSettingsKind.GODOT4 -> Unit
+            EngineSettingsKind.GODOT3, EngineSettingsKind.GODOT4,
+            EngineSettingsKind.RPG_MAKER, EngineSettingsKind.MKXP_Z -> Unit
         }
     }
 
@@ -1218,8 +1202,7 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 krSwCompress, krOglCompress, krMem, krTexsize, krAccurate, krFps, isWgpu3, krIs134,
                 krVCursorScale, krMenuOpa, krPatchOverlayMode,
                 ons, artKernel, artVersion, artPatch, artResolution, artSideCut, artSurfaceCache,
-                artFontCache, artPowerSaving, tyExternal, tyScoped, rpgMakerMod, rpgLegacyRenderer, rpgSaveInterop, rpgSteamCompat, rpgMvVersion, rpgMzVersion,
-                rpgEffekseerMode, rpgAudioStreaming, rpg, renpyVersion, renpy, renpy86, siglusLanguage, fbNls,
+                artFontCache, artPowerSaving, tyExternal, tyScoped, renpyVersion, renpy, renpy86, siglusLanguage, fbNls,
                 fvpNls, fvpSystemFont, fvpTextHidpi, fvpFont,
                 xs35Scoped, xs35Renderer, xs35IntegerScale, xs35MuteUnfocus,
                 xs4Scoped, xs4Encoding, xs4FontGothic, xs4FontMincho, xs4Joypad, xs4MsgskipDelay,
@@ -1262,15 +1245,6 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 onArtPowerSaving = { artPowerSaving = it },
                 onTyExternal = { tyExternal = it },
                 onTyScoped = { tyScoped = it },
-                onRpgMakerMod = { rpgMakerMod = it },
-                onRpgLegacyRenderer = { rpgLegacyRenderer = it },
-                onRpgSaveInterop = { rpgSaveInterop = it },
-                onRpgSteamCompat = { rpgSteamCompat = it },
-                onRpgMvVersion = { rpgMvVersion = it },
-                onRpgMzVersion = { rpgMzVersion = it },
-                onRpgEffekseerMode = { rpgEffekseerMode = it },
-                onRpgAudioStreaming = { rpgAudioStreaming = it },
-                onRpg = { rpg = it },
                 onRenpyVersion = { renpyVersion = it },
                 onRenpy = { renpy = it },
                 onRenpy86 = { renpy86 = it },
@@ -1429,10 +1403,7 @@ private fun LazyListPlaceholder(
     ons: EngineSettingsStore.Ons, artKernel: String, artVersion: String, artPatch: String,
     artResolution: String, artSideCut: String, artSurfaceCache: String, artFontCache: String,
     artPowerSaving: String,
-    tyExternal: Boolean, tyScoped: Boolean, rpgMakerMod: Boolean,
-    rpgLegacyRenderer: Boolean, rpgSaveInterop: Boolean, rpgSteamCompat: Boolean, rpgMvVersion: String, rpgMzVersion: String,
-    rpgEffekseerMode: String, rpgAudioStreaming: Boolean,
-    rpg: EngineSettingsStore.RpgMaker,
+    tyExternal: Boolean, tyScoped: Boolean,
     renpyVersion: String, renpy: EngineSettingsStore.RenPy, renpy86: EngineSettingsStore.RenPy86, siglusLanguage: String,
     fbNls: String,
     fvpNls: String, fvpSystemFont: Boolean, fvpTextHidpi: Boolean, fvpFont: String,
@@ -1459,10 +1430,7 @@ private fun LazyListPlaceholder(
     onArtResolution: (String) -> Unit, onArtSideCut: (String) -> Unit,
     onArtSurfaceCache: (String) -> Unit, onArtFontCache: (String) -> Unit,
     onArtPowerSaving: (String) -> Unit,
-    onTyExternal: (Boolean) -> Unit, onTyScoped: (Boolean) -> Unit, onRpgMakerMod: (Boolean) -> Unit,
-    onRpgLegacyRenderer: (Boolean) -> Unit, onRpgSaveInterop: (Boolean) -> Unit, onRpgSteamCompat: (Boolean) -> Unit, onRpgMvVersion: (String) -> Unit, onRpgMzVersion: (String) -> Unit,
-    onRpgEffekseerMode: (String) -> Unit, onRpgAudioStreaming: (Boolean) -> Unit,
-    onRpg: (EngineSettingsStore.RpgMaker) -> Unit,
+    onTyExternal: (Boolean) -> Unit, onTyScoped: (Boolean) -> Unit,
     onRenpyVersion: (String) -> Unit,
     onRenpy: (EngineSettingsStore.RenPy) -> Unit,
     onRenpy86: (EngineSettingsStore.RenPy86) -> Unit,
@@ -1687,45 +1655,6 @@ private fun LazyListPlaceholder(
                     onValueChange = { onWebShellPort(it.toInt()) },
                 )
             }
-        }
-
-        if (kind == EngineSettingsKind.RPG_MAKER) cardItem {
-            EngineCard("RPG Maker MV/MZ") {
-                SwitchPreference(title = stringResource(R.string.engine_settings_external_network_resources), checked = tyExternal, onCheckedChange = onTyExternal)
-                SwitchPreference(title = stringResource(R.string.engine_settings_scoped_save_dir), checked = tyScoped, onCheckedChange = onTyScoped)
-                SwitchPreference(title = stringResource(R.string.engine_settings_game_modifier), checked = rpgMakerMod, onCheckedChange = onRpgMakerMod)
-                SwitchPreference(title = stringResource(R.string.engine_settings_legacy_renderer), checked = rpgLegacyRenderer, onCheckedChange = onRpgLegacyRenderer)
-                SwitchPreference(title = stringResource(R.string.engine_settings_save_interop), checked = rpgSaveInterop, onCheckedChange = onRpgSaveInterop)
-                // MV/MZ 通用：只有 v2 会话（TynMV-0.2 / TynMZ-0.2）注入兼容层，其余会话不生效。
-                // 始终显示：全局值对「单游戏覆盖选了 v2」的作品仍然生效，隐藏会让这个值无处可改。
-                SwitchPreference(
-                    title = stringResource(R.string.engine_settings_rpg_steam_compat),
-                    summary = stringResource(R.string.engine_settings_rpg_steam_compat_summary),
-                    checked = rpgSteamCompat,
-                    onCheckedChange = onRpgSteamCompat,
-                )
-                DropdownRow(stringResource(R.string.engine_settings_engine_version_mv), rpgMvVersionOptions(), rpgMvVersion, onRpgMvVersion)
-                DropdownRow(stringResource(R.string.engine_settings_engine_version_mz), rpgMzVersionOptions(), rpgMzVersion, onRpgMzVersion)
-                // TynMZ-0.2 专有：两项都只影响 MZ v2 会话，MV 的三条链路不读它们。
-                // 只在选中 MZ v2 时显示——显示在 v0 下面会让人以为对 Tyranor-2.3.4 生效。
-                if (rpgMzVersion == EngineSettingsStore.RPG_MZ_V2) {
-                    DropdownRow(
-                        stringResource(R.string.engine_settings_rpg_effekseer_mode),
-                        rpgEffekseerModeOptions(),
-                        rpgEffekseerMode,
-                        onRpgEffekseerMode,
-                    )
-                    SwitchPreference(
-                        title = stringResource(R.string.engine_settings_rpg_audio_streaming),
-                        checked = rpgAudioStreaming,
-                        onCheckedChange = onRpgAudioStreaming,
-                    )
-                }
-            }
-        }
-
-        if (kind == EngineSettingsKind.RPG_MAKER) cardItem {
-            RpgMakerRgssSettingsCard(settings = rpg, onSettings = onRpg)
         }
 
         if (kind == EngineSettingsKind.RENPY) cardItem {

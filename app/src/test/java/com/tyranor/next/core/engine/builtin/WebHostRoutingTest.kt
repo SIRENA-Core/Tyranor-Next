@@ -50,7 +50,7 @@ class WebHostRoutingTest {
     fun webAdaptersAreMigratedWithLiteralPlansDiscriminatorsAndTypes() {
         for (engine in webEngines) {
             assertTrue("$engine migrated", BuiltinEngineRegistry.migrated.containsKey(engine))
-            assertEquals("all built-in engines migrated", 20, BuiltinEngineRegistry.migrated.size)
+            assertEquals("all built-in engines migrated", 21, BuiltinEngineRegistry.migrated.size)
             assertTrue("$engine adapter", BuiltinEngineRegistry.migrated.getValue(engine) is WebHostAdapter)
         }
         for (route in routes) {

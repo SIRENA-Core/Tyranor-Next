@@ -76,6 +76,8 @@ internal data class BuiltinPrepareResult(
     val failure: LaunchResult.Failure? = null,
     val dispatchToken: String? = null,
     val krSafMirror: KrSafMirror.Prepared? = null,
+    /** mkxp-z 准备结果：只用于本次 Intent 构造，不跨请求缓存。 */
+    val mkxpPrepared: com.tyranor.next.core.engine.mkxp.MkxpPreparedLaunch? = null,
 )
 
 /** 本次启动请求里与存档准备相关的可选项；不同宿主只读取自己需要的字段。 */

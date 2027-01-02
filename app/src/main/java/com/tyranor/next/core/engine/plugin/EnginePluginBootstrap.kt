@@ -100,6 +100,7 @@ object EnginePluginBootstrap {
             EngineType.ETHORNELL,
             EngineType.CMVS,
             EngineType.SOFTPAL,
+            EngineType.MKXP_Z,
             EngineType.YURIS,
             EngineType.CATSYSTEM2,
             EngineType.PC,

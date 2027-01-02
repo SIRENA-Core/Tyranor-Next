@@ -59,18 +59,26 @@ class GameConditionsSettingsTest {
 
     @Test
     fun changingAndRestoringConditionsClearsFocusWithoutAReplacementPageReport() {
-        val values = mutableMapOf<String, String>()
+        val values = mutableMapOf<String, Any?>()
         val preferences = settingsProxy<SharedPreferences> { method, args ->
             when (method) {
                 "getAll" -> values.toMap()
-                "getString" -> values[args[0]] ?: args[1]
+                "getString" -> values[args[0]] as? String ?: args[1]
+                "getBoolean" -> values[args[0]] as? Boolean ?: args[1]
                 "edit" -> {
-                    val changes = mutableMapOf<String, String?>()
+                    val changes = mutableMapOf<String, Any?>()
                     lateinit var editor: SharedPreferences.Editor
                     editor = settingsProxy { operation, parameters ->
                         when (operation) {
                             "putString" -> editor.also { changes[parameters[0] as String] = parameters[1] as String? }
+                            "putBoolean" -> editor.also { changes[parameters[0] as String] = parameters[1] as Boolean }
                             "remove" -> editor.also { changes[parameters[0] as String] = null }
+                            "commit" -> {
+                                changes.forEach { (key, value) ->
+                                    if (value == null) values.remove(key) else values[key] = value
+                                }
+                                true
+                            }
                             "apply" -> changes.forEach { (key, value) ->
                                 if (value == null) values.remove(key) else values[key] = value
                             }

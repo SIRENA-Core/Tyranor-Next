@@ -208,6 +208,20 @@
             <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true" />
         </activity>
 
+        <!-- mkxp-z 内置 RGSS 宿主：独立 org.libsdl.mkxp SDL2 后端与 :mkxp 进程隔离 -->
+        <activity
+            android:name="com.core.mkxp.MkxpActivity"
+            android:exported="false"
+            android:process=":mkxp"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.core.Mkxp"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.Mkxp"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|fontScale|locale|layoutDirection">
+            <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true" />
+        </activity>
+
         <!-- RealLive / AVG32 / UK2（framebuffer 软渲染）宿主：Choreographer 主循环 + Bitmap 呈现 -->
         <activity
             android:name="com.core.games.FramebufferGameActivity"

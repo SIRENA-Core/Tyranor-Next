@@ -8417,7 +8417,6 @@ HSPLcom/tyranor/next/core/engine/external/ExternalEngineModuleRegistry;->**(**)*
 HSPLcom/tyranor/next/core/engine/external/RenPy77ExternalEngineModule;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/RenPyExternalEngineModule;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/RenPyRuntimeModule;->**(**)**
-HSPLcom/tyranor/next/core/engine/external/RpgMakerExternalEngineModule;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/RuffleExternalEngineModule;->**(**)**
 HSPLcom/tyranor/next/core/engine/plugin/EnginePluginBootstrap$EngineSpec;->**(**)**
 HSPLcom/tyranor/next/core/engine/plugin/EnginePluginBootstrap;->**(**)**
@@ -11390,7 +11389,6 @@ HSPLcom/tyranor/next/core/engine/external/GodotExternalEngineModule;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/ImpactoExternalEngineModule;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/RenPy853ExternalEngineModule;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/RenPy86ExternalEngineModule;->**(**)**
-HSPLcom/tyranor/next/core/engine/external/RpgMakerRuntimeEnvironment;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/ShiinaRioExternalEngineModule;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/YurisExternalEngineModule;->**(**)**
 HSPLcom/tyranor/next/core/engine/runtime/RuntimeModuleDescriptor;->**(**)**
@@ -11774,7 +11772,6 @@ HSPLcom/tyranor/next/ui/settings/InputSettingsScreenKt$InputSettingsScreen$impor
 HSPLcom/tyranor/next/ui/settings/PerGameSettingsScreenKt$$ExternalSyntheticLambda256;->**(**)**
 HSPLcom/tyranor/next/ui/settings/PerGameSettingsScreenKt$PerGameSettingsView$commitPerGameSettings$1;->**(**)**
 HSPLcom/tyranor/next/ui/settings/PerGameSettingsScreenKt;->**(**)**
-HSPLcom/tyranor/next/ui/settings/RpgMakerSettingsCardKt$RpgMakerRgssSettingsCard$8$2$1$1$1;->**(**)**
 HSPLcom/tyranor/next/ui/settings/SettingsScreenKt$SettingsScreen$4$1$2$emit$1;->**(**)**
 HSPLcom/tyranor/next/ui/settings/SettingsScreenKt$SettingsScreen$4$1$2;->**(**)**
 HSPLcom/tyranor/next/ui/settings/SettingsScreenKt$SettingsScreen$4$1;->**(**)**

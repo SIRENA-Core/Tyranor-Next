@@ -5,6 +5,8 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
+import com.tyranor.next.core.engine.parseStoredEngineType
 import com.tyranor.next.core.game.model.GameSortKeys
 import com.tyranor.next.core.game.model.GameTitleLanguage
 import com.tyranor.next.core.game.model.GameTitles
@@ -40,6 +42,7 @@ internal data class GameEntity(
     @ColumnInfo(name = "metadata_title") val metadataTitle: String?,
     @ColumnInfo(name = "external_module_alias") val externalModuleAlias: String?,
     @ColumnInfo(name = "detected_renpy_version") val detectedRenpyVersion: String?,
+    @ColumnInfo(name = "detected_rgss_version") val detectedRgssVersion: String?,
     @ColumnInfo(name = "runtime_module_package") val runtimeModulePackage: String?,
     @ColumnInfo(name = "last_opened_at") val lastOpenedAt: Long,
     @ColumnInfo(name = "discovered_at") val discoveredAt: Long,
@@ -55,7 +58,7 @@ internal data class GameEntity(
         title = title,
         titles = GameTitles(customTitle, GameTitleLanguage.parse(titleLanguage), legacyTitle),
         uri = uri,
-        engine = runCatching { EngineType.valueOf(engine) }.getOrDefault(EngineType.UNKNOWN),
+        engine = parseStoredEngineType(engine),
         launchTarget = launchTarget,
         coverUri = coverUri,
         coverSource = coverSource,
@@ -66,6 +69,7 @@ internal data class GameEntity(
         metadataTitle = metadataTitle,
         externalModuleAlias = externalModuleAlias,
         detectedRenpyVersion = detectedRenpyVersion,
+        detectedRgssVersion = detectedRgssVersion?.let { raw -> MkxpRgssVersion.entries.firstOrNull { it.name == raw } },
         runtimeModulePackage = runtimeModulePackage,
         launchFile = launchFile,
         openTime = lastOpenedAt,
@@ -101,6 +105,7 @@ internal data class GameEntity(
             metadataTitle = game.metadataTitle,
             externalModuleAlias = game.externalModuleAlias,
             detectedRenpyVersion = game.detectedRenpyVersion,
+            detectedRgssVersion = game.detectedRgssVersion?.name,
             runtimeModulePackage = game.runtimeModulePackage,
             lastOpenedAt = game.openTime,
             discoveredAt = discoveredAt,

@@ -60,6 +60,7 @@ import com.tyranor.next.ui.common.motion.dissolve
 import com.tyranor.next.ui.common.motion.dissolveTint
 import com.tyranor.next.ui.common.motion.dissolvingGames
 import com.tyranor.next.ui.common.motion.rememberLastNonNull
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /**
  * 游戏页「列表」卡片风格（封面流）：
@@ -206,7 +207,7 @@ private fun CoverFlowCard(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Tyranor", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
             Text(
-                game.engine.displayName,
+                gameEngineDisplayName(game),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White,
                 modifier = Modifier.padding(top = 4.dp),
@@ -232,7 +233,7 @@ private fun CoverFlowCaption(
 ) {
     if (game == null) return
     val displayTitle = game.libraryTitle(hideTitleTag)
-    val caption = stringResource(R.string.game_cover_flow_caption, game.engine.displayName, displayTitle)
+    val caption = stringResource(R.string.game_cover_flow_caption, gameEngineDisplayName(game), displayTitle)
     // 翻到另一张时标题模糊替换
     BlurCrossfade(caption, modifier = modifier, contentAlignment = Alignment.Center) { text ->
         Text(

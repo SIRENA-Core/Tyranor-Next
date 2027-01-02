@@ -188,6 +188,22 @@ object LaunchContract {
      */
     const val RPG_STEAM_COMPAT = "rpgSteamCompat"
 
+    // mkxp-z 内置宿主（com.core.mkxp.MkxpActivity，:mkxp 进程）。
+    const val MKXP_LAUNCH_MODE = "internal.mkxp"
+    const val MKXP_RGSS_MODE = "mkxpRgssMode"
+    const val MKXP_OVERLAY_ROOT = "mkxpOverlayRoot"
+    const val MKXP_RUNTIME_ROOT = "mkxpRuntimeRoot"
+    const val MKXP_RTP_ROOTS = "mkxpRtpRoots"
+    const val MKXP_FONT_ROOTS = "mkxpFontRoots"
+    const val MKXP_PRELOAD_SCRIPTS = "mkxpPreloadScripts"
+    const val MKXP_RUBY_LOADPATHS = "mkxpRubyLoadpaths"
+    const val MKXP_MANAGED_CONFIG = "mkxpManagedConfig"
+    const val MKXP_RUNTIME_PACK_ID = "mkxp"
+    /** 本次准备锁定的内核主库 SHA-256；宿主加载前核对，防止准备与加载之间切换内核。 */
+    const val MKXP_KERNEL_SHA256 = "mkxpKernelSha256"
+    const val MKXP_SDL_LIBRARY_NAME = "libSDL2_mkxp.so"
+    const val MKXP_LIBRARY_NAME = "libmkxp-z.so"
+
     // ---------- Siglus ----------
 
     /** 游戏语言：引擎 GET_LANGUAGE 返回值（auto 时不传，保持引擎默认 JP）。 */

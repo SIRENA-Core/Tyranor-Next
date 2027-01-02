@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "hostApiVersion": 1,
+  "runtimeDataVersion": 1,
+  "overlayFormatVersion": 1,
+  "library": "libmkxp-z.so",
+  "abi": "arm64-v8a",
+  "target": "aarch64-linux-android",
+  "api": 26,
+  "ndk": "30.0.16248370",
+  "upstream_repository": "https://github.com/mkxp-z/mkxp-z",
+  "upstream_commit": "a8f9d9ee331034b7778d0f6c3a5603de8b87388f",
+  "fork_repository": "https://github.com/SIRENA-Core/Tyranor-Next-mkxp",
+  "fork_branch": "tyn",
+  "license": "GPL-2.0-or-later",
+  "license_note": "openssl and extra_shaders are disabled, so the combined runtime stays under GPL-2.0-or-later. The fork retains the upstream COPYING (GNU GPL v2 or later); the upstream README notes that enabling OpenSSL makes the resulting binaries GPLv3.",
+  "build_options": {
+    "default_system": "disabled",
+    "openssl": "disabled",
+    "angle": "disabled",
+    "extra_shaders": "disabled",
+    "use_miniffi": false,
+    "cjk_fallback_font": true,
+    "workdir_current": true,
+    "alsa": "disabled",
+    "jack": "disabled",
+    "oss": "disabled",
+    "pipewire": "disabled",
+    "pulseaudio": "disabled"
+  },
+  "build_command": "WSL/Linux: in the SIRENA-Core/Tyranor-Next-mkxp fork (branch tyn), run android/build-android.sh with ANDROID_NDK_HOME pointing at NDK 30.0.16248370 (Meson cross file android/cross/aarch64-linux-android26.ini, --buildtype=release, -Ddefault_system=disabled -Dopenssl=disabled -Dangle=disabled -Dextra_shaders=disabled -Duse_miniffi=false -Dcjk_fallback_font=true -Dworkdir_current=true -Dalsa=disabled -Djack=disabled -Doss=disabled -Dpipewire=disabled -Dpulseaudio=disabled; meson compile); build libSDL2_mkxp.so from SDL2 2.28.1 with android/sdl2/build-sdl2-android.sh; collect artifacts with android/collect-artifacts.sh and copy the NDK r30 sysroot aarch64-linux-android/libc++_shared.so.",
+  "sha256": "2f09534adc38e9698b42385a79107ce524dc881774cccd4f9178eace803f2949",
+  "size": 21399912,
+  "libraries": [
+    {
+      "name": "libmkxp-z.so",
+      "size": 21399912,
+      "sha256": "2f09534adc38e9698b42385a79107ce524dc881774cccd4f9178eace803f2949"
+    },
+    {
+      "name": "libSDL2_mkxp.so",
+      "size": 1147216,
+      "sha256": "ac14928e2124eb72bfcad09127358068dc3d5157dfa591095fc4275dfd815d2a"
+    },
+    {
+      "name": "libc++_shared.so",
+      "size": 9485032,
+      "sha256": "7466ed097631a564ed6bff0b47768caa76bf03270d2047b5a65c03f497b824df"
+    }
+  ],
+  "needed": {
+    "libmkxp-z.so": [
+      "libSDL2_mkxp.so",
+      "liblog.so",
+      "libandroid.so",
+      "libm.so",
+      "libdl.so",
+      "libc.so"
+    ],
+    "libSDL2_mkxp.so": [
+      "libdl.so",
+      "libGLESv1_CM.so",
+      "libGLESv2.so",
+      "libOpenSLES.so",
+      "liblog.so",
+      "libandroid.so",
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libc++_shared.so": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "load_segment_align": "0x4000"
+}

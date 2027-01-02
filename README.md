@@ -19,7 +19,9 @@
   <img src="screenshots/index2.png" alt="Tyranor Next" width="900" />
 </p>
 
-在「应用设置 → 应用图标」中可选择默认、经典或圣诞。选择圣诞图标不会更改应用名称或主题。
+全新安装首次启动会显示使用引导，默认从游戏页开始。可在「应用设置 → 显示首页」开启首页。
+
+元旦活动期间，桌面显示 Tyranor NewYear，默认图标使用元旦插画。可在「应用设置 → 应用图标」选择默认、经典或圣诞。切换图标不会更改名称或主题。
 
 多种不同风格主题（旧截图，不包含深浅色模式对比与新主题）
 <p align="center">
@@ -52,48 +54,45 @@
 
 ### 引擎与游戏类型
 
-| 游戏类型                 | 典型识别特征                                                              | 运行环境 |
+| 游戏类型 | 典型识别特征 | 运行环境 |
 | -------------------- | ------------------------------------------------------------------- | --- |
-| Kirikiri / Kirikiri2 | `.xp3`、`startup.tjs`                                                | 内置引擎 |
-| ONScripter           | `nscript.dat`、`.nsa`                                                | 内置引擎 |
-| Artemis              | `system.ini`、`.pfs`                                                 | 内置引擎 |
-| SiglusEngine         | `Gameexe.dat`/`Gameexe.ini`、`Scene.pck`（根或 `Data/`）                | 内置引擎 |
-| RealLive             | 有效的 `SEEN.TXT`（检查全部 10,000 个目录项），或 `Gameexe.ini` + 非空 `SEEN####.TXT` | 内置引擎 |
-| AVG32                | `Gameexe.ini` + `SEEN.TXT`（`PACL`）或 `SEEN###.TXT`（`TPC32`）          | 内置引擎 |
-| UK2（PC-98）          | `UK2.CFG`、`*.MES`（`<< UK2 TEXT Ver1.00 >>` 头）                       | 内置引擎 |
-| FVP                  | `*.hcb`/`*.bch` 脚本、`graph.bin`/`voice.bin` 等资源包                   | 内置引擎 |
-| CMVS                 | `data/pack/script.cpz` + `start.ps3/ps2/pss`，或 `data/code/start.ps3` + `main.ps3` 散装脚本布局，可在单游戏引擎设置指定启动配置 | 内置引擎 |
-| System35             | `*.ALD`（`SA.ALD` 等；根目录或 `GAMEDATA/`）、`System39.ain`/`System39.ini`/`*.wai`/`*.bgi`/`*.alk` | 内置引擎 |
-| System4              | `System40.ini` 或 `AliceStart.ini`（根目录；`*.ain` 为辅助特征）                    | 内置引擎 |
-| SystemNNN            | 游戏目录下的 `spt/sys.spt`（不区分大小写）                            | 内置引擎 |
-| Ethornell / BGI      | 根目录的 `system.arc` 或 `system.<语言>.arc` 含 BGI 启动脚本 `ipl._bp` | 内置引擎 |
-| SoftPAL              | `data/archive.dat`；根 `archive.dat`/`Script.src`；根 `data.pac`/`csv.pac` + 根 `koikake.exe`、根 `PAL.dll` 或根下 `dll/Pal.dll`；`File/Text/Mem/Point.dat` 至少三类。已有引擎的判据优先 | 内置引擎 |
-| YU-RIS               | `yscfg.dat`、`pac/*.ypf`、`YS*.DLL`、`.ymv`                          | 外置 APK 引擎模块 |
-| CatSystem2           | `config/startup.xml`、`*.int`、`*.cst`、`*.hg3`、`*.kcs` 等组合         | 内置 OCS2 宿主 |
-| TyranoBuilder        | `index.html`、`tyrano/`                                              | 内置引擎 |
-| EasyRPG              | RPG Maker 2000／2003 的 `RPG_RT.ldb` + `RPG_RT.lmt`，或 EasyRPG 格式的 `Easy_RT.edb` + `Easy_RT.emt`（同一根目录，文件名不区分大小写） | 外置 APK 引擎模块 |
-| RPG Maker XP         | `.rgssad`、`Game.ini` + `Data/*.rxdata`                              | 外置 APK 引擎模块 |
-| RPG Maker VX         | `.rgss2a`、`Game.ini` + `Data/*.rvdata`                              | 外置 APK 引擎模块 |
-| RPG Maker VX Ace     | `.rgss3a`、`Game.ini` + `Data/*.rvdata2`                             | 外置 APK 引擎模块 |
-| mkxp-z               | 用户选择/内部别名 `internal.mkxp-z`                                         | 外置 APK 引擎模块 |
-| RPG Maker MV         | `www/`、`js/rpg_core.js`                                             | 内置引擎 |
-| RPG Maker MZ         | `www/`、`js/rmmz_core.js`                                            | 内置引擎 |
-| VN                   | `globalData.vndata`                                                 | 内置引擎 |
-| WebOther             | 通用 `index.html` 网页游戏                                                | 内置引擎 |
-| Ren'Py               | `.rpa`、`game/script.rpy`、`game/options.rpy`、`renpy/` + `.rpy/.rpyc` | 外置 APK 引擎模块 |
-| Ruffle / Flash       | 顶层 `.swf`；根 `index.html/index.htm` + 唯一 SWF 的叶子目录                   | 外置 APK 引擎模块 |
-| Godot 3 / 4          | 共享存储中每个游戏目录放一个小写 `.pck` 游戏包，按文件头区分大版本 | 外置 APK 引擎模块 |
-| MAGES.（impacto）    | 按精确大小写识别 profile，规则优先取自已安装的宿主：上游 profile 看根目录条目（如 `mo6tw` 的 `SYSTEM.CPK`、`SCRIPT.cls`），Windows／Steam 版《秋之回忆6》看根目录 `game.exe` 与 `data/` 里的 `script.cpk`、`mes00.cpk`，Steam 版 STEINS;GATE 看 `Game.exe` 与 `USRDIR/` 里的 `script.mpk`、`system.mpk`；像 MAGES. 但没有 profile 的目录列为「暂不支持」，可尝试运行 | 外置 APK 引擎模块 |
-| ShiinaRio            | 根目录同时有 `RIO.INI` 和 WARC 1.0–1.7 的 `.war` 封包（文件名不区分大小写） | 外置 APK 引擎模块 |
-| AGE                  | 根目录存在 `S4IC` 头的 `SYS4INI.BIN`（排除 `XSYS4`）；匹配宿主 `tyn/profiles.json`（回退内置 13 作品）或同目录含 `.alf` 封包 | 外置 APK 引擎模块 |
-| Majiro               | 游戏根目录有 Majiro V1/V2/V3 格式的 `.arc` 或 `start.mjo` | 外置 APK 引擎模块 |
-| Minori               | 根目录存在 `scr.paz` 与至少 2 个伴生核心 `.paz`（`bg/sys/bgm/voice/se/mov/st.paz`，忽略大小写），且全部通过 PAZ（v1+ 36 字节 / v0 4 字节）XOR 与 8 字节对齐头部校验 | 外置 APK 引擎模块 |
-| N2System             | 优先匹配宿主清单，未安装时使用内置表。具备脚本和配套资源的表外目录标注为未验证，可尝试启动，不保证可玩 | 外置 APK 引擎模块 |
-| AI5WIN               | 根目录存在 `AI5WIN.INI` / `AI5ENG.INI` / `syuusaku.ini` / `aiwin.ini`（忽略大小写）且同目录有 `.arc` / `.awd` 封包、`START.MES` 或 AI5 系 EXE；按 `[CONFIG]` 的 `TITLE`（含 Shift_JIS）推断 `--game` 档案（`yuno` / `yuno-eng` / `shuusaku` 等） | 外置 APK 引擎模块 |
-| QLIE                 | 根目录或 `GameData/` 下存在通过 `FilePackVer1.0`–`FilePackVer3.1` 尾标校验的 `.pack` 封包（忽略大小写） | 外置 APK 引擎模块 |
-| PC                   | 当前目录有 `.exe` 文件且未命中其他引擎特征 | 外置 Winlator |
-| PSP                  | `.pbp`、`.cso`、`.iso`、`.chd`                                         | 外置模拟器 |
-| Nintendo Switch      | `.nsp`、`.xci`、`.nca`、`.nro`                                         | 外置模拟器 |
+| Kirikiri / Kirikiri2 | `.xp3`、`startup.tjs` | 内置引擎 |
+| ONScripter | `nscript.dat`、`.nsa` | 内置引擎 |
+| Artemis | `system.ini`、`.pfs` | 官方内核在 `[ANDROID]` 缺少 `CHARSET` 时补入 `[SYSTEM]` 声明的脚本字符集 |
+| SiglusEngine | `Gameexe.dat`/`Gameexe.ini`、`Scene.pck`（根或 `Data/`） | 内置引擎 |
+| RealLive | 有效的 `SEEN.TXT`（检查全部 10,000 个目录项），或 `Gameexe.ini` + 非空 `SEEN####.TXT` | 内置引擎 |
+| AVG32 | `Gameexe.ini` + `SEEN.TXT`（`PACL`）或 `SEEN###.TXT`（`TPC32`） | 内置引擎 |
+| UK2（PC-98） | `UK2.CFG`、`*.MES`（`<< UK2 TEXT Ver1.00 >>` 头） | 内置引擎 |
+| FVP | `*.hcb`/`*.bch` 脚本、`graph.bin`/`voice.bin` 等资源包 | 内置引擎 |
+| CMVS | `data/pack/script.cpz` + `start.ps3/ps2/pss`，或 `data/code/start.ps3` + `main.ps3` 散装脚本布局，可在单游戏引擎设置指定启动配置 | 内置引擎 |
+| System35 | `*.ALD`（`SA.ALD` 等；根目录或 `GAMEDATA/`）、`System39.ain`/`System39.ini`/`*.wai`/`*.bgi`/`*.alk` | 内置引擎 |
+| System4 | `System40.ini` 或 `AliceStart.ini`（根目录；`*.ain` 为辅助特征） | 内置引擎 |
+| SystemNNN | 游戏目录下的 `spt/sys.spt`（不区分大小写） | 内置引擎 |
+| Ethornell / BGI | 根目录的 `system.arc` 或 `system.<语言>.arc` 含 BGI 启动脚本 `ipl._bp` | 内置引擎 |
+| SoftPAL | `data/archive.dat`；根 `archive.dat`/`Script.src`；根 `data.pac`/`csv.pac` + 根 `koikake.exe`、根 `PAL.dll` 或根下 `dll/Pal.dll`；`File/Text/Mem/Point.dat` 至少三类。已有引擎的判据优先 | 内置引擎 |
+| YU-RIS | `yscfg.dat`、`pac/*.ypf`、`YS*.DLL`、`.ymv` | 外置 APK 引擎模块 |
+| CatSystem2 | `config/startup.xml`、`*.int`、`*.cst`、`*.hg3`、`*.kcs` 等组合 | 内置 OCS2 宿主 |
+| TyranoBuilder | `index.html`、`tyrano/` | 内置引擎 |
+| EasyRPG | RPG Maker 2000／2003 的 `RPG_RT.ldb` + `RPG_RT.lmt`，或 EasyRPG 格式的 `Easy_RT.edb` + `Easy_RT.emt`（同一根目录，文件名不区分大小写） | 外置 [EasyRPG 宿主 APK](https://github.com/SIRENA-Core/Tyranor-Next-EasyRPG/releases)（从引擎页下载） |
+| mkxp-z（XP / VX / VX Ace） | `.rgssad` / `.rgss2a` / `.rgss3a`、`Game.ini` + `Data/*.rxdata` / `rvdata` / `rvdata2`（旧记录 `RPGMAKER` 兼容解码为 `MKXP_Z`，外置别名仅作元数据提示） | 内置 mkxp-z 宿主（按工程证据选择 RGSS 模式，启动前核对内核兼容版本及摘要） |
+| RPG Maker MV | `www/`、`js/rpg_core.js` | 内置引擎 |
+| RPG Maker MZ | `www/`、`js/rmmz_core.js` | 内置引擎 |
+| VN | `globalData.vndata` | 内置引擎 |
+| WebOther | 通用 `index.html` 网页游戏 | 内置引擎 |
+| Ren'Py | `.rpa`、`game/script.rpy`、`game/options.rpy`、`renpy/` + `.rpy/.rpyc` | 外置 APK 引擎模块 |
+| Ruffle / Flash | 顶层 `.swf`；根 `index.html/index.htm` + 唯一 SWF 的叶子目录 | 外置 APK 引擎模块 |
+| Godot 3 / 4 | 共享存储中每个游戏目录放一个小写 `.pck` 游戏包，按文件头区分大版本 | 外置 APK 引擎模块 |
+| MAGES.（impacto） | 按精确大小写识别 profile，规则优先取自已安装的宿主：上游 profile 看根目录条目（如 `mo6tw` 的 `SYSTEM.CPK`、`SCRIPT.cls`），Windows／Steam 版《秋之回忆6》看根目录 `game.exe` 与 `data/` 里的 `script.cpk`、`mes00.cpk`，Steam 版 STEINS;GATE 看 `Game.exe` 与 `USRDIR/` 里的 `script.mpk`、`system.mpk`；像 MAGES. 但没有 profile 的目录列为「暂不支持」，可尝试运行 | 外置 APK 引擎模块 |
+| ShiinaRio | 根目录同时有 `RIO.INI` 和 WARC 1.0–1.7 的 `.war` 封包（文件名不区分大小写） | 外置 APK 引擎模块 |
+| AGE | 根目录存在 `S4IC` 头的 `SYS4INI.BIN`（排除 `XSYS4`）；匹配宿主 `tyn/profiles.json`（回退内置 13 作品）或同目录含 `.alf` 封包 | 外置 APK 引擎模块 |
+| Majiro | 游戏根目录有 Majiro V1/V2/V3 格式的 `.arc` 或 `start.mjo` | 外置 APK 引擎模块 |
+| Minori | 根目录存在 `scr.paz` 与至少 2 个伴生核心 `.paz`（`bg/sys/bgm/voice/se/mov/st.paz`，忽略大小写），且全部通过 PAZ（v1+ 36 字节 / v0 4 字节）XOR 与 8 字节对齐头部校验 | 外置 APK 引擎模块 |
+| N2System | 优先匹配宿主清单，未安装时使用内置表。具备脚本和配套资源的表外目录标注为未验证，可尝试启动，不保证可玩 | 外置 APK 引擎模块 |
+| AI5WIN | 根目录存在 `AI5WIN.INI` / `AI5ENG.INI` / `syuusaku.ini` / `aiwin.ini`（忽略大小写）且同目录有 `.arc` / `.awd` 封包、`START.MES` 或 AI5 系 EXE；按 `[CONFIG]` 的 `TITLE`（含 Shift_JIS）推断 `--game` 档案（`yuno` / `yuno-eng` / `shuusaku` 等） | 外置 APK 引擎模块 |
+| QLIE | 根目录或 `GameData/` 下存在通过 `FilePackVer1.0`–`FilePackVer3.1` 尾标校验的 `.pack` 封包（忽略大小写） | 外置 APK 引擎模块 |
+| PC | 当前目录有 `.exe` 文件且未命中其他引擎特征 | 外置 Winlator |
+| PSP | `.pbp`、`.cso`、`.iso`、`.chd` | 外置模拟器 |
+| Nintendo Switch | `.nsp`、`.xci`、`.nca`、`.nro` | 外置模拟器 |
 
 - **内置引擎**随应用提供，无需另行安装。
 - **外置模拟器**需单独安装，启动游戏时会跳转到对应的模拟器。
@@ -211,6 +210,7 @@ docs/、.archify/                     专题方案、审查记录与可视化
 | FVP | [rfvp](https://github.com/xmoezzz/rfvp) | MPL-2.0 | [`1f0c279` 构建来源与校验值](engine/src/main/assets/licenses/fvp/upstream-source.txt)、[许可文本](engine/src/main/assets/licenses/fvp/MPL-2.0.txt) |
 | Ethornell / BGI | [ethornell-rs](https://github.com/xmoezzz/ethornell-rs) | MPL-2.0 | [源码来源及许可](engine/src/main/assets/licenses/ethornell/upstream-source.txt)、[本地补丁](tools/ethornell/patches/README.md) |
 | SoftPAL | [sena-rs](https://github.com/Weiss-UltimateSavior/sena-rs) | MPL-2.0 | [构建来源与校验值](engine/src/main/jniLibs/arm64-v8a/libsena.provenance.json)、[本地补丁](tools/sena/patches/0001-audio-master-mute.patch) |
+| mkxp-z | [mkxp-z](https://github.com/mkxp-z/mkxp-z) | GPL-2.0-or-later | [构建来源与校验值](engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json)、[Android 移植 fork](https://github.com/SIRENA-Core/Tyranor-Next-mkxp)（分支 `tyn`） |
 | CMVS | [cmvs-rs](https://github.com/Weiss-UltimateSavior/cmvs-rs) | MIT OR Apache-2.0 | `tools/cmvs/` |
 | SystemNNN | [SystemNNN-Emberfall](https://github.com/SIRENA-Core/SystemNNN-Emberfall)（固定单库 Release 拉取；原版 SystemNNN 由 tinyan 开发） | GPL-2.0-only | [对应源码及构建记录](engine/src/main/assets/licenses/systemnnn/ffmpeg-source.txt)、[归属与许可](engine/src/main/assets/licenses/systemnnn/upstream-source.txt) |
 | System35 | [xsystem35-sdl2](https://github.com/kichikuou/xsystem35-sdl2) | GPL-2.0-or-later | `engine/xsystem35/BUILD.md`、`engine/xsystem35/licenses/` |
@@ -229,6 +229,7 @@ System4 运行时包含 libjpeg-turbo；依 IJG 许可要求，随分发文档�
 - [siglus_rs](https://github.com/xmoezzz/siglus_rs)（MPL-2.0）：SiglusEngine / RealLive / AVG32 / UK2 的 Rust 重写与多平台移植，四个引擎的运行时
 - [rfvp](https://github.com/xmoezzz/rfvp)（MPL-2.0）：FVP 引擎的 Rust 重写与多平台移植，FVP 运行时
 - [sena-rs](https://github.com/Weiss-UltimateSavior/sena-rs)（MPL-2.0）：SoftPAL 引擎的 Rust 重实现与 Android 移植，SoftPAL 运行时；内嵌 MS PGothic 字体来源自上游（版权归 RICOH / RYOBI IMAGIX），随运行库按上游产物现状再分发
+- [mkxp-z](https://github.com/mkxp-z/mkxp-z)（GPL-2.0-or-later，禁用 OpenSSL 与 extra_shaders 时）：RPG Maker XP / VX / VX Ace（RGSS）引擎的开源重实现，内置 mkxp-z 运行时；Android 移植由 [SIRENA-Core/Tyranor-Next-mkxp](https://github.com/SIRENA-Core/Tyranor-Next-mkxp)（分支 `tyn`）维护，上游 `COPYING`（GPL-2.0-or-later）保留在 fork 仓库中
 - [xsystem35-sdl2](https://github.com/kichikuou/xsystem35-sdl2)（GPL-2.0-or-later）：AliceSoft System 3.x 引擎的开源重实现（SDL2 移植），System35 运行时；依赖 [SDL2](https://github.com/libsdl-org/SDL) / [SDL2_mixer](https://github.com/libsdl-org/SDL_mixer)（zlib）、[freetype](https://freetype.org/)（FTL/GPLv2）、[libwebp](https://chromium.googlesource.com/webm/libwebp)（BSD-3-Clause）
 - [xsystem4](https://github.com/nunuhara/xsystem4) 与 [libsys4](https://github.com/nunuhara/libsys4)（GPL-2.0-or-later）：AliceSoft System 4 引擎的开源重实现及其底层库，System4 运行时；Android 构建参考 [xsystem4-android](https://github.com/kichikuou/xsystem4-android)（kichikuou），仅作事实参考。依赖 [libsndfile](https://github.com/kichikuou/libsndfile)（LGPL-2.1-or-later，`xsystem4` 分支）等，见「许可证」
 - **RinneMobile**：游戏扫描识别/SAF路径映射逻辑/独立存档映射/krkrwgpu3 等多个功能的参考与实现

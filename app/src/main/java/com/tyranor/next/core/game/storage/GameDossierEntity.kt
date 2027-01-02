@@ -8,6 +8,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Upsert
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
 import com.tyranor.next.core.game.model.GameTitles
 import com.tyranor.next.core.game.model.ScanGame
 
@@ -52,6 +53,7 @@ internal data class GameDossierEntity(
     @ColumnInfo(name = "metadata_title") val metadataTitle: String?,
     @ColumnInfo(name = "external_module_alias") val externalModuleAlias: String?,
     @ColumnInfo(name = "detected_renpy_version") val detectedRenpyVersion: String?,
+    @ColumnInfo(name = "detected_rgss_version") val detectedRgssVersion: String?,
     @ColumnInfo(name = "runtime_module_package") val runtimeModulePackage: String?,
     @ColumnInfo(name = "last_opened_at") val lastOpenedAt: Long,
     @ColumnInfo(name = "created_at") val createdAt: Long,
@@ -88,6 +90,7 @@ internal data class GameDossierEntity(
         metadataTitle = metadataTitle,
         externalModuleAlias = externalModuleAlias,
         detectedRenpyVersion = detectedRenpyVersion,
+        detectedRgssVersion = detectedRgssVersion?.let { raw -> MkxpRgssVersion.entries.firstOrNull { it.name == raw } },
         runtimeModulePackage = runtimeModulePackage,
         launchFile = launchFile,
         openTime = lastOpenedAt,
@@ -109,6 +112,7 @@ internal data class GameDossierEntity(
         metadataTitle = game.metadataTitle,
         externalModuleAlias = game.externalModuleAlias,
         detectedRenpyVersion = game.detectedRenpyVersion,
+        detectedRgssVersion = game.detectedRgssVersion?.name,
         runtimeModulePackage = game.runtimeModulePackage,
         lastOpenedAt = game.openTime,
         updatedAt = now,
@@ -145,6 +149,7 @@ internal data class GameDossierEntity(
             metadataTitle = null,
             externalModuleAlias = null,
             detectedRenpyVersion = null,
+            detectedRgssVersion = null,
             runtimeModulePackage = null,
             lastOpenedAt = 0L,
             createdAt = now,

@@ -17,6 +17,7 @@ import com.tyranor.next.ui.patch.KrkrOnlinePatchActivity
 import com.tyranor.next.ui.save.SaveManagementActivity
 import com.tyranor.next.ui.settings.PerGameSettingsActivity
 import com.tyranor.next.ui.settings.openKrkrWgpu3KernelPage
+import com.tyranor.next.ui.settings.openMkxpKernelPage
 import com.tyranor.next.ui.settings.openOcs2KernelPage
 
 /**
@@ -74,10 +75,10 @@ internal class GameSheetNavigation(
                 true
             }
             GameDetailDestination.KernelUpdate -> {
-                if (game.engine == EngineType.CATSYSTEM2) {
-                    openOcs2KernelPage(context)
-                } else {
-                    openKrkrWgpu3KernelPage(context)
+                when (game.engine) {
+                    EngineType.CATSYSTEM2 -> openOcs2KernelPage(context)
+                    EngineType.MKXP_Z -> openMkxpKernelPage(context)
+                    else -> openKrkrWgpu3KernelPage(context)
                 }
                 false
             }

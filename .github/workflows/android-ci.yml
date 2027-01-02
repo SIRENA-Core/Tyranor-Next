@@ -258,6 +258,12 @@ jobs:
       - name: Compile release baseline profile
         run: ./gradlew :app:compileReleaseArtProfile --no-daemon
 
+      - name: Check packaged SystemNNN runtime
+        run: python3 tools/check-systemnnn-runtime.py --apk app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Verify mkxp-z runtime provenance and APK pack
+        run: python3 tools/mkxp/verify_provenance.py --apk app/build/outputs/apk/debug/app-debug.apk
+
       - name: Verify actual debug APK Ethornell bytes and dependency closure
         run: |
           python3 tools/ethornell/verify_provenance.py \

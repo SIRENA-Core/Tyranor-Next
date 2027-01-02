@@ -70,8 +70,39 @@ class ArtemisPfsUnpackerTest {
         )
 
         val result = File(folder.root, "system.ini").readText(Charsets.UTF_8)
+        assertFalse(result.contains("CHARSET"))
         assertTrue(result.contains("; 中文注释"))
         assertTrue(result.contains("BOOT = system/初回/first.iet"))
+    }
+
+    @Test
+    fun androidInheritsSystemCharsetOnceEvenWithoutOverrides() {
+        val file = File(folder.root, "system.ini")
+        file.writeText("[SYSTEM]\nCHARSET = UTF-8 ; script\n[ANDROID]\nBOOT = system/first.iet\n")
+        repeat(2) {
+            assertTrue(
+                ArtemisPfsUnpacker.applyAndroidSettings(
+                    folder.root.absolutePath,
+                    ArtemisPfsUnpacker.AndroidSettings(),
+                ),
+            )
+        }
+        val android = file.readText().substringAfter("[ANDROID]")
+        assertEquals(1, android.lines().count { it == "CHARSET = UTF-8" })
+    }
+
+    @Test
+    fun androidCharsetTakesPriorityOverSystemCharset() {
+        val file = File(folder.root, "system.ini")
+        file.writeText("[SYSTEM]\nCHARSET = UTF-8\n[ANDROID]\nCHARSET = Shift_JIS\n")
+        assertTrue(
+            ArtemisPfsUnpacker.applyAndroidSettings(
+                folder.root.absolutePath,
+                ArtemisPfsUnpacker.AndroidSettings(sideCut = "1"),
+            ),
+        )
+        val android = file.readText().substringAfter("[ANDROID]")
+        assertEquals(listOf("CHARSET = Shift_JIS"), android.lines().filter { it.startsWith("CHARSET") })
     }
 
     @Test

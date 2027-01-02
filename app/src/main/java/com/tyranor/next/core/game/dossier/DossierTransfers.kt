@@ -10,6 +10,7 @@ import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.playtime.GamePlaytimeRepository
 import com.tyranor.next.core.game.save.GameSaveManager
+import com.tyranor.next.core.game.save.SavePathSafety
 import com.tyranor.next.core.game.save.RpgSavePendingStore
 import com.tyranor.next.core.game.save.RpgSaveSyncState
 import com.tyranor.next.core.game.save.sync.SaveContentHash
@@ -39,7 +40,30 @@ internal class DossierSaves(context: Context) {
     // 与 GameSaveManager 的清理流程一致，统一使用规范路径。
     val vault = DossierSaveVault(listOfNotNull(app.filesDir, app.getExternalFilesDir(null)).map(::canonical))
 
-    fun directory(game: ScanGame): File? = manager.appManagedSaveDirectory(game)?.let(::canonical)
+    fun directory(game: ScanGame): File? {
+        if (isMkxp(game.engine)) {
+            return runCatching { manager.mkxpOverlayRootForGame(game).canonicalFile }.getOrNull()
+        }
+        return manager.appManagedSaveDirectory(game)?.let(::canonical)
+    }
+
+    /** Whether the game's current managed location holds any save files. */
+    fun hasSaves(game: ScanGame): Boolean {
+        if (isMkxp(game.engine)) {
+            return runCatching { manager.mkxpListEntries(game).isNotEmpty() }.getOrDefault(true)
+        }
+        val directory = directory(game) ?: return false
+        return DossierSaveVault.holdsFiles(directory)
+    }
+
+    /** Visible save files currently stored for [game] in its managed location (overlay-aware). */
+    fun currentSaveFiles(game: ScanGame): List<File> {
+        if (isMkxp(game.engine)) {
+            return runCatching { manager.mkxpListEntries(game).map { it.file } }.getOrDefault(emptyList())
+        }
+        val directory = directory(game) ?: return emptyList()
+        return DossierSaveVault.files(directory)
+    }
 
     private fun canonical(file: File): File = try {
         file.canonicalFile
@@ -78,7 +102,18 @@ internal class DossierSaves(context: Context) {
         siblings: List<File>,
         uri: String,
         claimants: List<ScanGame>,
+        game: ScanGame? = null,
     ) {
+        if (game != null && isMkxp(game.engine)) {
+            // Overlay saves: vault only the visible save files (not meta/config/cache).
+            // Shared overlays keep their content; exclusive overlays are cleared with
+            // deletion markers preserved after the vault copy is durable.
+            val shared = sharedWithOthers(directory, claimants, setOf(uri))
+            val slot = vault.newSlotFor(dossierId, engine, directory)
+            val parked = manager.mkxpParkSaves(game, slot, clearOverlay = !shared)
+            if (!parked) SavePathSafety.deleteTreeNoFollow(slot)
+            return
+        }
         if (sharedWithOthers(directory, claimants, setOf(uri))) {
             vault.copyIn(dossierId, engine, directory)
         } else {
@@ -86,12 +121,14 @@ internal class DossierSaves(context: Context) {
         }
     }
 
+    private fun isMkxp(engine: EngineType): Boolean = isMkxpEngine(engine)
+
     /** 移除库条目时交给存档门禁使用：在同一把锁内把存档收进档案。 */
     suspend fun retention(dossierId: String, game: ScanGame): SaveRetention {
         val claimants = claimants()
         return object : SaveRetention {
             override fun saves(directory: File, siblings: List<File>) =
-                park(dossierId, game.engine.name, directory, siblings, game.uri, claimants)
+                park(dossierId, game.engine.name, directory, siblings, game.uri, claimants, game)
 
             override fun versions(directory: File) = vault.parkVersions(dossierId, directory)
         }
@@ -112,12 +149,26 @@ internal class DossierSaves(context: Context) {
                     if (SaveSyncRuntime.isGameRunning(app, source)) throw SaveSyncException(SaveSyncError.GAME_RUNNING)
                     park(
                         move.to.removePrefix(DOSSIER_KEY_PREFIX), move.engine, directory,
-                        GameSaveManager.transactionSiblings(directory), move.from, claimants,
+                        GameSaveManager.transactionSiblings(directory), move.from, claimants, source,
                     )
                     forgetInterop(move.from)
                 } else {
-                    val directory = managedDirectory(game(move.to, engine)) ?: return@synchronized
-                    if (vault.restore(move.from.removePrefix(DOSSIER_KEY_PREFIX), move.engine, directory)) {
+                    val target = game(move.to, engine)
+                    val directory = managedDirectory(target) ?: return@synchronized
+                    if (isMkxpEngine(engine)) {
+                        if (SaveSyncRuntime.isGameRunning(app, target)) throw SaveSyncException(SaveSyncError.GAME_RUNNING)
+                        val dossierId = move.from.removePrefix(DOSSIER_KEY_PREFIX)
+                        val held = vault.saves(dossierId).filter { it.engine == move.engine }
+                        val saved = held.firstOrNull { DossierSaveVault.holdsFiles(it.data) }
+                            ?: held.firstOrNull()
+                        if (saved != null) {
+                            val sourceDir = saved.data.takeIf { DossierSaveVault.holdsFiles(it) } ?: saved.slot
+                            if (manager.mkxpAttachSaves(target, sourceDir)) {
+                                SavePathSafety.deleteTreeNoFollow(saved.slot)
+                                forgetInterop(move.to)
+                            }
+                        }
+                    } else if (vault.restore(move.from.removePrefix(DOSSIER_KEY_PREFIX), move.engine, directory)) {
                         forgetInterop(move.to)
                     }
                 }
@@ -143,6 +194,9 @@ internal class DossierSaves(context: Context) {
 
 /** 存档目录按游戏 URI 区分，不可能与其他条目共用，不必逐个解析。 */
 private val URI_KEYED_ENGINES = setOf(EngineType.KIRIKIRI, EngineType.CMVS)
+
+internal fun isMkxpEngine(engine: EngineType): Boolean =
+    engine == EngineType.MKXP_Z || engine == EngineType.RPGMAKER
 
 /** 独立存档仍在原位置的离线档案；重扫离库的游戏不搬存档。 */
 internal fun detachedClaimants(dossiers: List<GameDossierEntity>): List<ScanGame> =

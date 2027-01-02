@@ -15,6 +15,7 @@ import com.tyranor.next.core.game.dossier.GameDossier
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.ui.common.formatCompactPlaytime
+import com.tyranor.next.ui.common.gameEngineDisplayName
 import com.tyranor.next.ui.common.notice.AppNotice
 
 @get:StringRes
@@ -89,7 +90,7 @@ internal fun dossierSummary(dossier: GameDossier, missing: Boolean, match: Dossi
     } else {
         stringResource(R.string.dossier_playtime_none)
     }
-    return listOfNotNull(hint, dossierEngineName(dossier.game.engine), stringResource(status), playtime).joinToString(" · ")
+    return listOfNotNull(hint, gameEngineDisplayName(dossier.game), stringResource(status), playtime).joinToString(" · ")
 }
 
 internal fun matchesDossierQuery(query: String, vararg names: String?): Boolean {

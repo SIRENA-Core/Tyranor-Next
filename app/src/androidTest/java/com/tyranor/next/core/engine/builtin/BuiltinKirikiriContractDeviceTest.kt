@@ -52,7 +52,7 @@ class BuiltinKirikiriContractDeviceTest {
     fun kirikiriPlansUseExpectedHostsProcessesIdentityAndPack() {
         assertTrue(EngineType.KIRIKIRI in BuiltinEngineRegistry.migrated)
         assertTrue(BuiltinEngineRegistry.migrated.getValue(EngineType.KIRIKIRI) is KirikiriAdapter)
-        assertEquals(20, BuiltinEngineRegistry.migrated.size)
+        assertEquals(21, BuiltinEngineRegistry.migrated.size)
 
         val defaultPlan = requireNotNull(BuiltinEngineRegistry.resolve(EngineType.KIRIKIRI))
         assertEquals(Kirikiroid139::class.java, defaultPlan.activity)

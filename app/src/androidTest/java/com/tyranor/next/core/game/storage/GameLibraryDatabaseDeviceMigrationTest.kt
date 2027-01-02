@@ -38,7 +38,7 @@ import org.junit.runner.RunWith
 
 /**
  * 真机/模拟器 SQLite 实库迁移验证：
- * 覆盖 v2 至 v8（含两种并行的 v7 测试库）迁移至 v9，验证 Room schema 校验通过、索引建立、
+ * 覆盖 v2 至 v9（含两种并行的 v7 测试库）迁移至 v10，验证 Room schema 校验通过、索引建立、
  * `getRecentGames` / `getQuickLaunchGames` / `updateCover` 读写正常。
  */
 @RunWith(AndroidJUnit4::class)
@@ -141,7 +141,7 @@ class GameLibraryDatabaseDeviceMigrationTest {
             val mirror = JSONArray(prefs.getString("game_dossiers", null)!!)
             for (i in 0 until mirror.length()) {
                 val item = mirror.getJSONObject(i)
-                item.put("game", item.getString("game").substringBeforeLast('\u0001'))
+                item.put("game", item.getString("game").substringBeforeLast('\u0001').substringBeforeLast('\u0001'))
             }
             prefs.edit().putString("game_dossiers", mirror.toString()).commit()
             assertTrue(DossierBackupCodec.decode(mirror.toString()).all { it.toModel().titles.localized.isEmpty() })
@@ -547,7 +547,7 @@ class GameLibraryDatabaseDeviceMigrationTest {
             val cases = listOf(Triple(10, "53", "53"), Triple(20, "53", "53"),
                 Triple(10, "86", "53"), Triple(10, "86", null))
             for ((discovered, boundId, mirrorId) in cases) {
-                val mirror = GameRecordCodec.serializeGame(old.copy(nextmoeId = mirrorId)).substringBeforeLast('\u0001')
+                val mirror = GameRecordCodec.serializeGame(old.copy(nextmoeId = mirrorId)).substringBeforeLast('\u0001').substringBeforeLast('\u0001')
                 prefs.edit().putString("game_titles_v7", backup).putString("scan_games", mirror).commit()
                 val name = registerDb("test_rollback_identity_${discovered}_${boundId}_$mirrorId.db")
                 seedRawDatabase(ctx, name, 6, "897c37ef83c1cf83c989f4c0dd5f70d5",
@@ -767,7 +767,7 @@ class GameLibraryDatabaseDeviceMigrationTest {
         }
 
         val db = Room.databaseBuilder(context, GameLibraryDatabase::class.java, dbName)
-            .addMigrations(GameLibraryDatabase.MIGRATION_7_8, GameLibraryDatabase.MIGRATION_8_9)
+            .addMigrations(GameLibraryDatabase.MIGRATION_7_8, GameLibraryDatabase.MIGRATION_8_9, GameLibraryDatabase.MIGRATION_9_10)
             .build()
         try {
             runBlocking {
@@ -831,6 +831,7 @@ class GameLibraryDatabaseDeviceMigrationTest {
                 GameLibraryDatabase.MIGRATION_6_7,
                 GameLibraryDatabase.MIGRATION_7_8,
                 GameLibraryDatabase.MIGRATION_8_9,
+                GameLibraryDatabase.MIGRATION_9_10,
             )
             .build()
         try {

@@ -11,7 +11,10 @@ enum class EngineType(val displayName: String, val abbr: String, val isManual: B
     KIRIKIRI("Kirikiri", "KR2"),
     ONS("ONScripter", "ONS"),
     TYRANO("Tyrano", "TY"),
-    RPGMAKER("RPG Maker", "RPGM"),
+    /** 旧 RGSS 枚举名：仅作历史数据解码与旧外置模块注册的兼容输入，不再作为新记录或新扫描产出。 */
+    RPGMAKER("RPG Maker XP/VX/VX Ace", "RPGM"),
+    /** RGSS 运行时（XP / VX / VX Ace）；旧 `RPGMAKER` 记录经 [parseStoredEngineType] 统一映射到此类。 */
+    MKXP_Z("RPG Maker XP/VX/VX Ace", "RGSS"),
     RPG_MV("RPG Maker MV", "MV"),
     RPG_MZ("RPG Maker MZ", "MZ"),
     VN("VN", "VN"),
@@ -49,4 +52,22 @@ enum class EngineType(val displayName: String, val abbr: String, val isManual: B
     UNKNOWN("Unknown", "UNK"),
     GODOT3("Godot 3", "GD3"),
     GODOT4("Godot 4", "GD4");
+}
+
+/**
+ * 旧版 RGSS 引擎名的兼容映射：第 5 项切换后 RGSS 唯一新枚举为 [EngineType.MKXP_Z]，
+ * 历史持久化数据（数据库 `games.engine`、prefs 镜像、旧备份行式记录、Intent extra）中的
+ * `"RPGMAKER"` 只作为兼容输入映射到 [EngineType.MKXP_Z]，不改写为其他引擎。
+ */
+internal fun legacyRgssType(raw: String): EngineType? =
+    if (raw == "RPGMAKER") EngineType.MKXP_Z else null
+
+/**
+ * 通用持久化引擎名解码：先经 [legacyRgssType] 处理旧 RGSS 别名，再沿用既有 `valueOf` 规则；
+ * 无法识别的字符串仍回落 [EngineType.UNKNOWN]。
+ */
+internal fun parseStoredEngineType(raw: String?): EngineType {
+    if (raw == null) return EngineType.UNKNOWN
+    legacyRgssType(raw)?.let { return it }
+    return runCatching { EngineType.valueOf(raw) }.getOrDefault(EngineType.UNKNOWN)
 }

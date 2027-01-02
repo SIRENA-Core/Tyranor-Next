@@ -110,7 +110,7 @@ class InputSettingsActivity : AppScreenActivity() {
 internal fun InputSettingsScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    // 开关展示值：未显式设置时按开显示（与 MV/MZ 默认一致，见 globalPadSwitchValue），
+    // 开关展示值：未显式设置时按开显示（与 MV/MZ、mkxp-z 默认一致，见 globalPadSwitchValue），
     // 否则用户以为按键层已关、且要连点两下才能真正关闭
     var padEnabled by remember {
         mutableStateOf(InputRemapRepository.globalPadSwitchValue(ctx))
