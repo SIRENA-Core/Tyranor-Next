@@ -343,6 +343,9 @@ val bundledEngineRuntimeContainerVerificationTasks = bundledEngineRuntimePacks.m
         }
         if (packId == "siglus") {
             provenanceFile.set(siglusRuntimeDirectory.map { it.file("siglus-provenance.json") })
+            patchFiles.from(fileTree(repositoryDirectory.dir("engine/patches/siglus").asFile) {
+                include("*.patch")
+            })
             // All symbols resolved by siglus_bridge.cpp and games_bridge.cpp.
             requiredDynamicSymbols.set(listOf(
                 "siglus_android_init_context",
@@ -353,6 +356,8 @@ val bundledEngineRuntimeContainerVerificationTasks = bundledEngineRuntimePacks.m
                 "siglus_android_resize",
                 "siglus_android_set_surface",
                 "siglus_android_touch",
+                "siglus_android_mouse_button",
+                "siglus_android_mouse_wheel",
                 "siglus_android_key_event",
                 "siglus_android_key_up",
                 "siglus_android_ime_area",

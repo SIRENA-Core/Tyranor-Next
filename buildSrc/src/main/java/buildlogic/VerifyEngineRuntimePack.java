@@ -11,6 +11,8 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,6 +23,7 @@ import java.util.zip.ZipFile;
 import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
+import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
@@ -28,6 +31,7 @@ import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
 import org.gradle.api.tasks.InputFile;
+import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
@@ -81,6 +85,11 @@ public abstract class VerifyEngineRuntimePack extends DefaultTask {
     @InputFile
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getProvenanceFile();
+
+    /** Local patches applied to the Siglus runtime, in filename order. */
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getPatchFiles();
 
     /**
      * Optional properties file mapping each packaged library file name to its expected SHA-256
@@ -249,7 +258,8 @@ public abstract class VerifyEngineRuntimePack extends DefaultTask {
                 Files.copy(input, extracted, StandardCopyOption.REPLACE_EXISTING);
             }
             if (getProvenanceFile().isPresent()) {
-                verifySha256(extracted, library);
+                verifyProvenance(extracted, library, getPackId().get(),
+                        getProvenanceFile().get().getAsFile(), getPatchFiles().getFiles());
             }
             var output = new ByteArrayOutputStream();
             getExecOperations().exec(spec -> {
@@ -272,27 +282,45 @@ public abstract class VerifyEngineRuntimePack extends DefaultTask {
         }
     }
 
-    private void verifySha256(Path libraryFile, String library) throws IOException {
-        var provenance = getProvenanceFile().get().getAsFile();
+    public static void verifyProvenance(
+            Path libraryFile, String library, String packId, File provenance, Collection<File> patchFiles)
+            throws IOException {
         var parsed = new JsonSlurper().parse(provenance);
         if (!(parsed instanceof Map<?, ?> fields)
                 || !(fields.get("sha256") instanceof String expected)
                 || !expected.matches("[0-9a-f]{64}")) {
             throw new GradleException("Invalid runtime library SHA-256 in " + provenance);
         }
+        if (!expected.equals(digestFile(libraryFile))) {
+            throw new GradleException(library + " in runtime pack '" + packId
+                    + "' does not match " + provenance);
+        }
+        if ("siglus".equals(packId)) {
+            List<File> sortedPatches = new ArrayList<>(patchFiles);
+            sortedPatches.sort(Comparator.comparing(File::getName));
+            List<Map<String, String>> expectedPatches = new ArrayList<>();
+            for (File patch : sortedPatches) {
+                expectedPatches.add(Map.of("file", patch.getName(), "sha256", digestFile(patch.toPath())));
+            }
+            Object recordedPatches = fields.containsKey("patches") ? fields.get("patches") : List.of();
+            if (!expectedPatches.equals(recordedPatches)) {
+                throw new GradleException("Runtime patches for engine runtime pack '" + packId
+                        + "' do not match " + provenance + ". Rebuild the runtime with the current repository patches.");
+            }
+        }
+    }
+
+    private static String digestFile(Path file) throws IOException {
         try {
             var digest = MessageDigest.getInstance("SHA-256");
-            try (var input = Files.newInputStream(libraryFile)) {
+            try (var input = Files.newInputStream(file)) {
                 byte[] buffer = new byte[65536];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
                     digest.update(buffer, 0, count);
                 }
             }
-            if (!expected.equals(HexFormat.of().formatHex(digest.digest()))) {
-                throw new GradleException(library + " in runtime pack '" + getPackId().get()
-                        + "' does not match " + provenance);
-            }
+            return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }

@@ -40,6 +40,8 @@ using step_fn_t = int32_t (*)(void* handle, uint32_t dt_ms);
 using resize_fn_t = void (*)(void* handle, uint32_t w_px, uint32_t h_px);
 using set_surface_fn_t = int32_t (*)(void* handle, void* native_window_ptr, uint32_t w_px, uint32_t h_px);
 using touch_fn_t = void (*)(void* handle, int32_t phase, double x_px, double y_px);
+using mouse_button_fn_t = void (*)(void* handle, int32_t button, int32_t down, double x_px, double y_px);
+using mouse_wheel_fn_t = void (*)(void* handle, int32_t delta_y);
 using key_event_fn_t = void (*)(void* handle, int32_t key_code, const char* text_utf8, int32_t is_repeat);
 using key_up_fn_t = void (*)(void* handle, int32_t key_code);
 using ime_area_fn_t = int32_t (*)(void* handle, int32_t* out_xywh);
@@ -58,6 +60,8 @@ struct SiglusApi {
     resize_fn_t resize = nullptr;
     set_surface_fn_t set_surface = nullptr;
     touch_fn_t touch = nullptr;
+    mouse_button_fn_t mouse_button = nullptr;
+    mouse_wheel_fn_t mouse_wheel = nullptr;
     key_event_fn_t key_event = nullptr;
     key_up_fn_t key_up = nullptr;
     ime_area_fn_t ime_area = nullptr;
@@ -171,6 +175,8 @@ static void load_api_once() {
         g_api.resize = reinterpret_cast<resize_fn_t>(load_symbol("siglus_android_resize"));
         g_api.set_surface = reinterpret_cast<set_surface_fn_t>(load_symbol("siglus_android_set_surface"));
         g_api.touch = reinterpret_cast<touch_fn_t>(load_symbol("siglus_android_touch"));
+        g_api.mouse_button = reinterpret_cast<mouse_button_fn_t>(load_symbol("siglus_android_mouse_button"));
+        g_api.mouse_wheel = reinterpret_cast<mouse_wheel_fn_t>(load_symbol("siglus_android_mouse_wheel"));
         g_api.key_event = reinterpret_cast<key_event_fn_t>(load_symbol("siglus_android_key_event"));
         g_api.key_up = reinterpret_cast<key_up_fn_t>(load_symbol("siglus_android_key_up"));
         g_api.ime_area = reinterpret_cast<ime_area_fn_t>(load_symbol("siglus_android_ime_area"));
@@ -181,7 +187,8 @@ static void load_api_once() {
         g_api.game_name_from_dir = reinterpret_cast<string_from_dir_fn_t>(load_symbol("siglus_game_name_from_dir"));
 
         bool core_ok = g_api.create && g_api.step && g_api.resize && g_api.set_surface &&
-                       g_api.touch && g_api.destroy && g_api.init_context;
+                       g_api.touch && g_api.mouse_button && g_api.mouse_wheel &&
+                       g_api.destroy && g_api.init_context;
         if (!core_ok) {
             LOGE("missing one or more required siglus_android_* symbols");
         }
@@ -310,11 +317,12 @@ Java_com_core_siglus_NativeSiglus_nativeSetLanguage(JNIEnv* env, jclass, jstring
     auto value = siglus_jni::to_utf8(env, language);
     if (env->ExceptionCheck()) return;
     if (value.empty()) {
-        // Keep upstream default (JP).
+        // A later automatic-language session must restore the upstream default.
+        unsetenv("SIGLUS_LANGUAGE");
         return;
     }
     // The Rust runtime reads SIGLUS_LANGUAGE when the VM boots (siglus_android_create),
-    // so this must be called before create(). Value is a pass-through of GET_LANGUAGE.
+    // so this must be called before create(). It also selects localized resources.
     setenv("SIGLUS_LANGUAGE", value.c_str(), 1);
     LOGI("SIGLUS_LANGUAGE=%s", value.c_str());
 }
@@ -323,7 +331,8 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_com_core_siglus_NativeSiglus_create(JNIEnv* env, jclass, jobject surface, jint width_px,
                                          jint height_px, jdouble native_scale, jstring game_dir) {
     load_api_once();
-    if (g_api.create == nullptr || g_api.destroy == nullptr || surface == nullptr) {
+    if (g_api.create == nullptr || g_api.destroy == nullptr ||
+        g_api.mouse_button == nullptr || g_api.mouse_wheel == nullptr || surface == nullptr) {
         LOGE("create: engine symbols unavailable");
         return 0;
     }
@@ -430,6 +439,24 @@ Java_com_core_siglus_NativeSiglus_touch(JNIEnv*, jclass, jlong handle, jint phas
         return;
     }
     g_api.touch(reinterpret_cast<void*>(handle), phase, x_px, y_px);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_core_siglus_NativeSiglus_mouseButton(JNIEnv*, jclass, jlong handle, jint button,
+                                              jboolean down, jdouble x_px, jdouble y_px) {
+    if (g_api.mouse_button == nullptr || handle == 0) {
+        return;
+    }
+    g_api.mouse_button(reinterpret_cast<void*>(handle), static_cast<int32_t>(button),
+                       down == JNI_TRUE ? 1 : 0, x_px, y_px);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_core_siglus_NativeSiglus_mouseWheel(JNIEnv*, jclass, jlong handle, jint delta_y) {
+    if (g_api.mouse_wheel == nullptr || handle == 0) {
+        return;
+    }
+    g_api.mouse_wheel(reinterpret_cast<void*>(handle), static_cast<int32_t>(delta_y));
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

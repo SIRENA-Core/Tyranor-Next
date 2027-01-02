@@ -14,6 +14,8 @@ import com.core.nativeplugin.NativeRuntimePack;
  */
 public final class NativeSiglus {
 
+    public static final int BUTTON_RIGHT = 1;
+
     static {
         System.loadLibrary("siglus_bridge");
     }
@@ -60,7 +62,7 @@ public final class NativeSiglus {
     public static native void nativeInitContext(Context appContext);
 
     /**
-     * 设置 {@code SIGLUS_LANGUAGE} 环境变量（必须在 create 之前）。传 null/空串保持引擎默认（JP）。
+     * 设置 {@code SIGLUS_LANGUAGE} 环境变量（必须在 create 之前）。传 null/空串恢复引擎默认（JP）。
      */
     public static native void nativeSetLanguage(String language);
 
@@ -78,7 +80,14 @@ public final class NativeSiglus {
     /** 后台恢复时重挂 ANativeWindow；失败返回 false。 */
     public static native boolean setSurface(long handle, Surface surface, int widthPx, int heightPx);
 
+    /** 触摸阶段：0 按下、1 移动、2 松开、3 取消。取消清理按压和拖动状态。 */
     public static native void touch(long handle, int phase, double xPx, double yPx);
+
+    /** 鼠标按钮坐标使用宿主 Surface 像素，由运行库转换为游戏坐标。 */
+    public static native void mouseButton(long handle, int button, boolean down, double xPx, double yPx);
+
+    /** WHEEL_DELTA 单位：+120 向上一个刻度，-120 向下一个刻度。 */
+    public static native void mouseWheel(long handle, int deltaY);
 
     /** 按下键（keyCode 为 Windows VK；0 表示未映射键）。返回事件是否已转发给引擎。 */
     public static native boolean keyEvent(long handle, int keyCode, String text, boolean isRepeat);

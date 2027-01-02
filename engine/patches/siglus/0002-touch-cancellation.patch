@@ -1,0 +1,578 @@
+diff --git a/crates/siglus_scene_vm/src/host.rs b/crates/siglus_scene_vm/src/host.rs
+index 1ea4f9c..97a9b5c 100644
+--- a/crates/siglus_scene_vm/src/host.rs
++++ b/crates/siglus_scene_vm/src/host.rs
+@@ -537,13 +537,13 @@ impl SiglusHost {
+     pub fn touch(&mut self, phase: i32, x: f64, y: f64) {
+         #[cfg(feature = "embedded")]
+         let _clock = crate::platform_time::enter_host(self.elapsed_ms);
+-        self.mouse_move(x, y);
+-        match phase {
+-            0 => self.mouse_down(VmMouseButton::Left),
+-            1 => {}
+-            2 | 3 => self.mouse_up(VmMouseButton::Left),
+-            _ => {}
++        // A native modal may interrupt a held touch. Cancellation still has to
++        // discard that touch, while ordinary input remains owned by the modal.
++        if self.native_messagebox_pending() && phase != 3 {
++            return;
+         }
++        self.vm.ctx.on_touch(phase, x, y);
++        self.script_needs_pump = true;
+     }
+ 
+     pub fn key_down(&mut self, key: VmKey) {
+diff --git a/crates/siglus_scene_vm/src/runtime/input.rs b/crates/siglus_scene_vm/src/runtime/input.rs
+index cfd5ff5..3509711 100644
+--- a/crates/siglus_scene_vm/src/runtime/input.rs
++++ b/crates/siglus_scene_vm/src/runtime/input.rs
+@@ -536,6 +536,20 @@ impl InputState {
+         self.last_mouse_down = Some(b);
+     }
+ 
++    /// Discard a press and its edge stocks without producing a release or flick.
++    pub fn cancel_mouse_button(&mut self, b: VmMouseButton) {
++        let vk = match b {
++            VmMouseButton::Left => 0x01,
++            VmMouseButton::Right => 0x02,
++            VmMouseButton::Middle => 0x04,
++            VmMouseButton::Other(_) => return,
++        };
++        self.keys[vk].clear_all();
++        if self.last_mouse_down == Some(b) {
++            self.last_mouse_down = None;
++        }
++    }
++
+     pub fn on_mouse_up(&mut self, b: VmMouseButton) {
+         match b {
+             VmMouseButton::Left => {
+diff --git a/crates/siglus_scene_vm/src/runtime/mod.rs b/crates/siglus_scene_vm/src/runtime/mod.rs
+index e1fccf7..2b834be 100644
+--- a/crates/siglus_scene_vm/src/runtime/mod.rs
++++ b/crates/siglus_scene_vm/src/runtime/mod.rs
+@@ -14,6 +14,8 @@ mod input_scenes;
+ mod mwnd_selection;
+ #[cfg(test)]
+ mod native_behavior_tests;
++#[cfg(test)]
++mod touch_tests;
+ pub mod opcode;
+ 
+ pub use opcode::OpCode;
+@@ -538,6 +540,7 @@ pub struct CommandContext {
+     // capture separate from event/action state so a disabled toolbar button
+     // can consume the click without producing sounds or actions.
+     button_decide_capture: bool,
++    touch_cancelled: bool,
+ 
+     // flow_proc.cpp::tnm_message_key_wait_proc() deliberately yields back to
+     // drawing while message skip is active instead of draining every skipped
+@@ -1747,6 +1750,7 @@ impl CommandContext {
+             read_skip_enable_flag: false,
+             cant_auto_skip_before_click: false,
+             button_decide_capture: false,
++            touch_cancelled: false,
+             disp_because_msg_wait_cnt: 0,
+             disp_because_msg_wait_cnt_max: 0,
+             frame_rate_100msec: [0; 10],
+@@ -4410,6 +4414,82 @@ impl CommandContext {
+         was_selecting
+     }
+ 
++    /// Host touch phases: down, move, up, cancel.
++    pub fn on_touch(&mut self, phase: i32, x: f64, y: f64) {
++        if phase == 0 {
++            self.touch_cancelled = false;
++        }
++        if phase == 3 {
++            self.touch_cancelled = true;
++            self.cancel_left_touch();
++            return;
++        }
++        // Cancellation remains in effect until the next DOWN.
++        if self.touch_cancelled {
++            return;
++        }
++        self.on_mouse_move(x.round() as i32, y.round() as i32);
++        match phase {
++            0 => self.on_mouse_down(input::VmMouseButton::Left),
++            2 => self.on_mouse_up(input::VmMouseButton::Left),
++            _ => {}
++        }
++    }
++
++    fn cancel_left_touch(&mut self) {
++        self.input.cancel_mouse_button(input::VmMouseButton::Left);
++        self.script_input.cancel_mouse_button(input::VmMouseButton::Left);
++        self.button_decide_capture = false;
++        self.globals.selbtn.pressed_index = None;
++        self.globals.selbtn.pressed_inside = false;
++        self.sync_selbtn_item_selection();
++        self.msg_back_pressed = None;
++        self.globals.syscom.msg_back_press_pos = None;
++        self.globals.syscom.msg_back_slider_dragging = false;
++        self.globals.syscom.msg_back_content_dragging = false;
++        if self.hide_mwnd_dismiss_armed == Some(input::VmMouseButton::Left) {
++            self.hide_mwnd_dismiss_armed = None;
++        }
++        if self.swallow_next_mouse_up == Some(input::VmMouseButton::Left) {
++            self.swallow_next_mouse_up = None;
++        }
++        for list in self.globals.editbox_lists.values_mut() {
++            for editbox in &mut list.boxes {
++                editbox.mouse_selecting = false;
++            }
++        }
++        for stage in self.globals.stage_forms.values_mut() {
++            for groups in stage.group_lists.values_mut() {
++                for group in groups {
++                    group.pushed_button_no = -1;
++                    group.pushed_runtime_slot = None;
++                    group.pushed_message_button = false;
++                }
++            }
++            for objects in stage.object_lists.values_mut() {
++                for object in objects {
++                    clear_button_pushed_recursive(object);
++                }
++            }
++            for windows in stage.mwnd_lists.values_mut() {
++                for window in windows {
++                    if let Some(selection) = &mut window.selection {
++                        selection.pressed_index = None;
++                    }
++                    for object in &mut window.button_list {
++                        clear_button_pushed_recursive(object);
++                    }
++                    for object in &mut window.face_list {
++                        clear_button_pushed_recursive(object);
++                    }
++                    for object in &mut window.object_list {
++                        clear_button_pushed_recursive(object);
++                    }
++                }
++            }
++        }
++    }
++
+     pub fn on_mouse_up(&mut self, b: input::VmMouseButton) {
+         if sg_input_trace_enabled() {
+             eprintln!(
+@@ -16385,6 +16465,33 @@ mod rectangle_button_tests {
+         ctx
+     }
+ 
++    #[test]
++    fn touch_cancel_clears_group_and_nested_button_capture_without_deciding() {
++        let mut ctx = gallery_buttons();
++        let form = ctx.ids.form_global_stage;
++        ctx.on_touch(0, 93.0, 300.0);
++        assert_eq!(ctx.globals.stage_forms[&form].group_lists[&1][0].pushed_button_no, 14);
++        assert!(ctx.globals.stage_forms[&form].object_lists[&1][0]
++            .runtime.child_objects[0].button.pushed);
++        assert!(ctx.button_decide_capture);
++
++        ctx.on_touch(3, 93.0, 300.0);
++        let group = &ctx.globals.stage_forms[&form].group_lists[&1][0];
++        assert_eq!(group.decided_button_no, globals::TNM_GROUP_NOT_DECIDED);
++        assert_eq!(group.pushed_button_no, -1);
++        assert!(group.pushed_runtime_slot.is_none());
++        assert!(!ctx.globals.stage_forms[&form].object_lists[&1][0]
++            .runtime.child_objects[0].button.pushed);
++        assert!(!ctx.button_decide_capture);
++
++        ctx.on_touch(2, 93.0, 300.0);
++        assert_eq!(ctx.globals.stage_forms[&form].group_lists[&1][0].decided_button_no,
++            globals::TNM_GROUP_NOT_DECIDED);
++        ctx.on_touch(0, 93.0, 300.0);
++        ctx.on_touch(2, 93.0, 300.0);
++        assert_eq!(ctx.globals.stage_forms[&form].group_lists[&1][0].decided_button_no, 14);
++    }
++
+     #[test]
+     fn transparent_gallery_rectangles_select_the_character_under_the_mouse() {
+         let mut ctx = gallery_buttons();
+diff --git a/crates/siglus_scene_vm/src/runtime/touch_tests.rs b/crates/siglus_scene_vm/src/runtime/touch_tests.rs
+new file mode 100644
+index 0000000..8184d18
+--- /dev/null
++++ b/crates/siglus_scene_vm/src/runtime/touch_tests.rs
+@@ -0,0 +1,377 @@
++use super::*;
++
++#[test]
++fn touch_cancel_does_not_advance_dialogue_and_next_tap_still_works() {
++    let mut ctx = CommandContext::new(PathBuf::from("."));
++    ctx.ui.set_message("Waiting for a click".to_owned());
++    ctx.ui.reveal_message_now();
++    ctx.wait.wait_key();
++
++    ctx.on_touch(0, 10.0, 20.0);
++    ctx.script_input = ctx.input.clone();
++    ctx.on_touch(3, 30.0, 40.0);
++    ctx.on_touch(3, 30.0, 40.0);
++
++    assert!(ctx.wait.waiting_for_key());
++    assert_eq!((ctx.input.mouse_x, ctx.input.mouse_y), (10, 20));
++    for input in [&ctx.input, &ctx.script_input] {
++        assert!(!input.vk_is_down(0x01));
++        assert!(!input.vk_down_stock(0x01));
++        assert!(!input.vk_up_stock(0x01));
++        assert!(!input.vk_down_up_stock(0x01));
++        assert!(!input.vk_flick_stock(0x01));
++        assert_ne!(input.last_mouse_down, Some(input::VmMouseButton::Left));
++    }
++    ctx.on_touch(2, 10.0, 20.0);
++    assert!(ctx.wait.waiting_for_key());
++
++    ctx.on_touch(0, 10.0, 20.0);
++    ctx.on_touch(2, 10.0, 20.0);
++    assert!(!ctx.wait.waiting_for_key());
++}
++
++#[test]
++fn touch_cancel_allows_a_requested_right_click_without_advancing_message() {
++    let mut ctx = CommandContext::new(PathBuf::from("."));
++    assert!(forms::stage::cd_text_current_mwnd(&mut ctx, "Line", 1));
++    ctx.wait.wait_message_reveal_then_key();
++    assert!(ctx.wait.finish_message_reveal());
++
++    ctx.on_touch(0, 10.0, 20.0);
++    ctx.input.next_frame();
++    ctx.on_touch(3, 10.0, 20.0);
++    assert!(ctx.wait.message_key_waiting());
++    ctx.on_mouse_down(input::VmMouseButton::Right);
++    ctx.on_mouse_up(input::VmMouseButton::Right);
++
++    assert!(ctx.wait.message_key_waiting());
++    assert!(matches!(
++        ctx.globals.syscom.pending_proc.unwrap().kind,
++        globals::SyscomPendingProcKind::OpenSyscomMenu
++    ));
++}
++
++#[test]
++fn touch_cancel_allows_requested_wheel_to_open_backlog_without_advancing_message() {
++    let mut ctx = CommandContext::new(PathBuf::from("."));
++    assert!(forms::stage::cd_text_current_mwnd(&mut ctx, "Line", 1));
++    ctx.wait.wait_message_reveal_then_key();
++    assert!(ctx.wait.finish_message_reveal());
++
++    ctx.on_touch(0, 10.0, 20.0);
++    ctx.input.next_frame();
++    ctx.on_touch(3, 10.0, 20.0);
++    assert!(ctx.wait.message_key_waiting());
++    ctx.on_mouse_wheel(120);
++
++    assert!(ctx.globals.syscom.msg_back_open);
++    assert!(ctx.wait.message_key_waiting());
++    assert!(!ctx.input.vk_down_up_stock(0x01));
++}
++
++#[test]
++fn touch_cancel_preserves_keyboard_other_buttons_joypad_and_wheel_remainder() {
++    let mut ctx = CommandContext::new(PathBuf::from("."));
++    ctx.on_touch(0, 10.0, 20.0);
++    ctx.input.on_key_down(input::VmKey::Shift);
++    ctx.input.on_mouse_down(input::VmMouseButton::Right);
++    ctx.input.on_mouse_wheel(60);
++    ctx.input.on_joypad_key_down(0);
++    ctx.script_input = ctx.input.clone();
++
++    ctx.on_touch(3, 10.0, 20.0);
++
++    for input in [&mut ctx.input, &mut ctx.script_input] {
++        assert!(!input.vk_is_down(0x01));
++        assert!(input.vk_is_down(0x02));
++        assert!(input.vk_down_stock(0x02));
++        assert!(input.vk_is_down(0x10));
++        assert!(input.vk_down_stock(0x10));
++        assert!(input.joypad_is_down(0));
++        assert!(input.joypad_down_stock(0));
++        assert!(input.joypad_mode_active());
++        assert_eq!(input.last_mouse_down, Some(input::VmMouseButton::Right));
++        input.on_mouse_wheel(60);
++        assert_eq!(input.wheel_notches(), -1);
++    }
++}
++
++#[test]
++fn touch_cancel_keeps_hidden_message_window_hidden() {
++    let mut ctx = CommandContext::new(PathBuf::from("."));
++    ctx.globals.syscom.hide_mwnd.onoff = true;
++    ctx.wait.wait_key();
++
++    ctx.on_touch(0, 10.0, 20.0);
++    ctx.on_touch(3, 10.0, 20.0);
++    assert!(ctx.globals.syscom.hide_mwnd.onoff);
++    assert!(ctx.hide_mwnd_dismiss_armed.is_none());
++    assert!(ctx.wait.waiting_for_key());
++
++    ctx.on_touch(2, 10.0, 20.0);
++    assert!(ctx.globals.syscom.hide_mwnd.onoff);
++    assert!(ctx.wait.waiting_for_key());
++
++    ctx.on_touch(0, 10.0, 20.0);
++    ctx.on_touch(2, 10.0, 20.0);
++    assert!(!ctx.globals.syscom.hide_mwnd.onoff);
++    assert!(ctx.wait.waiting_for_key());
++}
++
++#[test]
++fn touch_cancel_does_not_decide_a_choice() {
++    let mut ctx = CommandContext::new(PathBuf::from("."));
++    let args = [Value::Str("First".into()), Value::Str("Second".into())];
++    let op = constants::elm_value::GLOBAL_SELBTN as u32;
++    assert!(forms::global::dispatch_global_form(&mut ctx, op, &args).unwrap());
++    ctx.update_selbtn_animation(ctx.globals.selbtn.open_anime_time);
++    let (x, y) = ctx.globals.selbtn.choices[1].pos;
++    let result = ctx.globals.selbtn.result;
++
++    ctx.on_touch(0, x as f64, y as f64);
++    assert_eq!(ctx.globals.selbtn.pressed_index, Some(1));
++    ctx.on_touch(3, x as f64, y as f64);
++
++    assert!(ctx.globals.selbtn.started);
++    assert_eq!(ctx.globals.selbtn.result, result);
++    assert!(ctx.globals.selbtn.pressed_index.is_none());
++    assert!(!ctx.globals.selbtn.pressed_inside);
++
++    ctx.on_touch(0, x as f64, y as f64);
++    ctx.on_touch(2, x as f64, y as f64);
++    assert!(!ctx.globals.selbtn.started);
++    assert_eq!(ctx.globals.selbtn.result, 1);
++}
++
++#[test]
++fn touch_cancel_stops_backlog_drag_before_applying_cancel_coordinates() {
++    let mut ctx = CommandContext::new(PathBuf::from("."));
++    ctx.tables.gameexe = Some(crate::formats::gameexe::GameexeConfig::from_text(
++        "#MSGBK_ITEM.SLIDER.POS=280,20,400",
++    ));
++    let mut history = globals::MsgBackState::default();
++    for index in 0..40 {
++        history.add_msg(&format!("History entry {index}"), "", 0, 0);
++        history.next();
++    }
++    ctx.globals
++        .msgbk_forms
++        .insert(ctx.ids.form_global_msgbk, history);
++    ctx.globals.syscom.msg_back_open = true;
++    let layout = ctx.build_msg_back_layout();
++    ctx.msg_back_initialize_open_state(&layout);
++    let projection = ctx.build_msg_back_projection().unwrap();
++    let x = projection.window_x + projection.slider_pos.0;
++    let y = projection.window_y + projection.slider_pos.1;
++    ctx.ui.set_msg_back_projection(Some(projection));
++    ctx.ui.msg_back.slider = ui::MsgBackButtonRuntime {
++        image: Some(ctx.images.solid_rgba((255, 255, 255, 255))),
++        size: Some((12, 12)),
++        center: Some((0, 0)),
++        ..Default::default()
++    };
++
++    ctx.on_touch(0, x as f64, y as f64);
++    assert!(ctx.globals.syscom.msg_back_slider_dragging);
++    ctx.on_touch(1, x as f64, (y - 50) as f64);
++    let scroll = ctx.globals.syscom.msg_back_scroll_pos;
++    ctx.on_touch(3, x as f64, (y - 100) as f64);
++    assert!(!ctx.globals.syscom.msg_back_slider_dragging);
++    assert_eq!(ctx.globals.syscom.msg_back_scroll_pos, scroll);
++    ctx.on_touch(1, x as f64, (y - 150) as f64);
++    assert_eq!(ctx.globals.syscom.msg_back_scroll_pos, scroll);
++    assert!(ctx.globals.syscom.msg_back_open);
++}
++
++fn command(ctx: &mut CommandContext, element: Vec<i32>, args: &[Value]) {
++    let form = element[0] as u32;
++    ctx.vm_call = Some(VmCallMeta {
++        element,
++        al_id: 2,
++        ..Default::default()
++    });
++    assert!(dispatch_form_code(ctx, form, args).unwrap());
++    ctx.vm_call = None;
++}
++
++#[test]
++fn touch_cancel_clears_mwnd_buttons_and_nested_objects_before_the_next_gesture() {
++    use forms::codes::*;
++
++    for list in [ELM_MWND_BUTTON, ELM_MWND_FACE, ELM_MWND_OBJECT] {
++        for nested in [false, true] {
++            let mut ctx = CommandContext::new(PathBuf::from("."));
++            ctx.current_scene_name = Some("touch_cancel".into());
++            let window = vec![
++                ctx.ids.form_global_stage as i32,
++                ELM_ARRAY,
++                TNM_STAGE_FRONT_I64 as i32,
++                STAGE_ELM_MWND,
++                ELM_ARRAY,
++                0,
++            ];
++            for (op, values) in [
++                (ELM_MWND_SET_WINDOW_POS, vec![0, 0]),
++                (ELM_MWND_SET_WINDOW_SIZE, vec![400, 200]),
++                (ELM_MWND_OPEN_NOWAIT, vec![]),
++            ] {
++                let mut element = window.clone();
++                element.push(op);
++                let args: Vec<_> = values.into_iter().map(Value::Int).collect();
++                command(&mut ctx, element, &args);
++            }
++            let mut button = window;
++            button.extend([list, ELM_ARRAY, 0]);
++            if nested {
++                button.extend([ELM_OBJECT_CHILD, ELM_ARRAY, 0]);
++            }
++            for (op, args) in [
++                (
++                    ELM_OBJECT_CREATE_RECT,
++                    [0, 0, 120, 40, 255, 255, 255, 255, 1, 40, 40]
++                        .into_iter()
++                        .map(Value::Int)
++                        .collect::<Vec<_>>(),
++                ),
++                (
++                    ELM_OBJECT_SET_BUTTON,
++                    [1, -1, 0, -1].into_iter().map(Value::Int).collect(),
++                ),
++                (
++                    ELM_OBJECT_SET_BUTTON_CALL,
++                    vec![Value::Str("clicked".into())],
++                ),
++            ] {
++                let mut element = button.clone();
++                element.push(op);
++                command(&mut ctx, element, &args);
++            }
++
++            ctx.on_touch(0, 60.0, 50.0);
++            assert!(ctx.button_decide_capture, "list={list}, nested={nested}");
++            ctx.on_touch(3, 60.0, 50.0);
++            assert!(!ctx.button_decide_capture);
++            assert!(ctx.globals.pending_button_actions.is_empty());
++
++            ctx.on_touch(0, 300.0, 150.0);
++            ctx.on_touch(1, 60.0, 50.0);
++            ctx.on_touch(2, 60.0, 50.0);
++            assert!(
++                ctx.globals.pending_button_actions.is_empty(),
++                "cancelled button fired after an outside press: list={list}, nested={nested}"
++            );
++
++            ctx.on_touch(0, 60.0, 50.0);
++            ctx.on_touch(2, 60.0, 50.0);
++            assert_eq!(ctx.globals.pending_button_actions.len(), 1);
++            ctx.on_touch(2, 60.0, 50.0);
++            assert_eq!(ctx.globals.pending_button_actions.len(), 1);
++            assert!(matches!(
++                &ctx.globals.pending_button_actions[0].kind,
++                globals::PendingButtonActionKind::UserCall { scn_name, cmd_name, .. }
++                    if scn_name == "touch_cancel" && cmd_name == "clicked"
++            ));
++        }
++    }
++}
++
++#[test]
++fn touch_cancel_stops_editbox_drag_before_applying_cancel_coordinates() {
++    use forms::codes::{ELM_ARRAY, ELM_EDITBOX_CREATE, ELM_EDITBOX_SET_TEXT};
++
++    let mut ctx = CommandContext::new(PathBuf::from("."));
++    let form = ctx.ids.form_global_editbox;
++    command(
++        &mut ctx,
++        vec![form as i32, ELM_ARRAY, 0, ELM_EDITBOX_CREATE],
++        &[20, 20, 320, 40, 20].map(Value::Int),
++    );
++    command(
++        &mut ctx,
++        vec![form as i32, ELM_ARRAY, 0, ELM_EDITBOX_SET_TEXT],
++        &[Value::Str("abcdefghijklmnopqrstuvwxyz".into())],
++    );
++
++    ctx.on_touch(0, 24.0, 30.0);
++    assert!(ctx.globals.editbox_lists[&form].boxes[0].mouse_selecting);
++    ctx.on_touch(1, 80.0, 30.0);
++    let editbox = &ctx.globals.editbox_lists[&form].boxes[0];
++    assert!(editbox.selection_range().is_some());
++    let selection = (editbox.cursor_pos, editbox.selection_anchor);
++
++    ctx.on_touch(3, 300.0, 30.0);
++    ctx.on_touch(1, 140.0, 30.0);
++    let editbox = &ctx.globals.editbox_lists[&form].boxes[0];
++    assert!(!editbox.mouse_selecting);
++    assert_eq!((editbox.cursor_pos, editbox.selection_anchor), selection);
++    assert_eq!(editbox.text, "abcdefghijklmnopqrstuvwxyz");
++    assert_eq!(ctx.globals.focused_editbox, Some((form, 0)));
++
++    ctx.on_touch(0, 24.0, 30.0);
++    ctx.on_touch(1, 140.0, 30.0);
++    ctx.on_touch(2, 140.0, 30.0);
++    let editbox = &ctx.globals.editbox_lists[&form].boxes[0];
++    assert!(!editbox.mouse_selecting);
++    assert!(editbox.selection_range().is_some());
++    assert_ne!((editbox.cursor_pos, editbox.selection_anchor), selection);
++}
++
++#[test]
++fn touch_cancel_clears_mwnd_choice_capture_until_a_new_matching_press() {
++    let mut ctx = CommandContext::new(PathBuf::from("."));
++    assert!(forms::stage::dispatch_current_mwnd_global_op(
++        &mut ctx,
++        constants::elm_value::GLOBAL_SEL_CANCEL,
++        &[Value::Str("First".into()), Value::Str("Second".into())],
++    ));
++    ctx.sync_mwnd_window_ui();
++    let (form, stage, window) = ctx.globals.focused_stage_mwnd.unwrap();
++    let selection = ctx.globals.stage_forms[&form].mwnd_lists[&stage][window]
++        .selection
++        .as_ref()
++        .unwrap();
++    let (offset_x, offset_y) = ctx
++        .ui
++        .message_local_point(0, 0, ctx.screen_w, ctx.screen_h)
++        .unwrap();
++    let [first, second] = [0, 1].map(|index| {
++        (
++            f64::from(selection.choices[index].pos.0 as f32 - offset_x),
++            f64::from(selection.choices[index].pos.1 as f32 - offset_y),
++        )
++    });
++
++    ctx.on_touch(0, first.0, first.1);
++    assert_eq!(
++        ctx.globals.stage_forms[&form].mwnd_lists[&stage][window]
++            .selection
++            .as_ref()
++            .unwrap()
++            .pressed_index,
++        Some(0)
++    );
++    ctx.on_touch(3, second.0, second.1);
++    assert!(
++        ctx.globals.stage_forms[&form].mwnd_lists[&stage][window]
++            .selection
++            .as_ref()
++            .unwrap()
++            .pressed_index
++            .is_none()
++    );
++    ctx.on_touch(1, first.0, first.1);
++    ctx.on_touch(2, first.0, first.1);
++    assert!(ctx.wait_poll());
++    assert!(ctx.take_pending_sel_point_result().is_none());
++
++    ctx.on_touch(0, -90.0, -90.0);
++    ctx.on_touch(1, first.0, first.1);
++    ctx.on_touch(2, first.0, first.1);
++    assert!(ctx.wait_poll());
++
++    ctx.on_touch(0, second.0, second.1);
++    ctx.on_touch(2, second.0, second.1);
++    assert!(!ctx.wait_poll());
++    assert_eq!(ctx.take_pending_sel_point_result(), Some(1));
++    assert_eq!(ctx.stack.pop().and_then(|value| value.as_i64()), Some(1));
++}

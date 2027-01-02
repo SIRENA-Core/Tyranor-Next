@@ -1,0 +1,487 @@
+diff --git a/crates/siglus_scene_vm/src/assets/mod.rs b/crates/siglus_scene_vm/src/assets/mod.rs
+index 3ea3ee3..9b35d04 100644
+--- a/crates/siglus_scene_vm/src/assets/mod.rs
++++ b/crates/siglus_scene_vm/src/assets/mod.rs
+@@ -23,7 +23,7 @@ pub struct RgbaImage {
+ /// Load an image from disk.
+ ///
+ /// Supported:
+-/// - .g00 (decoded by our g00 decoder)
++/// - .g00/.chg (decoded by our g00 decoder)
+ /// - .png/.jpg/.bmp (decoded by `image` crate)
+ ///
+ /// DDS is detected but not decoded in this stage.
+@@ -35,7 +35,7 @@ pub fn load_image_any(path: &Path, g00_frame_index: usize) -> Result<RgbaImage>
+         .to_ascii_lowercase();
+ 
+     match ext.as_str() {
+-        "g00" => {
++        "g00" | "chg" => {
+             let bytes = crate::resource::read_file_bytes(path)
+                 .with_context(|| format!("read {:?}", path))?;
+             let decoded =
+diff --git a/crates/siglus_scene_vm/src/image_manager.rs b/crates/siglus_scene_vm/src/image_manager.rs
+index 07965d8..f23e442 100644
+--- a/crates/siglus_scene_vm/src/image_manager.rs
++++ b/crates/siglus_scene_vm/src/image_manager.rs
+@@ -839,7 +839,7 @@ impl ImageManager {
+             .and_then(|value| value.to_str())
+             .unwrap_or("")
+             .to_ascii_lowercase();
+-        if ext == "g00" {
++        if matches!(ext.as_str(), "g00" | "chg") {
+             // C_tnm_d3d_resource_manager::create_album_from_g00() loads and
+             // caches the complete album once. GAN then only changes PATNO.
+             // Do the same here: the first requested cut decodes the G00 once
+diff --git a/crates/siglus_scene_vm/src/resource.rs b/crates/siglus_scene_vm/src/resource.rs
+index 721d12e..eda8fba 100644
+--- a/crates/siglus_scene_vm/src/resource.rs
++++ b/crates/siglus_scene_vm/src/resource.rs
+@@ -678,7 +678,41 @@ pub(crate) fn resolve_windows_case_insensitive_path(path: &Path) -> Result<Optio
+     }
+ }
+ 
++pub(crate) fn simplified_chinese_patch_enabled() -> bool {
++    std::env::var("SIGLUS_LANGUAGE")
++        .is_ok_and(|language| language.trim().eq_ignore_ascii_case("ZH"))
++}
++
++fn simplified_chinese_patch_path(path: &Path) -> Option<PathBuf> {
++    let file_name = path.file_name()?.to_str()?;
++    if file_name.eq_ignore_ascii_case("Gameexe.dat")
++        || file_name.eq_ignore_ascii_case("Scene.pck")
++    {
++        return Some(path.with_extension("chs"));
++    }
++    if path.extension()?.to_str()?.eq_ignore_ascii_case("g00") {
++        return Some(path.with_extension("chg"));
++    }
++    None
++}
++
+ pub(crate) fn resolve_windows_case_insensitive_file(path: &Path) -> Result<Option<PathBuf>> {
++    resolve_file_with_chinese_patch(path, simplified_chinese_patch_enabled())
++}
++
++fn resolve_file_with_chinese_patch(path: &Path, enabled: bool) -> Result<Option<PathBuf>> {
++    // Resolve the patch before consulting the ordinary file cache. Returning the
++    // physical filename keeps image albums and their frame caches consistent.
++    if enabled
++        && let Some(patch) = simplified_chinese_patch_path(path)
++        && let Some(resolved) = resolve_file_without_patch(&patch, true)?
++    {
++        return Ok(Some(resolved));
++    }
++    resolve_file_without_patch(path, false)
++}
++
++fn resolve_file_without_patch(path: &Path, validate_cached: bool) -> Result<Option<PathBuf>> {
+     #[cfg(any(feature="nfs", feature="smb", feature = "host-storage"))]
+     if fs::is_remote(path) {
+         return match fs::metadata(path) {
+@@ -708,7 +742,13 @@ pub(crate) fn resolve_windows_case_insensitive_file(path: &Path) -> Result<Optio
+     ))]
+     {
+         if let Some(cached) = positive_file_cache_get(path) {
+-            return Ok(Some(cached));
++            if !validate_cached || cached.is_file() {
++                return Ok(Some(cached));
++            }
++            // A removed optional patch must fall back while the logical
++            // original path is still available to the caller.
++            invalidate_game_path_cache(path);
++            invalidate_game_path_cache(&cached);
+         }
+         if path.is_file() {
+             positive_file_cache_insert(path, path);
+@@ -738,7 +778,18 @@ pub fn resolve_game_file(path: &Path) -> Result<Option<PathBuf>> {
+ }
+ 
+ pub fn game_path_exists(path: &Path) -> bool {
+-    match resolve_windows_case_insensitive_path(path) {
++    game_path_exists_with_chinese_patch(path, simplified_chinese_patch_enabled())
++}
++
++fn game_path_exists_with_chinese_patch(path: &Path, enabled: bool) -> bool {
++    let resolved = resolve_windows_case_insensitive_path(path).and_then(|resolved| {
++        if resolved.is_some() || !enabled {
++            Ok(resolved)
++        } else {
++            resolve_file_with_chinese_patch(path, true)
++        }
++    });
++    match resolved {
+         Ok(Some(_)) => true,
+         Ok(None) => false,
+         Err(err) => {
+@@ -1858,7 +1909,7 @@ fn pct_from_path(p: &Path) -> Result<PctType> {
+ 
+ fn pct_from_ext(ext: &str) -> Result<PctType> {
+     match ext.to_ascii_lowercase().as_str() {
+-        "g00" => Ok(PctType::G00),
++        "g00" | "chg" => Ok(PctType::G00),
+         "bmp" => Ok(PctType::Bmp),
+         "png" => Ok(PctType::Png),
+         "jpg" | "jpeg" => Ok(PctType::Jpg),
+@@ -1992,6 +2043,111 @@ mod path_resolver_tests {
+         }
+     }
+ 
++    #[test]
++    fn chinese_patch_overrides_cached_originals_only_when_enabled() {
++        let tmp = TempDirGuard::new("chinese_patch_priority");
++        std::fs::create_dir_all(tmp.0.join("g00")).unwrap();
++        for (original, patch) in [
++            ("Scene.pck", "scene.CHS"),
++            ("Gameexe.dat", "Gameexe.chs"),
++            ("g00/title.g00", "g00/title.CHG"),
++        ] {
++            let requested = tmp.0.join(original);
++            std::fs::write(&requested, b"original").unwrap();
++            std::fs::write(tmp.0.join(patch), b"translated").unwrap();
++            for (enabled, expected) in [
++                (false, b"original".as_slice()),
++                (true, b"translated".as_slice()),
++                (false, b"original".as_slice()),
++            ] {
++                let resolved = resolve_file_with_chinese_patch(&requested, enabled)
++                    .unwrap().unwrap();
++                assert_eq!(std::fs::read(resolved).unwrap(), expected);
++            }
++        }
++    }
++
++    #[test]
++    fn chinese_patch_falls_back_and_supports_patch_only_images() {
++        let tmp = TempDirGuard::new("chinese_patch_fallback");
++        let original = tmp.0.join("ordinary.g00");
++        std::fs::write(&original, b"original").unwrap();
++        assert_eq!(
++            resolve_file_with_chinese_patch(&original, true).unwrap(),
++            Some(original),
++        );
++        let requested = tmp.0.join("trial.g00");
++        let patch = tmp.0.join("trial.chg");
++        std::fs::write(&patch, b"translated").unwrap();
++        assert_eq!(resolve_file_with_chinese_patch(&requested, false).unwrap(), None);
++        assert_eq!(resolve_file_with_chinese_patch(&requested, true).unwrap(), Some(patch));
++        assert_eq!(pct_from_ext("CHG").unwrap(), PctType::G00);
++    }
++
++    #[test]
++    fn chinese_patch_path_existence_preserves_directories_and_language_selection() {
++        let tmp = TempDirGuard::new("chinese_patch_exists");
++        std::fs::create_dir(tmp.0.join("G00")).unwrap();
++        for (original, patch) in [
++            ("Scene.pck", "scene.CHS"),
++            ("Gameexe.dat", "GAMEEXE.CHS"),
++            ("g00/trial.g00", "G00/TRIAL.CHG"),
++        ] {
++            let requested = tmp.0.join(original);
++            std::fs::write(tmp.0.join(patch), b"translated").unwrap();
++            assert!(!game_path_exists_with_chinese_patch(&requested, false));
++            assert!(game_path_exists_with_chinese_patch(&requested, true));
++            assert!(!game_path_exists_with_chinese_patch(&requested, false));
++        }
++        let directory = tmp.0.join("g00");
++        for enabled in [false, true] {
++            assert!(game_path_exists_with_chinese_patch(&directory, enabled));
++            assert!(!game_path_exists_with_chinese_patch(&tmp.0.join("missing"), enabled));
++        }
++        std::fs::create_dir(tmp.0.join("G00/fake.chg")).unwrap();
++        assert!(!game_path_exists_with_chinese_patch(&tmp.0.join("g00/fake.g00"), true));
++    }
++
++    #[test]
++    fn removed_cached_chinese_patch_falls_back_and_observes_replacement() {
++        let tmp = TempDirGuard::new("chinese_patch_removed");
++        let original = tmp.0.join("title.g00");
++        let patch = tmp.0.join("TITLE.CHG");
++        std::fs::write(&original, b"original").unwrap();
++        std::fs::write(&patch, b"translated").unwrap();
++        let resolved = resolve_file_with_chinese_patch(&original, true).unwrap().unwrap();
++        assert_eq!(std::fs::canonicalize(resolved).unwrap(), std::fs::canonicalize(&patch).unwrap());
++        std::fs::remove_file(&patch).unwrap();
++        let resolved = resolve_file_with_chinese_patch(&original, true).unwrap().unwrap();
++        assert_eq!(resolved, original);
++        assert_eq!(read_file_bytes(&resolved).unwrap(), b"original");
++        assert_eq!(positive_file_cache_get(&original.with_extension("chg")), None);
++
++        let replacement = original.with_extension("chg");
++        std::fs::write(&replacement, b"replacement").unwrap();
++        assert_eq!(
++            resolve_file_with_chinese_patch(&original, true).unwrap(),
++            Some(replacement.clone()),
++        );
++        std::fs::remove_file(&replacement).unwrap();
++        std::fs::create_dir(&replacement).unwrap();
++        assert_eq!(
++            resolve_file_with_chinese_patch(&original, true).unwrap(),
++            Some(original),
++        );
++    }
++
++    #[test]
++    fn chinese_patch_aliases_are_limited_to_known_resource_names() {
++        for name in ["other.dat", "Gameexe.ini", "scene.chs", "title.chg", "font1.ttf"] {
++            assert_eq!(simplified_chinese_patch_path(Path::new(name)), None);
++        }
++        assert_eq!(
++            simplified_chinese_patch_path(Path::new("append/Scene.pck")),
++            Some(PathBuf::from("append/Scene.chs")),
++        );
++    }
++
+     #[test]
+     fn parent_cache_resolves_case_insensitive_hits_and_misses_and_invalidation() {
+         let tmp = TempDirGuard::new("parent_cache");
+diff --git a/crates/siglus_scene_vm/src/runtime/forms/syscom.rs b/crates/siglus_scene_vm/src/runtime/forms/syscom.rs
+index 43dafdc..977a155 100644
+--- a/crates/siglus_scene_vm/src/runtime/forms/syscom.rs
++++ b/crates/siglus_scene_vm/src/runtime/forms/syscom.rs
+@@ -4540,45 +4540,7 @@ fn open_tweet_dialog(_ctx: &mut CommandContext) -> Result<()> {
+ }
+ 
+ fn font_exists(project_dir: &Path, name: &str) -> bool {
+-    if name.is_empty() {
+-        return false;
+-    }
+-    if crate::text_render::font_name_matches_embedded_default(name) {
+-        return true;
+-    }
+-
+-    let name_lower = name.to_ascii_lowercase();
+-    for font_dir in [project_dir.join("font"), project_dir.join("fonts")] {
+-        let Some(font_dir) = crate::resource::resolve_game_path(&font_dir).ok().flatten() else {
+-            continue;
+-        };
+-        let Ok(entries) = fs::read_dir(font_dir) else {
+-            continue;
+-        };
+-        for entry in entries.flatten() {
+-            let path = entry.path();
+-            if !path.is_file() {
+-                continue;
+-            }
+-            let ext = path
+-                .extension()
+-                .and_then(|s| s.to_str())
+-                .unwrap_or("")
+-                .to_ascii_lowercase();
+-            if ext != "ttf" && ext != "otf" && ext != "ttc" {
+-                continue;
+-            }
+-            let stem = path
+-                .file_stem()
+-                .and_then(|s| s.to_str())
+-                .unwrap_or("")
+-                .to_ascii_lowercase();
+-            if stem == name_lower {
+-                return true;
+-            }
+-        }
+-    }
+-    false
++    crate::text_render::font_exists(project_dir, name)
+ }
+ 
+ pub fn dispatch(ctx: &mut CommandContext, form_id: u32, args: &[Value]) -> Result<bool> {
+diff --git a/crates/siglus_scene_vm/src/text_render.rs b/crates/siglus_scene_vm/src/text_render.rs
+index 8748a51..8b79ae4 100644
+--- a/crates/siglus_scene_vm/src/text_render.rs
++++ b/crates/siglus_scene_vm/src/text_render.rs
+@@ -2624,6 +2624,47 @@ fn normalize_font_name_for_match(name: &str) -> String {
+         .collect()
+ }
+ 
++pub(crate) fn font_exists(project_dir: &Path, name: &str) -> bool {
++    font_exists_with_chinese_patch(
++        project_dir,
++        name,
++        crate::resource::simplified_chinese_patch_enabled(),
++    )
++}
++
++fn font_exists_with_chinese_patch(project_dir: &Path, name: &str, enabled: bool) -> bool {
++    let normalized = normalized_font_name(name);
++    if normalized.is_empty() {
++        return false;
++    }
++    if font_name_matches_embedded_default(name.trim_start_matches('@')) {
++        return true;
++    }
++    for directory in ["font", "fonts", "dat"] {
++        let Some(directory) = crate::resource::resolve_game_path(&project_dir.join(directory))
++            .ok().flatten() else {
++            continue;
++        };
++        let Ok(entries) = crate::resource::fs::read_dir(directory) else {
++            continue;
++        };
++        for entry in entries.flatten() {
++            let path = entry.path();
++            if !is_supported_font_path_with_chinese_patch(&path, enabled)
++                || !crate::resource::game_file_exists(&path)
++            {
++                continue;
++            }
++            if font_file_face(&path, &normalized).is_some_and(|(data, index)| {
++                FontRef::try_from_slice_and_index(data, index).is_ok()
++            }) {
++                return true;
++            }
++        }
++    }
++    false
++}
++
+ /// A font file seen by any `FontCache`: the normalized names of each face,
+ /// and the file's bytes once a face of it is used.
+ struct FontFileInfo {
+@@ -2642,6 +2683,14 @@ static FONT_FILES: OnceLock<Mutex<std::collections::HashMap<PathBuf, FontFileInf
+ /// The data of the font file at `path` and its face matching
+ /// `normalized_name` (the first face for an empty name).
+ fn font_file_face(path: &Path, normalized_name: &str) -> Option<(&'static [u8], u32)> {
++    // Resolve single-font filename aliases identically for discovery and loading.
++    // Collections still require an internal face name.
++    let collection = path.extension().and_then(|value| value.to_str())
++        .is_some_and(|extension| extension.eq_ignore_ascii_case("ttc"));
++    let filename_alias = !collection && [path.file_name(), path.file_stem()]
++        .into_iter().flatten().filter_map(|value| value.to_str())
++        .any(|value| normalized_font_name(value) == normalized_name);
++    let normalized_name = if filename_alias { "" } else { normalized_name };
+     let files = FONT_FILES.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+     let mut files = files.lock().ok()?;
+     if let Some(info) = files.get_mut(path) {
+@@ -2721,15 +2770,28 @@ fn matching_face_in_names(face_names: &[Vec<String>], normalized_name: &str) ->
+ }
+ 
+ fn is_supported_font_path(path: &Path) -> bool {
+-    matches!(
+-        path.extension()
+-            .and_then(|s| s.to_str())
+-            .map(|s| s.to_ascii_lowercase())
+-            .as_deref(),
+-        Some("ttf" | "otf" | "ttc")
++    is_supported_font_path_with_chinese_patch(
++        path,
++        crate::resource::simplified_chinese_patch_enabled(),
+     )
+ }
+ 
++fn is_supported_font_path_with_chinese_patch(path: &Path, enabled: bool) -> bool {
++    let extension = path
++        .extension()
++        .and_then(|s| s.to_str())
++        .map(|s| s.to_ascii_lowercase());
++    match extension.as_deref() {
++        Some("ttf" | "otf" | "ttc") => true,
++        Some("chs") => {
++            enabled
++                && path.file_name().and_then(|name| name.to_str())
++                    .is_some_and(|name| name.eq_ignore_ascii_case("font1.chs"))
++        }
++        _ => false,
++    }
++}
++
+ fn font_path_priority(path: &Path) -> (u8, u8, String) {
+     let name_original = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+     let name = name_original.to_ascii_lowercase();
+@@ -2739,7 +2801,7 @@ fn font_path_priority(path: &Path) -> (u8, u8, String) {
+         .map(|s| s.to_ascii_lowercase())
+         .as_deref()
+     {
+-        Some("ttf") | Some("otf") => 0,
++        Some("ttf") | Some("otf") | Some("chs") => 0,
+         Some("ttc") => 1,
+         _ => 2,
+     };
+@@ -3194,6 +3256,87 @@ mod fallback_tests {
+         }
+     }
+ 
++    fn renamed_font_bytes() -> Vec<u8> {
++        let mut bytes = DEFAULT_FONT_BYTES.to_vec();
++        let count = u16::from_be_bytes(bytes[4..6].try_into().unwrap()) as usize;
++        let record = (0..count)
++            .map(|index| 12 + index * 16)
++            .find(|&offset| &bytes[offset..offset + 4] == b"name")
++            .unwrap();
++        let offset = u32::from_be_bytes(bytes[record + 8..record + 12].try_into().unwrap()) as usize;
++        let length = u32::from_be_bytes(bytes[record + 12..record + 16].try_into().unwrap()) as usize;
++        let strings = u16::from_be_bytes(bytes[offset + 4..offset + 6].try_into().unwrap()) as usize;
++        // Give the bundled fixture a distinct family while preserving its layout.
++        for byte in &mut bytes[offset + strings..offset + length] {
++            if byte.is_ascii_alphabetic() {
++                *byte = b'Q';
++            }
++        }
++        bytes
++    }
++
++    #[test]
++    fn chinese_font_query_matches_family_and_filename_only_when_enabled() {
++        let bytes = renamed_font_bytes();
++        let family = font_face_names(&bytes)[0]
++            .iter()
++            .find(|name| !font_name_matches_embedded_default(name))
++            .unwrap()
++            .clone();
++        for directory in ["font", "fonts", "DaT"] {
++            let project = FontProject::new();
++            project.write(directory, "FONT1.CHS", &bytes);
++            for name in [family.clone(), format!("@{family}"), "FONT1".to_owned()] {
++                assert!(!font_exists_with_chinese_patch(&project.0, &name, false));
++                assert!(font_exists_with_chinese_patch(&project.0, &name, true));
++                assert!(!font_exists_with_chinese_patch(&project.0, &name, false));
++            }
++        }
++    }
++
++    #[test]
++    fn font_query_finds_valid_dat_fonts_and_rejects_invalid_or_unrelated_files() {
++        let project = FontProject::new();
++        let bytes = renamed_font_bytes();
++        project.write("DaT", "bundled.OTF", &bytes);
++        project.write("font", "broken.ttf", b"invalid font");
++        project.write("fonts", "font1.chs", b"invalid font");
++        project.write("DaT", "font2.chs", DEFAULT_FONT_BYTES);
++        let family = font_face_names(&bytes)[0]
++            .iter()
++            .find(|name| !font_name_matches_embedded_default(name))
++            .unwrap()
++            .clone();
++        for name in [&family, &format!("@{family}"), "BUNDLED"] {
++            assert!(font_exists(&project.0, name));
++        }
++        for enabled in [false, true] {
++            for name in ["", "@", "broken", "font1", "font2", "siglus-unavailable-family"] {
++                assert!(!font_exists_with_chinese_patch(&project.0, name, enabled));
++            }
++        }
++        assert!(font_exists(&project.0, "@MS PGothic"));
++    }
++
++    #[test]
++    fn filename_alias_loads_the_queried_font_before_generic_fallback() {
++        let project = FontProject::new();
++        project.write("dat", "msgothic.ttf", DEFAULT_FONT_BYTES);
++        let path = project.write("dat", "font1.ttf", &renamed_font_bytes());
++        for name in ["FONT1", "@font1", "font1.ttf"] {
++            assert!(font_exists(&project.0, name));
++            let mut cache = FontCache::new();
++            assert!(cache.load_for_project_named(&project.0, name));
++            assert_eq!(cache.loaded_from(), Some(path.as_path()));
++        }
++        let patch = project.write("dat", "font1.chs", &renamed_font_bytes());
++        assert!(font_exists_with_chinese_patch(&project.0, "font1.chs", true));
++        let (data, index) = font_file_face(&patch, "font1").unwrap();
++        let mut cache = FontCache::new();
++        assert!(cache.install_font_face(&patch, data, index));
++        assert_eq!(cache.loaded_from(), Some(patch.as_path()));
++    }
++
+     #[test]
+     fn repeated_font_selection_keeps_alias_and_project_invalidation() {
+         let first = FontProject::new();

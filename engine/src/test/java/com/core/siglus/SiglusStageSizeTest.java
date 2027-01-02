@@ -74,6 +74,67 @@ public final class SiglusStageSizeTest {
         assertNull(SiglusStageSize.read(root));
     }
 
+    @Test public void chineseLanguagePrefersChsIgnoringLanguageAndFilenameCase() throws Exception {
+        File root = temporary.newFolder();
+        write(root, "Gameexe.dat", config(1920, 1080));
+        write(root, "Gameexe.ini", config(1600, 900));
+        write(root, "gAmEeXe.ChS", config(800, 600));
+        for (String language : new String[]{"ZH", "zh", " \tZh\r\n"}) {
+            assertSize(root, language, 800, 600);
+        }
+    }
+
+    @Test public void otherLanguagesAndLegacyCallerKeepStandardConfiguration() throws Exception {
+        File root = temporary.newFolder();
+        write(root, "Gameexe.dat", config(1920, 1080));
+        write(root, "Gameexe.ini", config(1600, 900));
+        write(root, "Gameexe.chs", config(800, 600));
+        assertSize(root, 1920, 1080);
+        for (String language : new String[]{null, "", " \t", "JP", " jp ", "EN", "ZHTW", "ZH-CN"}) {
+            assertSize(root, language, 1920, 1080);
+        }
+    }
+
+    @Test public void chineseLanguageUsesExistingCandidateOrderWhenChsIsMissing() throws Exception {
+        File root = temporary.newFolder();
+        write(root, "Gameexe.dat", config(1920, 1080));
+        write(root, "Gameexe.ini", config(1600, 900));
+        write(root, "GameexeEN.ini", config(1280, 720));
+        write(root, "GameexeZH.ini", config(800, 600));
+        assertSize(root, "ZH", 1920, 1080);
+        assertTrue(new File(root, "Gameexe.dat").delete());
+        assertSize(root, "ZH", 1600, 900);
+        assertTrue(new File(root, "Gameexe.ini").delete());
+        assertSize(root, "ZH", 1280, 720);
+        assertTrue(new File(root, "GameexeEN.ini").delete());
+        assertSize(root, "ZH", 800, 600);
+    }
+
+    @Test public void invalidChsDoesNotFallBackToValidDat() throws Exception {
+        File root = temporary.newFolder();
+        write(root, "Gameexe.dat", config(1920, 1080));
+        write(root, "Gameexe.chs", "invalid");
+        assertNull(SiglusStageSize.read(root, "ZH"));
+        assertSize(root, "JP", 1920, 1080);
+    }
+
+    @Test public void chineseLanguageSelectsChsOnlyInsideInitialAppend() throws Exception {
+        File root = temporary.newFolder();
+        File first = new File(root, "First"), second = new File(root, "Second");
+        assertTrue(first.mkdir()); assertTrue(second.mkdir());
+        write(root, "Select.ini", "invalid\tname\textra\nFirst\tEpisode 1\nSecond\tEpisode 2\n");
+        write(root, "Gameexe.chs", config(1920, 1080));
+        write(first, "Gameexe.chs", config(800, 600));
+        write(first, "Gameexe.dat", config(1600, 900));
+        write(second, "Gameexe.chs", config(1280, 720));
+        assertSize(root, "ZH", 800, 600);
+        assertSize(root, "JP", 1600, 900);
+        assertTrue(new File(first, "Gameexe.chs").delete());
+        assertSize(root, "ZH", 1600, 900);
+        assertTrue(new File(first, "Gameexe.dat").delete());
+        assertNull(SiglusStageSize.read(root, "ZH"));
+    }
+
     @Test public void rejectsAppendTraversalAndAbsolutePaths() throws Exception {
         File root = game();
         File outside = temporary.newFolder();
@@ -293,6 +354,12 @@ public final class SiglusStageSizeTest {
 
     private static void assertSize(File root, int width, int height) {
         SiglusStageSize.Size size = SiglusStageSize.read(root);
+        assertNotNull(size);
+        assertEquals(width, size.width); assertEquals(height, size.height);
+    }
+
+    private static void assertSize(File root, String language, int width, int height) {
+        SiglusStageSize.Size size = SiglusStageSize.read(root, language);
         assertNotNull(size);
         assertEquals(width, size.width); assertEquals(height, size.height);
     }

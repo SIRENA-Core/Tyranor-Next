@@ -26,6 +26,7 @@ LIBRARY = "libsiglus.so"
 PROVENANCE = "siglus-provenance.json"
 ASSET = "assets/engine-runtime/siglus.zip.xz"
 ABI_CHECK = Path(__file__).with_name("check_abi.rs").resolve()
+PATCHES = ROOT / "engine/patches/siglus"
 
 
 def require(condition, message):
@@ -112,10 +113,16 @@ def build(directory, ndk):
     with tempfile.TemporaryDirectory(prefix="siglus-build-", dir=directory.parent) as work:
         work = Path(work).resolve()
         source = work / "source"
-        subprocess.run(["git", "clone", "--depth=1", "--single-branch", "--branch", BRANCH,
+        subprocess.run(["git", "-c", "core.autocrlf=false", "clone", "--depth=1", "--single-branch", "--branch", BRANCH,
                         UPSTREAM, source], check=True)
         revision = output("git", "rev-parse", "HEAD", cwd=source)
         lock_hash = sha256((source / "Cargo.lock").read_bytes())
+        patches = []
+        for patch in sorted(PATCHES.glob("*.patch"), key=lambda patch: patch.name):
+            patch_bytes = patch.read_bytes()
+            subprocess.run(["git", "apply", "--check", "-"], cwd=source, input=patch_bytes, check=True)
+            subprocess.run(["git", "apply", "-"], cwd=source, input=patch_bytes, check=True)
+            patches.append({"file": patch.name, "sha256": sha256(patch_bytes)})
         # Compile the type assertions as part of the same library. They add no callable code.
         abi_check = ABI_CHECK.read_bytes()
         launcher = source / "crates/game_launcher/src"
@@ -132,6 +139,7 @@ def build(directory, ndk):
         library = release / "libgame_launcher.so"
         provenance = {
             "source": UPSTREAM, "ref": f"refs/heads/{BRANCH}", "revision": revision,
+            "patches": patches,
             "cargoLockSha256": lock_hash, "abiCheckSha256": sha256(abi_check), "rustc": rustc,
             "cargoNdk": CARGO_NDK, "ndkVersion": NDK_VERSION, "target": TARGET, "androidApi": API,
             "sha256": sha256(library.read_bytes()), **check_elf(library, ndk, required),
@@ -148,6 +156,9 @@ def verify_apks(directory, apks):
     library = (directory / LIBRARY).read_bytes()
     provenance = json.loads((directory / PROVENANCE).read_text(encoding="utf-8"))
     require(sha256(library) == provenance["sha256"], "runtime bytes differ from build provenance")
+    expected_patches = [{"file": patch.name, "sha256": sha256(patch.read_bytes())}
+                        for patch in sorted(PATCHES.glob("*.patch"), key=lambda patch: patch.name)]
+    require(provenance.get("patches", []) == expected_patches, "runtime patches differ from repository patches")
     require(apks, "no APKs to verify")
     for apk in apks:
         with ZipFile(apk) as package:

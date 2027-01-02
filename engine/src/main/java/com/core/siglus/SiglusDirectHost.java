@@ -38,7 +38,7 @@ final class SiglusDirectHost implements SiglusHost {
         try {
             if (display != null && display.isValid()) {
                 NativeSiglus.nativeInitContext(context);
-                if (language != null && !language.trim().isEmpty()) NativeSiglus.nativeSetLanguage(language.trim());
+                NativeSiglus.nativeSetLanguage(language == null ? null : language.trim());
                 handle = NativeSiglus.create(display, width, height, scale, directory);
                 if (handle != 0L) {
                     NativeSiglus.setNativeMessageboxCallback(handle);
@@ -82,6 +82,15 @@ final class SiglusDirectHost implements SiglusHost {
 
     @Override public void touch(int phase, double x, double y) {
         runNative(() -> NativeSiglus.touch(handle, phase, x, y));
+    }
+    @Override public void rightClick(double x, double y) {
+        runNative(() -> {
+            NativeSiglus.mouseButton(handle, NativeSiglus.BUTTON_RIGHT, true, x, y);
+            NativeSiglus.mouseButton(handle, NativeSiglus.BUTTON_RIGHT, false, x, y);
+        });
+    }
+    @Override public void mouseWheel(int deltaY) {
+        runNative(() -> NativeSiglus.mouseWheel(handle, deltaY));
     }
     @Override public void keyEvent(int keyCode, String text, boolean repeat) {
         runNative(() -> {

@@ -50,6 +50,10 @@ final class SiglusStageSize {
 
     /** Returns null unless this game's selected configuration can be decoded safely. */
     static Size read(File gameRoot) {
+        return read(gameRoot, null);
+    }
+
+    static Size read(File gameRoot, String language) {
         if (gameRoot == null) return null;
         try {
             checkInterrupted();
@@ -57,7 +61,13 @@ final class SiglusStageSize {
             if (!root.isDirectory()) return null;
             File base = initialAppend(root);
             if (base == null) return null;
-            for (String name : GAMEEXE_NAMES) {
+            String[] names = GAMEEXE_NAMES;
+            if (language != null && language.trim().equalsIgnoreCase("ZH")) {
+                names = new String[GAMEEXE_NAMES.length + 1];
+                names[0] = "Gameexe.chs";
+                System.arraycopy(GAMEEXE_NAMES, 0, names, 1, GAMEEXE_NAMES.length);
+            }
+            for (String name : names) {
                 File config = child(root, base, name);
                 if (config == null || !config.isFile()) continue;
                 File keyFile = child(root, root, "key.toml");

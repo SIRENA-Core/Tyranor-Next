@@ -74,8 +74,7 @@ final class SiglusEngineThread implements SiglusHost {
                 // Key recovery during create() may legitimately be slow. Do not
                 // time it out or create a second owner while it is still running.
                 NativeSiglus.nativeInitContext(context);
-                if (language != null && !language.trim().isEmpty())
-                    NativeSiglus.nativeSetLanguage(language.trim());
+                NativeSiglus.nativeSetLanguage(language == null ? null : language.trim());
                 handle = NativeSiglus.create(target, width, height, scale, directory);
                 if (handle != 0L) {
                     boundSurface = target;
@@ -171,6 +170,17 @@ final class SiglusEngineThread implements SiglusHost {
     @Override public void touch(int phase, double x, double y) {
         lastPointerX = x; lastPointerY = y;
         postInput(() -> NativeSiglus.touch(handle, phase, x, y));
+    }
+    @Override public void rightClick(double x, double y) {
+        lastPointerX = x; lastPointerY = y;
+        // Admit the whole click together so saturation cannot discard its UP.
+        postInput(() -> {
+            NativeSiglus.mouseButton(handle, NativeSiglus.BUTTON_RIGHT, true, x, y);
+            NativeSiglus.mouseButton(handle, NativeSiglus.BUTTON_RIGHT, false, x, y);
+        });
+    }
+    @Override public void mouseWheel(int deltaY) {
+        postInput(() -> NativeSiglus.mouseWheel(handle, deltaY));
     }
     @Override public void keyEvent(int keyCode, String text, boolean repeat) {
         postInput(() -> {

@@ -59,7 +59,7 @@ object EngineSettingsStore {
     // Ren'Py 应用级默认（外置模块版本选择）
     const val KEY_RENPY_ENGINE_VERSION = "renpy_engine_version"
 
-    // Siglus 应用级默认（游戏语言；引擎启动时经 SIGLUS_LANGUAGE → GET_LANGUAGE 生效）
+    // Siglus 应用级默认（脚本语言与简体中文补丁资源选择，经 SIGLUS_LANGUAGE 生效）
     const val KEY_SIGLUS_LANGUAGE = "siglus_language"
 
     // Web 壳本地端口（Tyrano / WebOther / VN；固定端口保证 localStorage/IndexedDB 存档跨启动可见）

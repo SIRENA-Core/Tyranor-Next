@@ -1,8 +1,10 @@
 import buildlogic.VerifyEngineIntegration
+import buildlogic.VerifyEngineRuntimePack
 import groovy.json.JsonOutput
 import org.gradle.api.GradleException
 
 import java.nio.file.Files
+import java.security.MessageDigest
 
 /** Runs the production verifier against temporary manifest, catalog, native source and Gradle fixtures. */
 class VerifyEngineIntegrationRegression {
@@ -379,6 +381,66 @@ class VerifyEngineIntegrationRegression {
                      'NativeRuntimePack.kt PACK_LIBRARIES', 'engine=SOFTPAL'],
                     ['engine=FVP']) { fixture.verify() }
             },
+            'Siglus runtime patch provenance matches filename order regardless of input order': { Fixture fixture ->
+                File first = fixture.runtimePatch('0001-first.patch', 'first patch')
+                File second = fixture.runtimePatch('0002-second.patch', 'second patch')
+                fixture.verifyRuntimeProvenance([second, first],
+                    [patches: [Fixture.patchRecord(first), Fixture.patchRecord(second)]])
+            },
+            'Siglus legacy provenance is rejected when repository patches exist': { Fixture fixture ->
+                File patch = fixture.runtimePatch('0001-local.patch')
+                expectFailure(["Runtime patches for engine runtime pack 'siglus'", 'do not match']) {
+                    fixture.verifyRuntimeProvenance([patch])
+                }
+            },
+            'Siglus runtime provenance rejects modified patch bytes': { Fixture fixture ->
+                File patch = fixture.runtimePatch('0001-local.patch')
+                Map record = Fixture.patchRecord(patch)
+                patch.setText('changed after runtime build', 'UTF-8')
+                expectFailure(["Runtime patches for engine runtime pack 'siglus'", 'do not match']) {
+                    fixture.verifyRuntimeProvenance([patch], [patches: [record]])
+                }
+            },
+            'Siglus runtime provenance rejects an unrecorded repository patch': { Fixture fixture ->
+                File patch = fixture.runtimePatch('0001-local.patch')
+                expectFailure(["Runtime patches for engine runtime pack 'siglus'", 'do not match']) {
+                    fixture.verifyRuntimeProvenance([patch], [patches: []])
+                }
+            },
+            'Siglus runtime provenance rejects a renamed patch with identical bytes': { Fixture fixture ->
+                File patch = fixture.runtimePatch('0001-local.patch')
+                Map record = Fixture.patchRecord(patch)
+                File renamed = new File(patch.parentFile, '0002-renamed.patch')
+                assert patch.renameTo(renamed)
+                expectFailure(["Runtime patches for engine runtime pack 'siglus'", 'do not match']) {
+                    fixture.verifyRuntimeProvenance([renamed], [patches: [record]])
+                }
+            },
+            'Siglus runtime provenance rejects removal of the last repository patch': { Fixture fixture ->
+                File patch = fixture.runtimePatch('0001-local.patch')
+                Map record = Fixture.patchRecord(patch)
+                assert patch.delete()
+                expectFailure(["Runtime patches for engine runtime pack 'siglus'", 'do not match']) {
+                    fixture.verifyRuntimeProvenance([], [patches: [record]])
+                }
+            },
+            'Siglus legacy provenance is accepted without repository patches': { Fixture fixture ->
+                fixture.verifyRuntimeProvenance([])
+                fixture.verifyRuntimeProvenance([], [patches: []])
+            },
+            'other runtime packs accept provenance without patch records': { Fixture fixture ->
+                ['cmvs', 'sena'].each { packId ->
+                    fixture.verifyRuntimeProvenance([], [:], packId)
+                    fixture.verifyRuntimeProvenance([], [patches: [[path: 'legacy.patch']]], packId)
+                }
+            },
+            'runtime library SHA-256 remains mandatory for every provenance pack': { Fixture fixture ->
+                ['siglus', 'cmvs', 'sena'].each { packId ->
+                    expectFailure(["in runtime pack '${packId}'", 'does not match']) {
+                        fixture.verifyRuntimeProvenance([], [sha256: '0' * 64], packId)
+                    }
+                }
+            },
         ]
         cases.each { name, check ->
             File root = Files.createTempDirectory('engine-integration-regression-').toFile()
@@ -457,6 +519,30 @@ class VerifyEngineIntegrationRegression {
                 assert !failure.message.contains(root.absolutePath): failure.message
                 throw failure
             }
+        }
+
+        File runtimePatch(String name, String content = 'local patch') {
+            File patch = new File(root, 'patches/' + name)
+            patch.parentFile.mkdirs()
+            patch.setText(content, 'UTF-8')
+            return patch
+        }
+
+        static Map patchRecord(File patch) {
+            [file: patch.name, sha256: digest(patch)]
+        }
+
+        void verifyRuntimeProvenance(Collection<File> patchFiles, Map fields = [:], String packId = 'siglus') {
+            File library = new File(root, 'libruntime.so')
+            library.setText('runtime bytes', 'UTF-8')
+            File provenance = new File(root, 'runtime-provenance.json')
+            provenance.setText(JsonOutput.toJson([sha256: digest(library)] + fields), 'UTF-8')
+            VerifyEngineRuntimePack.verifyProvenance(
+                library.toPath(), library.name, packId, provenance, patchFiles)
+        }
+
+        private static String digest(File file) {
+            MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString()
         }
 
         private void writeCatalog() {
