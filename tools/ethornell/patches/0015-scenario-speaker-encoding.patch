@@ -1,50 +1,63 @@
+BGI 可选补丁 0015，修复混合编码的剧情、姓名和回看显示。
+
+基线为 ethornell-rs 1bb067313b1d9b2460221fac26c205f69b6ee948。
+先按 Tyn df3ccf89 的 tools/ethornell/patches/README.md 依次应用 0001–0003 和 0007–0013，
+再从引擎根目录执行 git apply /path/to/0015-scenario-speaker-encoding.patch。
+当前随包运行库未包含此补丁。普通 Gradle 构建不会应用它，需另行重建运行库并更新来源记录。
+
 diff --git a/crates/ethornell-vm/src/async_program.rs b/crates/ethornell-vm/src/async_program.rs
-index 9f30ea7..8ff37d1 100644
+index 9f30ea7..9cbd00c 100644
 --- a/crates/ethornell-vm/src/async_program.rs
 +++ b/crates/ethornell-vm/src/async_program.rs
-@@ -658,2 +658,3 @@ fn hand_over_memory(source: &mut Vm, destination: &mut Vm) {
+@@ -658,2 +658,4 @@ fn hand_over_memory(source: &mut Vm, destination: &mut Vm) {
      exchange_memory_shadows(&mut source.guest_strings, &mut destination.guest_strings);
 +    destination.display_messages = std::mem::take(&mut source.display_messages);
++    destination.shared_repairs = std::mem::take(&mut source.shared_repairs);
  }
 diff --git a/crates/ethornell-vm/src/child_thread.rs b/crates/ethornell-vm/src/child_thread.rs
-index cc11ccb..0b25a8a 100644
+index cc11ccb..6bbe0ca 100644
 --- a/crates/ethornell-vm/src/child_thread.rs
 +++ b/crates/ethornell-vm/src/child_thread.rs
-@@ -114,2 +114,4 @@ impl RegionReservations {
+@@ -114,2 +114,5 @@ impl RegionReservations {
  pub(crate) fn lend_local_window(owner: &mut Vm, child: &mut Vm) {
 +    std::mem::swap(&mut owner.legacy_speakers, &mut child.legacy_speakers);
++    std::mem::swap(&mut owner.local_repairs, &mut child.local_repairs);
 +    std::mem::swap(&mut owner.display_locals, &mut child.display_locals);
      if owner.parked_local.is_some() && child.parked_local.is_some() {
 diff --git a/crates/ethornell-vm/src/lib.rs b/crates/ethornell-vm/src/lib.rs
-index 7b49cac..6d806b0 100644
+index 7b49cac..547aa6f 100644
 --- a/crates/ethornell-vm/src/lib.rs
 +++ b/crates/ethornell-vm/src/lib.rs
-@@ -2593,2 +2593,7 @@ pub struct Vm {
+@@ -2593,2 +2593,9 @@ pub struct Vm {
      scenario_hints: Arc<Mutex<scenario::DialogueHints>>,
++    shared_repairs: scenario::Repairs,
++    local_repairs: scenario::Repairs,
 +    legacy_speakers: std::collections::HashSet<Vec<u8>>,
-+    pending_message: Option<(version_system::GuestStringBytes, String)>,
++    pending_message: Option<(version_system::GuestStringBytes, scenario::DisplayText)>,
 +    // Shared and local messages follow the same ownership as the guest buffers.
-+    display_messages: VecDeque<(u32, scenario::DisplayHint)>,
-+    display_locals: VecDeque<(u32, scenario::DisplayHint)>,
++    display_messages: BTreeMap<u32, scenario::DisplayHint>,
++    display_locals: BTreeMap<u32, scenario::DisplayHint>,
      game_encodings: Option<(&'static encoding_rs::Encoding, &'static encoding_rs::Encoding)>,
-@@ -2964,2 +2969,8 @@ impl Vm {
+@@ -2964,2 +2971,10 @@ impl Vm {
      pub fn set_scenario_mode(&mut self, mode: ScenarioMode) {
 +        if self.scenario_mode != mode {
 +            self.legacy_speakers.clear();
++            self.shared_repairs.clear();
++            self.local_repairs.clear();
 +            self.display_messages.clear();
 +            self.display_locals.clear();
 +            self.pending_message = None;
 +        }
          self.scenario_mode = mode;
-@@ -3066,2 +3077,3 @@ impl Vm {
+@@ -3066,2 +3081,3 @@ impl Vm {
          }
 +        self.init_sjis_table(api);
          self.collect_diagnostics = options.collect_diagnostics;
-@@ -7688,2 +7700,3 @@ impl Vm {
+@@ -7688,2 +7704,3 @@ impl Vm {
          }
 +        self.clear_display_messages(start as u32, end as u32);
          self.memory[start..end].copy_from_slice(&code[..end - start]);
-@@ -8716,7 +8729,12 @@ impl Vm {
+@@ -8716,7 +8733,12 @@ impl Vm {
      fn native_utf8_enabled(&self) -> bool {
 -        self.system81_shared
 +        self.native_utf8_mode().0
@@ -60,7 +73,7 @@ index 7b49cac..6d806b0 100644
 +            .native_utf8_override;
 +        (selected.unwrap_or(self.native_abi.system == NativeAbiProfile::Amachoco), selected.is_some())
      }
-@@ -9109,2 +9127,12 @@ impl Vm {
+@@ -9109,2 +9131,12 @@ impl Vm {
      fn copy_c_string_pointer(&mut self, dst: u32, src: u32) -> VmResult<()> {
 +        if let Some(hint) = self.display_hint(src).cloned() {
 +            let addr = self.value_key(dst);
@@ -73,11 +86,11 @@ index 7b49cac..6d806b0 100644
 +            return Ok(());
 +        }
          let source = self.read_guest_string(src)?;
-@@ -9117,2 +9145,3 @@ impl Vm {
+@@ -9117,2 +9149,3 @@ impl Vm {
      fn write_guest_string(&mut self, ptr: u32, string: &version_system::GuestStringBytes) -> VmResult<()> {
 +        let pending = self.pending_message.take();
          if let Some(encoding) = string.encoding {
-@@ -9120,6 +9149,40 @@ impl Vm {
+@@ -9120,6 +9153,33 @@ impl Vm {
              self.remember_guest_string(ptr, string.bytes.len() + 1, encoding);
 -            Ok(())
          } else {
@@ -103,43 +116,103 @@ index 7b49cac..6d806b0 100644
 +        if self.scenario_mode != ScenarioMode::Auto { return None; }
 +        let addr = self.value_key(ptr);
 +        // A borrowed window can retain its owner's unrelated BP value. Check the actual bytes.
-+        self.display_messages.iter().chain(&self.display_locals)
-+            .find(|(key, (value, _))| *key == addr && scenario::literal(&self.memory, addr) == Some(&value.bytes))
-+            .map(|(_, hint)| hint)
++        self.display_messages.get(&addr).or_else(|| self.display_locals.get(&addr))
++            .filter(|(value, _)| scenario::literal(&self.memory, addr) == Some(&value.bytes))
 +    }
 +
 +    fn remember_display_hint(&mut self, start: u32, message: scenario::DisplayHint) {
-+        let queue = if (LOCAL_MEMORY_BASE..HEAP_MEMORY_BASE as u32).contains(&start) {
++        let hints = if (LOCAL_MEMORY_BASE..HEAP_MEMORY_BASE as u32).contains(&start) {
 +            &mut self.display_locals
 +        } else { &mut self.display_messages };
-+        if queue.len() >= 32 {
-+            // A plain label can fall back to the guest tag. Mixed messages cannot.
-+            if let Some(i) = queue.iter().position(|(_, (_, text))| text.is_none()) { queue.remove(i); }
-+            else if message.1.is_none() { return; }
-+            else { queue.pop_front(); }
-+        }
-+        queue.push_back((start, message));
++        hints.insert(start, message);
      }
-@@ -10051,2 +10114,5 @@ impl Vm {
+@@ -9687,2 +9747,21 @@ impl Vm {
+
++    // Keep the guest bytes and any display-only interpretation together until eviction.
++    fn history_field(&self, value: Value) -> VmResult<scenario::DisplayHint> {
++        let ptr = value.as_i32() as u32;
++        if ptr == 0 || self.scenario_mode != ScenarioMode::Auto {
++            return Ok((self.guest_string_value(value)?, None));
++        }
++        let field = match self.display_hint(ptr) {
++            Some((field, None)) => field.clone(),
++            Some(hint) => return Ok(hint.clone()),
++            None => self.guest_string_value(value)?,
++        };
++        // The source script can disappear before the record is read back.
++        let display = self.android_display_text(ptr).filter(|(codec, text)|
++            scenario::literal(&self.memory, self.value_key(ptr)) == Some(&field.bytes)
++                && (field.encoding != Some(*codec) || codec.decode_without_bom_handling_and_without_replacement(&field.bytes)
++                    .as_deref() != Some(text.as_str())));
++        Ok((field, display))
++    }
++
+     fn read_structured_history_record(
+@@ -9696,11 +9775,10 @@ impl Vm {
+         }
++        let archive = self.read_guest_string(ptr + 160)?;
++        let file = self.read_guest_string(ptr + 192)?;
++        let (name, label) = self.history_field(Value::Ptr(ptr + 224))?;
++        let (text, message) = self.history_field(Value::Ptr(ptr + 256))?;
++        let (extended_text, reading) = self.history_field(Value::Ptr(ptr + 512))?;
+         let record = system80_state::StructuredHistoryRecord {
+-            values,
+-            short_text: [
+-                self.read_guest_string(ptr + 160)?,
+-                self.read_guest_string(ptr + 192)?,
+-                self.read_guest_string(ptr + 224)?,
+-            ],
+-            text: self.read_guest_string(ptr + 256)?,
+-            extended_text: self.read_guest_string(ptr + 512)?,
++            values, short_text: [archive, file, name], text, extended_text,
++            display: [label, message, reading],
+         };
+@@ -9736,6 +9814,9 @@ impl Vm {
+         self.write_guest_string(ptr + 192, &record.short_text[1])?;
+-        self.write_guest_string(ptr + 224, &record.short_text[2])?;
+-        self.write_guest_string(ptr + 256, &record.text)?;
+-        if include_extended && !record.extended_text.bytes.is_empty() {
+-            self.write_guest_string(ptr + 512, &record.extended_text)?;
++        let fields = [(224, &record.short_text[2]), (256, &record.text), (512, &record.extended_text)];
++        for ((offset, field), display) in fields.into_iter().zip(&record.display) {
++            if offset == 512 && (!include_extended || field.bytes.is_empty()) { break; }
++            if self.scenario_mode == ScenarioMode::Auto && let Some(text) = display {
++                self.pending_message = Some((field.clone(), text.clone()));
++            }
++            self.write_guest_string(ptr + offset, field)?;
+         }
+@@ -9766,4 +9847,5 @@ impl Vm {
+     fn sys80_94_append_structured_history_fields(&mut self) -> VmResult<Value> {
+-        let text = self.pop_guest_string()?;
+-        let short3 = self.pop_guest_string()?;
++        let mut pop_field = || self.pop_value().and_then(|v| self.history_field(v));
++        let (text, message) = pop_field()?;
++        let (short3, label) = pop_field()?;
+         let short2 = self.pop_guest_string()?;
+@@ -9782,2 +9864,3 @@ impl Vm {
+             extended_text: version_system::GuestStringBytes::default(),
++            display: [label, message, None],
+         };
+@@ -10051,2 +10134,5 @@ impl Vm {
                          .native_utf8_override = Some(mode == 1);
 +                    if mode == 0 && let Ok(mut hints) = self.scenario_hints.lock() {
 +                        hints.utf8_copies.clear();
 +                    }
                  }
-@@ -12550,2 +12616,5 @@ impl Vm {
+@@ -12550,2 +12636,5 @@ impl Vm {
 
 +    const MESSAGE_INDENT: std::ops::RangeInclusive<u8> = 4..=8;
 +    const MAX_MESSAGE_FORMAT: usize = 512;
 +
      // Native message formatting may copy the script literal into an untagged
-@@ -12555,15 +12624,36 @@ impl Vm {
+@@ -12555,15 +12644,36 @@ impl Vm {
          let raw = scenario::literal(&self.memory, self.memory_addr(ptr))?;
 -        let tagged = self.guest_string_encoding(ptr);
 -        // History adds Shift-JIS 【】 around the speaker. Never override a different tag.
 -        if let [0x81, 0x79, name @ .., 0x81, 0x7a] = raw.trim_ascii_end()
 -            && let Some(codec) = self.speaker_codec(name)
 +        let tagged = match self.display_hint(ptr) {
-+            Some((_, Some(text))) => return Some((encoding_rs::UTF_8, text.clone())),
++            Some((_, Some(text))) => return Some(text.clone()),
 +            Some((value, None)) => value.encoding,
 +            None => self.guest_string_encoding(ptr),
 +        };
@@ -176,11 +249,11 @@ index 7b49cac..6d806b0 100644
 -            && let Some((_, codec)) = self.scenario_hints.lock().ok()?.copies.iter().rev().find(|(b, _)| b == raw)
 +            && let Some(codec) = self.scenario_hints.lock().ok()?.copy_codec(raw, self.scenario_mode)
          {
-@@ -12574,2 +12664,3 @@ impl Vm {
+@@ -12574,2 +12684,3 @@ impl Vm {
          }
 +        if let Some(text) = scenario::utf8_pause(raw) { return Some((encoding_rs::UTF_8, text.into())); }
          self.decode_line(raw, None)
-@@ -13188,6 +13279,12 @@ impl Vm {
+@@ -13188,6 +13299,12 @@ impl Vm {
          let wide = matches!(self.native_abi.bp, NativeAbiProfile::Modern | NativeAbiProfile::ModernFused);
 +        self.pending_message = None;
          let mut encoding = format.encoding;
@@ -194,12 +267,12 @@ index 7b49cac..6d806b0 100644
 -            decoded_format = format.decode(6, self.system_encoding());
 +            decoded_format = format.decode(6, history.unwrap_or_else(|| self.system_encoding()));
              decoded_format.as_bytes()
-@@ -13195,2 +13292,4 @@ impl Vm {
+@@ -13195,2 +13312,4 @@ impl Vm {
          let mut byte_characters = VecDeque::new();
 +        let mut speaker = None;
 +        let mut display_text_override = None;
          let mut output = Vec::new();
-@@ -13288,3 +13387,7 @@ impl Vm {
+@@ -13288,3 +13407,7 @@ impl Vm {
                  b's' => {
 -                    let mut string = self.pop_guest_string()?;
 +                    let value = self.pop_value()?;
@@ -208,7 +281,7 @@ index 7b49cac..6d806b0 100644
 +                        && matches!(value, Value::Ptr(_) | Value::Int(_) | Value::Func { .. });
 +                    let mut string = self.guest_string_value(value)?;
                      encoding = encoding.or(string.encoding);
-@@ -13292,2 +13395,39 @@ impl Vm {
+@@ -13292,2 +13415,40 @@ impl Vm {
                      string.bytes.truncate(length);
 +                    // Preserve annotated copies and bound repeated indent formatting by the original size limit.
 +                    if auto_buffer {
@@ -224,18 +297,19 @@ index 7b49cac..6d806b0 100644
 +                        {
 +                            let quoted = scenario::quoted_codec(&format.bytes);
 +                            let template = history.or(format.encoding).or(quoted).unwrap_or(encoding_rs::UTF_8);
-+                            if let Some(code) = indent { display_text_override = Some(format!("{}{name}", char::from(code))); }
-+                            else if let Some(s) = template.decode_without_bom_handling_and_without_replacement(&format.bytes)
++                            if let Some(code) = indent {
++                                display_text_override = Some((encoding_rs::UTF_8, format!("{}{name}", char::from(code))));
++                            } else if let Some(s) = template.decode_without_bom_handling_and_without_replacement(&format.bytes)
 +                                && (s == "%s" || history.is_some() || scenario::dialogue_template(&s, quoted == Some(template)))
-+                            { display_text_override = Some(s.replace("%s", &name)); }
++                            { display_text_override = Some((encoding_rs::UTF_8, s.replace("%s", &name))); }
 +                        }
 +                        if (format.bytes == b"%s" || indent.is_some()
 +                            && string.bytes.len() < Self::MAX_MESSAGE_FORMAT + scenario::MAX_SPEAKER)
-+                            && let Some((_, Some(text))) = hint
++                            && let Some((_, Some((codec, text)))) = hint
 +                        {
 +                            let mut copy = text.to_owned();
 +                            if let Some(code) = indent { copy.insert(0, char::from(code)); }
-+                            display_text_override = Some(copy);
++                            display_text_override = Some((*codec, copy));
 +                        }
 +                        if (indent.is_some() || format.bytes == b"%s" && (string.bytes.contains(&0xff)
 +                            || string.bytes.first().is_some_and(|b| Self::MESSAGE_INDENT.contains(b))))
@@ -248,7 +322,7 @@ index 7b49cac..6d806b0 100644
 +                        }
 +                    }
                      if wide {
-@@ -13296,3 +13436,47 @@ impl Vm {
+@@ -13296,3 +13457,47 @@ impl Vm {
                          field = String::from_utf16_lossy(&units).into_bytes();
 +                        if auto_buffer
 +                            && width == 0 && precision.is_none() && !string.bytes.is_empty()
@@ -294,9 +368,9 @@ index 7b49cac..6d806b0 100644
 +                                    None => self.copied_speaker(&string.bytes, true),
 +                                })
 +                            && name.as_bytes() != string.bytes
-+                        { display_text_override = Some(fmt.replace("%s", &name)); }
++                        { display_text_override = Some((encoding_rs::UTF_8, fmt.replace("%s", &name))); }
                          // Legacy precision counts stored bytes, even if a
-@@ -13318,3 +13502,28 @@ impl Vm {
+@@ -13318,3 +13523,28 @@ impl Vm {
          }
 -        if wide {
 +        let value = if wide {
@@ -326,7 +400,7 @@ index 7b49cac..6d806b0 100644
 +                }
 +            }
              let text = String::from_utf8(output).expect("wide format and fields are UTF-8");
-@@ -13326,6 +13535,9 @@ impl Vm {
+@@ -13326,6 +13556,9 @@ impl Vm {
              }
 -            Ok(encoded)
 +            encoded
@@ -340,37 +414,47 @@ index 7b49cac..6d806b0 100644
 +        Ok(value)
      }
 diff --git a/crates/ethornell-vm/src/records.rs b/crates/ethornell-vm/src/records.rs
-index 8e0e444..6e875ea 100644
+index 8e0e444..00f2228 100644
 --- a/crates/ethornell-vm/src/records.rs
 +++ b/crates/ethornell-vm/src/records.rs
-@@ -110,2 +110,10 @@ impl Vm {
+@@ -110,2 +110,19 @@ impl Vm {
 
 +    pub(super) fn clear_display_messages(&mut self, start: u32, end: u32) {
-+        for queue in [&mut self.display_messages, &mut self.display_locals] {
-+            if !queue.is_empty() {
-+                queue.retain(|(addr, (s, _))| *addr >= end || addr.saturating_add(s.bytes.len() as u32) < start);
++        if start >= end { return; }
++        for records in [&mut self.shared_repairs, &mut self.local_repairs] {
++            if !records.is_empty() {
++                records.retain(|(_, (addr, raw, ..))| *addr >= end || addr.saturating_add(raw.len() as u32) < start);
 +            }
++        }
++        // Writes invalidate whole, non-overlapping strings, including their NUL.
++        for hints in [&mut self.display_messages, &mut self.display_locals] {
++            if hints.is_empty() { continue; }
++            if let Some((&addr, (s, _))) = hints.range(..start).next_back()
++                && addr.saturating_add(s.bytes.len() as u32) >= start
++            { hints.remove(&addr); }
++            hints.extract_if(start..end, |_, _| true).for_each(drop);
 +        }
 +    }
 +
      pub(crate) fn clear_guest_strings(&mut self, ptr: u32, size: usize) {
-@@ -113,2 +121,3 @@ impl Vm {
+@@ -113,2 +130,3 @@ impl Vm {
          let end = start.saturating_add(size as u32);
 +        self.clear_display_messages(start, end);
          if let Some((&previous, &(previous_end, _, _))) = self.guest_strings.range(..start).next_back()
-@@ -154,2 +163,6 @@ impl Vm {
+@@ -154,2 +172,7 @@ impl Vm {
          }
-+        let messages: Vec<_> = self.display_messages.iter().chain(&self.display_locals)
-+            .filter(|(addr, (s, _))| (src_start..end).contains(addr) && s.bytes.len() < (end - *addr) as usize)
++        let messages: Vec<_> = self.display_messages.range(src_start..end)
++            .chain(self.display_locals.range(src_start..end))
++            .filter(|(addr, (s, _))| s.bytes.len() < (end - **addr) as usize)
 +            .map(|(addr, message)| (dst_start.saturating_add(*addr - src_start), message.clone()))
 +            .collect();
          // Capture first: memcpy to the same address (or an overlapping
-@@ -158,2 +171,3 @@ impl Vm {
+@@ -158,2 +181,3 @@ impl Vm {
          self.mem_values.extend(copied);
 +        for (addr, message) in messages { self.remember_display_hint(addr, message); }
          for (start, (end, encoding, literal)) in strings {
 diff --git a/crates/ethornell-vm/src/scenario.rs b/crates/ethornell-vm/src/scenario.rs
-index c72659d..773d10a 100644
+index c72659d..65a75bc 100644
 --- a/crates/ethornell-vm/src/scenario.rs
 +++ b/crates/ethornell-vm/src/scenario.rs
 @@ -21,3 +21,3 @@ use encoding_rs::{BIG5, GBK, SHIFT_JIS, UTF_8};
@@ -378,7 +462,7 @@ index c72659d..773d10a 100644
 -fn quoted_codec(raw: &[u8]) -> Option<&'static Encoding> {
 +pub(super) fn quoted_codec(raw: &[u8]) -> Option<&'static Encoding> {
      Some(match raw {
-@@ -35,3 +35,29 @@ fn quoted_codec(raw: &[u8]) -> Option<&'static Encoding> {
+@@ -35,3 +35,30 @@ fn quoted_codec(raw: &[u8]) -> Option<&'static Encoding> {
 
 +// A legacy history template can surround the copied name with a different code page.
 +pub(super) fn history_label(raw: &[u8]) -> Option<(&'static Encoding, &[u8])> {
@@ -404,11 +488,12 @@ index c72659d..773d10a 100644
 +
 +// A plain local string needs only its encoding. A byte-formatted message
 +// with two encodings also needs the assembled text for display.
-+pub(super) type DisplayHint = (crate::version_system::GuestStringBytes, Option<String>);
++pub(super) type DisplayText = (&'static Encoding, String);
++pub(super) type DisplayHint = (crate::version_system::GuestStringBytes, Option<DisplayText>);
  const MAX_LITERAL: usize = 8192;
 +pub(super) const MAX_SPEAKER: usize = 256;
 
-@@ -43,7 +69,26 @@ pub(super) fn literal(bytes: &[u8], offset: u32) -> Option<&[u8]> {
+@@ -43,7 +70,25 @@ pub(super) fn literal(bytes: &[u8], offset: u32) -> Option<&[u8]> {
 
 -// Session hints shared by child VMs. Only a name right before dialogue qualifies.
 +// Session hints shared by child VMs. The speaker may precede or follow the line.
@@ -419,7 +504,6 @@ index c72659d..773d10a 100644
 +    names: std::collections::HashMap<Vec<u8>, Option<&'static Encoding>>,
 +    copies: std::collections::VecDeque<(Vec<u8>, &'static Encoding)>,
 +    sjis: Option<Vec<char>>,
-+    repairs: Vec<DisplayRepair>,
 +    // Exact copies of marked, fixed-width GBK dialogue. Never evict speaker hints.
 +    marked_gbk: std::collections::HashSet<Vec<u8>>,
 +    // Temporary overrides must not evict the corrections restored on sys81:00(0).
@@ -489,7 +573,7 @@ index c72659d..773d10a 100644
 -            let codec = hints.get(raw.get(start..i)?)?;
 +            let codec = hints.get(raw.get(start..i)?)?.as_ref()?;
              (!raw[i..].contains(&b'\\')).then_some(*codec)
-@@ -140,5 +191,170 @@ impl Vm {
+@@ -140,5 +191,177 @@ impl Vm {
 
 -    fn learn_dialogue(&self, bytes: &[u8], commands: &[BcsCommand]) -> Option<&'static Encoding> {
 -        let mut previous: Option<&[u8]> = None;
@@ -657,13 +741,20 @@ index c72659d..773d10a 100644
 +        (Self::has_cjk_text(&text) && !text.contains('\\')).then_some(codec)
 +    }
 +
++    fn remember_repair(&mut self, base: u32, repair: DisplayRepair) {
++        let records = if (crate::LOCAL_MEMORY_BASE..crate::HEAP_MEMORY_BASE as u32).contains(&repair.0) {
++            &mut self.local_repairs
++        } else { &mut self.shared_repairs };
++        if records.len() < 32 { records.push((base, repair)); }
++    }
++
 +    fn learn_dialogue(
 +        &mut self, base: u32, bytes: &[u8], commands: &[BcsCommand], fallback: &'static Encoding,
 +    ) -> ScriptDialogue {
 +        let mut damaged = Vec::new();
 +        let mut pool_start = u32::MAX;
          let mut lines = std::collections::HashSet::new();
-@@ -146,27 +362,228 @@ impl Vm {
+@@ -146,27 +369,229 @@ impl Vm {
          for item in commands.iter().flat_map(|cmd| &cmd.string_refs) {
 -            let name = previous.take();
              let Some(raw) = literal(bytes, item.offset) else { continue };
@@ -700,10 +791,7 @@ index c72659d..773d10a 100644
 +            let (prev, line) = (&pair[0], &pair[1]);
 +            if prev.opcode != 3 || line.opcode != 3 || prev.file_offset + 8 != line.file_offset { return None; }
 +            let ([speaker], [body]) = (prev.string_refs.as_slice(), line.string_refs.as_slice()) else { return None };
-+            // Five-argument say pushes the line first, then the speaker and three integers.
-+            let reversed = infer && matches!(&commands[i + 2..], [a, b, c, n, call, ..]
-+                if (a.opcode, b.opcode, c.opcode, n.opcode, call.opcode) == (0, 0, 0, 0x3f, 0x140)
-+                    && n.args == [BcsValue::Int(5)] && call.file_offset == prev.file_offset + 48);
++            let reversed = infer && five_arg_say(prev, &commands[i + 1..]);
 +            let say = auto && (reversed || commands.get(i + 2).is_some_and(|next|
 +                next.opcode == 0x140 && next.file_offset == line.file_offset + 8));
 +            let (speaker, body) = if reversed { (body, speaker) } else { (speaker, body) };
@@ -728,17 +816,9 @@ index c72659d..773d10a 100644
 +                if self.legacy_speakers.len() >= 512 { break; }
 +                if !self.legacy_speakers.contains(name) && native_label(name, body) {
 +                    self.legacy_speakers.insert(name.to_vec());
-                 }
--            } else if raw.len() <= 64 && !raw.is_ascii() && !raw.iter().any(|b| matches!(b, b'/' | b'.' | 0..=31)) {
--                previous = Some(raw);
-             }
-         }
--        let script = votes.into_iter().find(|&(_, n)| n >= 8 && n * 5 > lines.len() * 4).map(|v| v.0);
--        if self.scenario_mode == ScenarioMode::Auto || script.is_some() {
--            let mut hints = self.scenario_hints.lock().ok()?;
--            for (name, codec) in names {
--                if hints.names.len() >= 512 { break; }
--                hints.names.entry(name.to_vec()).or_insert(codec);
++                }
++            }
++        }
 +        // Two plain kana also fit two GBK ideographs. Look for the same Japanese name
 +        // or two distinct supporting speakers once, independent of instruction order.
 +        let mut japanese = None;
@@ -847,9 +927,8 @@ index c72659d..773d10a 100644
 +                    self.tag_guest_string(base.saturating_add(off), raw.len() + 1, GBK, true);
 +                    if off == n && speakers.len() < 512 && seen.insert((name, GBK)) { speakers.push((name, GBK)); }
 +                }
-             }
-         }
--        script
++            }
++        }
 +        let mut repairs = Vec::new();
 +        if auto {
 +            // A zero speaker marks narration. Restrict punctuation and damaged
@@ -872,8 +951,10 @@ index c72659d..773d10a 100644
 +                } else if result.codec == Some(GBK) && repairs.len() < 4 && let Some(text) = truncated_gbk(raw) {
 +                    self.tag_guest_string(base.saturating_add(item.offset), raw.len() + 1, GBK, true);
 +                    repairs.push((item.offset, raw.to_vec(), GBK, Some(text)));
-+                }
-+            }
+                 }
+-            } else if raw.len() <= 64 && !raw.is_ascii() && !raw.iter().any(|b| matches!(b, b'/' | b'.' | 0..=31)) {
+-                previous = Some(raw);
+             }
 +            for (offset, raw) in damaged {
 +                let text = intact_speaker(bytes, commands, raw).map(str::to_owned);
 +                repairs.push((offset, raw.to_vec(), UTF_8, text));
@@ -884,14 +965,25 @@ index c72659d..773d10a 100644
 +                    .nth(1).is_some() { *text = None; }
 +            }
 +        }
++        // A shorter replacement may leave the old tail byte-for-byte intact.
++        let base = self.value_key(base);
++        for records in [&mut self.shared_repairs, &mut self.local_repairs] {
++            records.retain(|(owner, (addr, raw, ..))| *owner != base
++                && addr.wrapping_sub(base) as usize >= bytes.len() && literal(&self.memory, *addr) == Some(raw));
+         }
+-        let script = votes.into_iter().find(|&(_, n)| n >= 8 && n * 5 > lines.len() * 4).map(|v| v.0);
+-        if self.scenario_mode == ScenarioMode::Auto || script.is_some() {
+-            let mut hints = self.scenario_hints.lock().ok()?;
+-            for (name, codec) in names {
+-                if hints.names.len() >= 512 { break; }
+-                hints.names.entry(name.to_vec()).or_insert(codec);
++        for (offset, raw, codec, text) in repairs {
++            if let Some(addr) = base.checked_add(offset) {
++                self.remember_repair(base, (addr, raw, codec, text));
+             }
+         }
+-        script
 +        if let Ok(mut hints) = self.scenario_hints.lock() {
-+            let base = self.value_key(base);
-+            hints.repairs.retain(|(addr, ..)| (*addr).wrapping_sub(base) as usize >= bytes.len());
-+            for (offset, raw, codec, text) in repairs {
-+                if hints.repairs.len() < 32 && let Some(addr) = base.checked_add(offset) {
-+                    hints.repairs.push((addr, raw, codec, text));
-+                }
-+            }
 +            for (name, codec) in speakers {
 +                if matches!(name, [b'/', 0x80..=0xff, ..]) && !seen.contains(&(&name[1..], codec)) { continue; }
 +                if let Some(current) = hints.names.get_mut(name) {
@@ -911,7 +1003,7 @@ index c72659d..773d10a 100644
 +        }
 +        result
      }
-@@ -302,7 +719,8 @@ impl Vm {
+@@ -302,7 +727,8 @@ impl Vm {
          let program = parse_bcs_with_encoding(bytes, self.system_encoding(), configured)?;
 -        if matches!(self.scenario_mode, ScenarioMode::Declared | ScenarioMode::Manual)
 -            || configured == encoding_rs::UTF_8
@@ -925,7 +1017,7 @@ index c72659d..773d10a 100644
 +        let legacy = (self.scenario_mode == ScenarioMode::Auto && !explicit).then_some(configured);
 +        if !enabled || !bcs_string_pool_is_utf8(bytes, &program.commands, legacy) {
              return Some((program, configured));
-@@ -320,9 +738,24 @@ impl Vm {
+@@ -320,9 +746,25 @@ impl Vm {
      ) -> usize {
 -        let script = match self.scenario_mode {
 -            ScenarioMode::Auto | ScenarioMode::Declared => self.learn_dialogue(bytes, commands),
@@ -950,12 +1042,13 @@ index c72659d..773d10a 100644
 +        let extended = sjis && self.scenario_hints.lock().is_ok_and(|h| h.sjis.as_ref().is_some_and(|t| !t.is_empty()));
          let mut written = 0usize;
 -        for command in commands {
-+        let mut commands = commands.iter_mut().peekable();
++        let mut commands = commands.iter_mut();
 +        while let Some(command) = commands.next() {
-+            let say = sjis && command.opcode == 3 && commands.peek().is_some_and(|next|
-+                next.opcode == 0x140 && next.file_offset == command.file_offset + 8);
++            let rest = commands.as_slice();
++            let say = sjis && command.opcode == 3 && (rest.first().is_some_and(|next|
++                next.opcode == 0x140 && next.file_offset == command.file_offset + 8) || five_arg_say(command, rest));
              for string_ref in &mut command.string_refs {
-@@ -333,11 +766,21 @@ impl Vm {
+@@ -333,11 +775,23 @@ impl Vm {
                      let bytes = raw.to_bytes();
 -                    // Match the parser's fallback for pointers into the middle of a string.
 -                    let (_, mut codec) = crate::text_codec::decode_game_text(bytes, encoding);
@@ -964,7 +1057,9 @@ index c72659d..773d10a 100644
 -                        if codec != encoding && bytes.len() <= 512
 -                            && (self.scenario_mode == ScenarioMode::Declared || quoted_codec(bytes).is_none())
 +                    // A valid extension slot can also form GBK. Only prefer it in a confirmed SJIS message.
-+                    let extension = if extended && say && bytes.len() <= MAX_LITERAL && quoted_codec(bytes).or(dialogue.codec) == Some(SHIFT_JIS) {
++                    let message = say && bytes.len() <= MAX_LITERAL
++                        && quoted_codec(bytes).or(dialogue.codec) == Some(SHIFT_JIS) && !resource_suffix(bytes);
++                    let extension = if extended && message {
 +                        self.scenario_hints.lock().ok().and_then(|h| tunnel_text(bytes, h.sjis.as_deref()?))
 +                    } else { None };
 +                    let codec = if auto && !explicit_utf8 && let Some((codec, text)) = extension.map(|s| (SHIFT_JIS, s))
@@ -985,7 +1080,7 @@ index c72659d..773d10a 100644
 +                                hints.remember_copy(bytes, codec);
 +                            }
                          }
-@@ -345,4 +788,19 @@ impl Vm {
+@@ -345,4 +799,20 @@ impl Vm {
                          string_ref.text = text;
 -                    }
 +                        codec
@@ -999,14 +1094,15 @@ index c72659d..773d10a 100644
 +                        && !bytes.is_ascii() && !resource_suffix(bytes) { defaults.insert(bytes); }
 +                    // No table: keep a visible failure for a missing slot without
 +                    // forwarding its low byte as an independent control character.
-+                    if say && !extended && codec == SHIFT_JIS && bytes.len() <= 512
-+                        && bytes.iter().any(u8::is_ascii_control) && quoted_codec(bytes).or(dialogue.codec) == Some(SHIFT_JIS)
++                    if message && !extended && codec == SHIFT_JIS && bytes.len() <= 512
++                        && bytes.iter().any(u8::is_ascii_control)
 +                        && let Some(text) = decode_slots(bytes, None)
 +                        && !text.contains(char::is_control) && Self::has_cjk_text(&text)
-+                        && let Ok(mut hints) = self.scenario_hints.lock() && hints.repairs.len() < 32
-+                    { hints.repairs.push((self.value_key(addr), bytes.to_vec(), codec, Some(text))); }
++                    {
++                        self.remember_repair(self.value_key(bcs_base), (self.value_key(addr), bytes.to_vec(), codec, Some(text)));
++                    }
                  }
-@@ -355,2 +813,11 @@ impl Vm {
+@@ -355,2 +825,11 @@ impl Vm {
          }
 +        // Refresh only existing copies. A conflicting name remains ambiguous for history.
 +        if !defaults.is_empty() && let Ok(mut hints) = self.scenario_hints.lock() {
@@ -1018,10 +1114,18 @@ index c72659d..773d10a 100644
 +            }
 +        }
          written
-@@ -400,4 +867,322 @@ impl Vm {
+@@ -400,4 +879,337 @@ impl Vm {
 
 -fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
 -    let mut saw_non_ascii = false;
++// Five-argument say pushes the line first, then the speaker and three integers.
++fn five_arg_say(line: &BcsCommand, rest: &[BcsCommand]) -> bool {
++    matches!(rest, [name, a, b, c, n, call, ..]
++        if (name.opcode, a.opcode, b.opcode, c.opcode, n.opcode, call.opcode) == (3, 0, 0, 0, 0x3f, 0x140)
++            && name.file_offset == line.file_offset + 8 && name.string_refs.len() == 1
++            && n.args == [BcsValue::Int(5)] && call.file_offset == line.file_offset + 48)
++}
++
 +// A VNTextPatch SJIS tunnel uses otherwise invalid trail bytes and a per-game
 +// UTF-16LE table. Read it through the same resource policy as the script.
 +fn sjis_table(api: &mut impl crate::SysApi) -> Option<Vec<char>> {
@@ -1100,11 +1204,15 @@ index c72659d..773d10a 100644
 +        let hints = self.scenario_hints.lock().ok()?;
 +        // An original address wins. Copies can only use evidence still present
 +        // in guest memory, and an unresolved occurrence also vetoes a guess.
-+        let mut found = hints.repairs.iter().filter(|(ptr, key, c, _)| key == raw
++        let repairs = self.shared_repairs.iter().chain(&self.local_repairs).map(|(_, r)| r);
++        let mut found = repairs.clone().filter(|(ptr, key, c, _)| key == raw
 +            && tag.is_none_or(|t| t == *c) && literal(&self.memory, *ptr) == Some(raw)
 +            // ptr already indexes physical memory. Overlapping operands can share one tag.
-+            && self.guest_strings.range(..=*ptr).next_back()
-+                .is_some_and(|(_, &(end, codec, bcs))| bcs && *ptr < end && codec == *c));
++            // A borrowed window carries its own repairs but not the owner's BP tags.
++            && (self.guest_strings.range(..=*ptr).next_back()
++                .is_some_and(|(_, &(end, codec, bcs))| bcs && *ptr < end && codec == *c)
++                || tag.is_none() && Some(*ptr) == source
++                    && (crate::LOCAL_MEMORY_BASE..crate::HEAP_MEMORY_BASE as u32).contains(ptr)));
 +        if let Some((_, _, codec, text)) = found.clone().find(|r| Some(r.0) == source) {
 +            return Some((*codec, text.clone()?));
 +        }
@@ -1116,7 +1224,7 @@ index c72659d..773d10a 100644
 +            if self.guest_strings.iter().any(|(&ptr, &(end, c, bcs))|
 +                bcs && c == *codec && (end - ptr) as usize == raw.len() + 1
 +                    && literal(&self.memory, ptr) == Some(raw)
-+                    && !hints.repairs.iter().any(|r| r.0 == ptr && r.1 == raw)
++                    && !repairs.clone().any(|r| r.0 == ptr && r.1 == raw)
 +                    && self.loaded_bcs_ranges.iter().any(|r| ptr.wrapping_sub(r.base) < r.total_len))
 +            { return None; }
 +            return Some((*codec, text.clone()));
@@ -1170,9 +1278,12 @@ index c72659d..773d10a 100644
 +    repeated.then_some(value)
 +}
 +
++// The script base identifies an old tail even when its bytes remain intact.
++pub(super) type Repairs = Vec<(u32, DisplayRepair)>;
++type DisplayRepair = (u32, Vec<u8>, &'static Encoding, Option<String>);
++
 +// A shortened string pool can leave a duplicated tail and both terminal
 +// operands inside one string. Require the same shift to restore adjacent slots.
-+type DisplayRepair = (u32, Vec<u8>, &'static Encoding, Option<String>);
 +fn aligned_tail(bytes: &[u8], cmds: &[BcsCommand]) -> Option<[DisplayRepair; 2]> {
 +    let [.., n, b, say, ret] = cmds else { return None };
 +    if (n.opcode, b.opcode, say.opcode, ret.opcode) != (3, 3, 0x140, BCS_RET_OPCODE)
@@ -1343,7 +1454,7 @@ index c72659d..773d10a 100644
 +    let mut evidence = false;
 +    let mut first = None;
      for command in commands {
-@@ -414,5 +1199,10 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
+@@ -414,5 +1226,10 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
              }
 -            saw_non_ascii = true;
 -            if std::str::from_utf8(raw).is_err() {
@@ -1357,26 +1468,26 @@ index c72659d..773d10a 100644
 +                    codec.decode_without_bom_handling_and_without_replacement(raw).is_none()
 +                });
              }
-@@ -420,3 +1210,3 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
+@@ -420,3 +1237,3 @@ fn bcs_string_pool_is_utf8(bytes: &[u8], commands: &[BcsCommand]) -> bool {
      }
 -    saw_non_ascii
 +    evidence
  }
-@@ -454,3 +1244,3 @@ mod tests {
+@@ -454,3 +1271,3 @@ mod tests {
 
 -    fn dialogue_fixture(lines: &[(&str, &'static Encoding)]) -> Vec<u8> {
 +    fn dialogue_fixture(lines: &[(&str, &'static Encoding)], tail: &[u32]) -> Vec<u8> {
          let mut bytes = b"BurikoCompiledScriptVer1.00\0".to_vec();
-@@ -460,3 +1250,3 @@ mod tests {
+@@ -460,3 +1277,3 @@ mod tests {
              bytes.extend_from_slice(&3u32.to_le_bytes());
 -            let offset = lines.len() * 8 + 4 + pool.len();
 +            let offset = lines.len() * 8 + tail.len() * 4 + 4 + pool.len();
              bytes.extend_from_slice(&(offset as u32).to_le_bytes());
-@@ -465,2 +1255,3 @@ mod tests {
+@@ -465,2 +1282,3 @@ mod tests {
          }
 +        for word in tail { bytes.extend_from_slice(&word.to_le_bytes()); }
          bytes.extend_from_slice(&BCS_RET_OPCODE.to_le_bytes());
-@@ -471,4 +1262,10 @@ mod tests {
+@@ -471,4 +1289,10 @@ mod tests {
      fn load_dialogue(vm: &mut Vm, lines: &[(&str, &'static Encoding)]) -> BcsProgram {
 -        let bytes = dialogue_fixture(lines);
 +        load_call(vm, lines, &[])
@@ -1388,7 +1499,7 @@ index c72659d..773d10a 100644
          let (mut program, fallback) = vm.parse_scenario(&bytes).unwrap();
 +        vm.clear_shadow_values(0x1000, bytes.len());
          vm.memory[0x1000..0x1000 + bytes.len()].copy_from_slice(&bytes);
-@@ -478,2 +1275,647 @@ mod tests {
+@@ -478,2 +1302,720 @@ mod tests {
 
 +    #[test]
 +    fn auto_uses_say_layout_for_speaker_hints() {
@@ -1693,12 +1804,37 @@ index c72659d..773d10a 100644
 +        };
 +        let jp = render(&mut vm, SHIFT_JIS);
 +        vm.write_guest_string(2000, &jp).unwrap();
++        for i in 1..=32 {
++            let msg = render(&mut vm, SHIFT_JIS);
++            vm.write_guest_string(2000 + i * 16, &msg).unwrap();
++            if i >= 31 { assert_eq!(vm.android_display_text(2000), Some((UTF_8, "「日」".into()))); }
++        }
++        vm.copy_c_string_value(4000, Value::Ptr(2000)).unwrap();
++        assert_eq!(vm.android_display_text(4000), Some((UTF_8, "「日」".into())));
 +        let cn = render(&mut vm, GBK);
 +        assert_eq!(jp, cn);
 +        assert_eq!(jp.bytes, ["「".as_bytes(), b"\x93\xfa", "」".as_bytes()].concat());
 +        vm.write_guest_string(3000, &cn).unwrap();
 +        assert_eq!(vm.android_display_text(2000), Some((UTF_8, "「日」".into())));
 +        assert_eq!(vm.android_display_text(3000), Some((UTF_8, "「擔」".into())));
++        // Equal guest bytes in separate history records still have distinct display text.
++        vm.push_value(Value::Int(2));
++        vm.try_builtin_sys(0x80, 0x90).unwrap();
++        vm.stack.extend(std::iter::repeat_n(Value::Int(0), 9));
++        vm.stack.extend([Value::None, Value::None, Value::Ptr(3000), Value::Ptr(2000)]);
++        vm.try_builtin_sys(0x80, 0x94).unwrap();
++        vm.copy_c_string_pointer(3000 - 32, 2000).unwrap();
++        vm.copy_c_string_pointer(3000 + 256, 2000).unwrap();
++        vm.push_value(Value::Ptr(3000 - 256));
++        vm.try_builtin_sys(0x80, 0x96).unwrap();
++        for (index, id, name, text) in [(0, 0x97, "「日」", "「擔」"), (1, 0x95, "「擔」", "「日」")] {
++            vm.stack.extend([Value::Ptr(5000), Value::Int(index)]);
++            vm.try_builtin_sys(0x80, id).unwrap();
++            for (offset, expected) in [(224, name), (256, text), (512, "「日」")] {
++                assert_eq!(vm.read_guest_string(5000 + offset).unwrap(), jp);
++                assert_eq!(vm.android_display_text(5000 + offset), Some((UTF_8, expected.into())));
++            }
++        }
 +        vm.push_value(Value::Ptr(3000));
 +        vm.push_value(Value::Int(4));
 +        let copy = vm.render_sprintf(&GuestStringBytes { bytes: b"%c%s".to_vec(), encoding: None }).unwrap();
@@ -1904,6 +2040,30 @@ index c72659d..773d10a 100644
 +    }
 +
 +    #[test]
++    fn sjis_slots_follow_both_say_layouts() {
++        let (name, body) = (("A", SHIFT_JIS), ("12345678", SHIFT_JIS));
++        for (pair, tail) in [([name, body], &[0x140][..]), ([body, name], &[0, 1, 0, 2, 0, 3, 0x3f, 5, 0x140][..])] {
++            for table in [false, true] {
++                let mut vm = Vm::new();
++                vm.set_scenario_mode(ScenarioMode::Auto);
++                let (raw, expected) = if table {
++                    let slots = ('一'..).take(42).chain(['甲', '乙']).collect();
++                    vm.scenario_hints.lock().unwrap().sjis = Some(slots);
++                    (b"\x81\x75\x81\x30\x81\x31\x81\x76", "「甲乙」")
++                } else { (b"\x81\x75\x8c\x8e\x81\x01\x81\x76", "「月�」") };
++                let mut bytes = dialogue_fixture(&pair, tail);
++                let off = bytes.windows(raw.len()).position(|s| s == body.0.as_bytes()).unwrap();
++                bytes[off..off + raw.len()].copy_from_slice(raw);
++                vm.memory[4096..4096 + bytes.len()].copy_from_slice(&bytes);
++                vm.scenario_loaded_file_preprocess("test", 4096, &bytes).unwrap();
++                let ptr = 4096 + off as u32;
++                assert_eq!(vm.android_display_text(ptr), Some((SHIFT_JIS, expected.into())));
++                assert_eq!(vm.read_guest_string(ptr).unwrap().bytes, raw);
++            }
++        }
++    }
++
++    #[test]
 +    fn sjis_tunnel_requires_the_game_table_and_preserves_mixed_history() {
 +        let raw = b"\x81\x75\x81\x01\x81\x02\x81\x76";
 +        assert_eq!(tunnel_text(raw, &['甲', '乙']).as_deref(), Some("「甲乙」"));
@@ -1971,7 +2131,31 @@ index c72659d..773d10a 100644
 +            assert_eq!(vm.read_guest_string(ptr).unwrap().bytes, "�甲".as_bytes());
 +            ptr
 +        };
++        let src = install(&mut vm, 0x7000, "春甲");
++        let record = vm.read_structured_history_record(src - 224).unwrap();
++        vm.write_raw_c_string_bytes(src, b"").unwrap();
++        vm.write_structured_history_record(0x5000, &record, false).unwrap();
++        assert_eq!(vm.read_guest_string(0x5000 + 224).unwrap().bytes, "�甲".as_bytes());
++        assert_eq!(vm.android_display_text(0x5000 + 224).unwrap().1, "春甲");
 +        let a = install(&mut vm, crate::CODE_SEGMENT + 0x1000, "春甲");
++        let mut peer = Vm::new();
++        peer.set_scenario_mode(ScenarioMode::Auto);
++        peer.scenario_hints = vm.scenario_hints.clone();
++        let short = scenario_fixture(b"abc");
++        for i in 0..66 {
++            let base = 0x3000 + i * 256;
++            let ptr = install(&mut peer, base, "春甲");
++            assert_eq!(peer.android_display_text(ptr).unwrap().1, "春甲", "script {i}");
++            if i % 2 == 0 {
++                peer.memory[ptr as usize] = 0;
++            } else {
++                peer.memory[base as usize..][..short.len()].copy_from_slice(&short);
++                peer.scenario_loaded_file_preprocess("short", base, &short).unwrap();
++                assert_eq!(peer.android_display_text(ptr).unwrap().1, "�甲");
++            }
++        }
++        install(&mut peer, crate::CODE_SEGMENT + 0x1000, "秋甲");
++        assert_eq!(vm.android_display_text(a).unwrap().1, "春甲");
 +        vm.copy_c_string_pointer(1000, a).unwrap();
 +        assert_eq!(vm.android_display_text(1000).unwrap().1, "春甲");
 +        let p = load_call(&mut vm, &[("乙", UTF_8), ("�甲", UTF_8)], &[0x140]);
@@ -2036,7 +2220,7 @@ index c72659d..773d10a 100644
 +    }
 +
      fn check_gbk_narration(text: &str) {
-@@ -788,2 +2230,82 @@ mod tests {
+@@ -788,2 +2330,82 @@ mod tests {
 
 +    #[test]
 +    fn ambiguous_byte_pairs_do_not_override_the_game_encoding() {
@@ -2119,3 +2303,11 @@ index c72659d..773d10a 100644
 +    }
 +
      #[test]
+diff --git a/crates/ethornell-vm/src/system80_state.rs b/crates/ethornell-vm/src/system80_state.rs
+index be1d9c3..8e4ae7e 100644
+--- a/crates/ethornell-vm/src/system80_state.rs
++++ b/crates/ethornell-vm/src/system80_state.rs
+@@ -13,2 +13,3 @@ pub(crate) struct StructuredHistoryRecord {
+     pub(crate) extended_text: super::version_system::GuestStringBytes,
++    pub(crate) display: [Option<crate::scenario::DisplayText>; 3], // name, message, reading list
+ }
